@@ -17,6 +17,7 @@ impl CompilationOptions {
             opcode_trace: self.opcode_trace,
             metering: true,
             runtime_breakpoints: true,
+            disallow_start_function: true,
         }
     }
 }

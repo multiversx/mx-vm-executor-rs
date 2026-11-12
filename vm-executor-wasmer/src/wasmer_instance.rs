@@ -44,6 +44,13 @@ impl WasmerInstance {
         trace!("Compiling module ...");
         let module = Module::new(&store, wasm_bytes)?;
 
+        // Reject modules declaring a start function. It must be checked after
+        // compilation but before instantiation, because wasmer::Instance::new
+        // runs the start function as part of instantiation.
+        if compilation_options.disallow_start_function {
+            validate_no_start_function(&module)?;
+        }
+
         // Create an empty import object.
         trace!("Generating imports ...");
         let vm_hooks_wrapper = VMHooksWrapper { vm_hooks };
@@ -92,6 +99,13 @@ impl WasmerInstance {
         unsafe {
             module = Module::deserialize(&store, cache_bytes)?;
         };
+
+        // Reject modules declaring a start function. It must be checked after
+        // deserialization but before instantiation, because wasmer::Instance::new
+        // runs the start function as part of instantiation.
+        if compilation_options.disallow_start_function {
+            validate_no_start_function(&module)?;
+        }
 
         // Create an empty import object.
         trace!("Generating imports ...");
@@ -144,6 +158,17 @@ fn get_memories(wasmer_instance: &wasmer::Instance) -> Vec<(&String, &wasmer::Me
         .iter()
         .memories()
         .collect::<Vec<_>>()
+}
+
+fn validate_no_start_function(module: &Module) -> Result<(), ExecutorError> {
+    if module.info().start_function.is_some() {
+        trace!("Smart contract declares a start function, rejecting");
+        return Err(Box::new(ServiceError::new(
+            "start function is not allowed in smart contracts",
+        )));
+    }
+
+    Ok(())
 }
 
 fn validate_memories(memories: &[(&String, &wasmer::Memory)]) -> Result<(), ExecutorError> {

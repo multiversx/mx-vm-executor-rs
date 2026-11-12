@@ -12,6 +12,7 @@ const DUMMY_COMPILATION_OPTIONS: CompilationOptionsLegacy = CompilationOptionsLe
     opcode_trace: false,
     metering: false,
     runtime_breakpoints: false,
+    disallow_start_function: false,
 };
 
 pub fn test_instance(wat: &str) -> Box<dyn InstanceLegacy> {
