@@ -1,0 +1,135 @@
+//! `OpcodeVersion::V1_1` drops the reference-type and legacy exception
+//! handling opcodes from the `V1` whitelist. The opcodes below compile under
+//! `V1` with this engine, so they show the difference; the exception handling
+//! ones are already rejected earlier, by the parser, under both versions.
+
+use multiversx_chain_vm_executor::{
+    CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, OpcodeVersion, VMHooksLegacyDefault,
+};
+use multiversx_chain_vm_executor_wasmer::WasmerExecutor;
+use wasmer::wat2wasm;
+
+const COMPILATION_OPTIONS: CompilationOptionsLegacy = CompilationOptionsLegacy {
+    gas_limit: 1_000_000,
+    unmetered_locals: 0,
+    max_memory_grow: 0,
+    max_memory_grow_delta: 0,
+    opcode_trace: false,
+    metering: false,
+    runtime_breakpoints: false,
+};
+
+fn module_wat(init_body: &str, extra: &str) -> String {
+    format!(
+        r#"(module
+  {extra}
+  (func $init {init_body})
+  (memory 1)
+  (export "memory" (memory 0))
+  (export "init" (func $init)))"#
+    )
+}
+
+/// Opcodes allowed in `V1` but not in `V1_1`, each in a module of its own.
+fn removed_in_v1_1() -> Vec<(&'static str, String)> {
+    vec![
+        (
+            "TypedSelect",
+            module_wat(
+                "(drop (select (result i32) (i32.const 1) (i32.const 2) (i32.const 0)))",
+                "",
+            ),
+        ),
+        (
+            "RefNull",
+            module_wat("(drop (ref.is_null (ref.null func)))", ""),
+        ),
+        (
+            "RefFunc",
+            module_wat("(drop (ref.func $init))", "(elem declare func $init)"),
+        ),
+    ]
+}
+
+/// A module that only uses opcodes allowed in every version.
+fn allowed_everywhere() -> String {
+    module_wat("(drop (i32.add (i32.const 1) (i32.const 2)))", "")
+}
+
+fn new_executor(opcode_version: OpcodeVersion) -> WasmerExecutor {
+    let mut executor = WasmerExecutor::new(Box::new(VMHooksLegacyDefault));
+    executor
+        .set_instance_config(InstanceConfig {
+            opcode_version,
+            ..InstanceConfig::default()
+        })
+        .unwrap();
+    executor
+}
+
+fn compile(executor: &WasmerExecutor, wat: &str) -> Result<(), String> {
+    let wasm_bytes = wat2wasm(wat.as_bytes()).unwrap();
+    executor
+        .new_instance(&wasm_bytes, &COMPILATION_OPTIONS)
+        .map(|_| ())
+        .map_err(|err| err.to_string())
+}
+
+#[test]
+fn v1_accepts_opcodes_removed_in_v1_1() {
+    let executor = new_executor(OpcodeVersion::V1);
+    for (opcode, wat) in removed_in_v1_1() {
+        compile(&executor, &wat).unwrap_or_else(|err| panic!("{opcode} rejected by V1: {err}"));
+    }
+}
+
+#[test]
+fn v1_1_rejects_removed_opcodes() {
+    let executor = new_executor(OpcodeVersion::V1_1);
+    for (opcode, wat) in removed_in_v1_1() {
+        let err = compile(&executor, &wat)
+            .err()
+            .unwrap_or_else(|| panic!("{opcode} accepted by V1_1"));
+        assert!(
+            err.contains("Unsupported operator"),
+            "{opcode}: unexpected error {err:?}"
+        );
+    }
+}
+
+#[test]
+fn v1_1_accepts_common_opcodes() {
+    let executor = new_executor(OpcodeVersion::V1_1);
+    compile(&executor, &allowed_everywhere()).unwrap();
+}
+
+#[test]
+fn opcode_version_is_not_rechecked_from_cache() {
+    // Compile under V1, then switch the executor to V1_1: an artifact compiled
+    // under the old whitelist must not be accepted from the cache. The cached
+    // artifact has already been through the whitelist, so the executor cannot
+    // re-check it; this test documents that the host must drop the cache when
+    // the version changes.
+    let (opcode, wat) = removed_in_v1_1().remove(0);
+    let mut executor = new_executor(OpcodeVersion::V1);
+    let wasm_bytes = wat2wasm(wat.as_bytes()).unwrap();
+    let cache_bytes = executor
+        .new_instance(&wasm_bytes, &COMPILATION_OPTIONS)
+        .unwrap()
+        .cache()
+        .unwrap();
+
+    executor
+        .set_instance_config(InstanceConfig {
+            opcode_version: OpcodeVersion::V1_1,
+            ..InstanceConfig::default()
+        })
+        .unwrap();
+
+    let from_cache = executor.new_instance_from_cache(&cache_bytes, &COMPILATION_OPTIONS);
+    assert!(
+        from_cache.is_ok(),
+        "{opcode}: the whitelist is applied at compile time only, \
+         so an artifact compiled under V1 still loads under V1_1"
+    );
+}

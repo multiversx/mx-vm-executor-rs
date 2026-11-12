@@ -1,6 +1,6 @@
 use crate::executor_interface::{
-    BreakpointValueLegacy, CompilationOptionsLegacy, ExecutorError, InstanceLegacy, MemLength,
-    MemPtr, OpcodeCost, ServiceError, VMHooksEarlyExit, VMHooksLegacy,
+    BreakpointValueLegacy, CompilationOptionsLegacy, ExecutorError, InstanceConfig, InstanceLegacy,
+    MemLength, MemPtr, ServiceError, VMHooksEarlyExit, VMHooksLegacy,
 };
 use crate::wasmer_opcode_trace::OpcodeTracer;
 use crate::wasmer_protected_globals::ProtectedGlobals;
@@ -28,15 +28,17 @@ pub struct WasmerInstance {
 impl WasmerInstance {
     pub fn try_new_instance(
         vm_hooks: Rc<dyn VMHooksLegacy>,
-        opcode_cost: Arc<Mutex<OpcodeCost>>,
+        instance_config: Arc<Mutex<InstanceConfig>>,
         wasm_bytes: &[u8],
         compilation_options: &CompilationOptionsLegacy,
     ) -> Result<Self, ExecutorError> {
+        let disallow_start_function = is_start_function_disallowed(&instance_config)?;
+
         // Use Singlepass compiler with the default settings
         let mut compiler = Singlepass::default();
 
         // Push middlewares
-        push_middlewares(&mut compiler, compilation_options, opcode_cost);
+        push_middlewares(&mut compiler, compilation_options, instance_config);
 
         // Create the store
         let store = Store::new(&Universal::new(compiler).engine());
@@ -47,7 +49,7 @@ impl WasmerInstance {
         // Reject modules declaring a start function. It must be checked after
         // compilation but before instantiation, because wasmer::Instance::new
         // runs the start function as part of instantiation.
-        if compilation_options.disallow_start_function {
+        if disallow_start_function {
             validate_no_start_function(&module)?;
         }
 
@@ -81,15 +83,17 @@ impl WasmerInstance {
 
     pub fn try_new_instance_from_cache(
         vm_hooks: Rc<dyn VMHooksLegacy>,
-        opcode_cost: Arc<Mutex<OpcodeCost>>,
+        instance_config: Arc<Mutex<InstanceConfig>>,
         cache_bytes: &[u8],
         compilation_options: &CompilationOptionsLegacy,
     ) -> Result<Self, ExecutorError> {
+        let disallow_start_function = is_start_function_disallowed(&instance_config)?;
+
         // Use Singlepass compiler with the default settings
         let mut compiler = Singlepass::default();
 
         // Push middlewares
-        push_middlewares(&mut compiler, compilation_options, opcode_cost);
+        push_middlewares(&mut compiler, compilation_options, instance_config);
 
         // Create the store
         let store = Store::new(&Universal::new(compiler).engine());
@@ -103,7 +107,7 @@ impl WasmerInstance {
         // Reject modules declaring a start function. It must be checked after
         // deserialization but before instantiation, because wasmer::Instance::new
         // runs the start function as part of instantiation.
-        if compilation_options.disallow_start_function {
+        if disallow_start_function {
             validate_no_start_function(&module)?;
         }
 
@@ -160,6 +164,17 @@ fn get_memories(wasmer_instance: &wasmer::Instance) -> Vec<(&String, &wasmer::Me
         .collect::<Vec<_>>()
 }
 
+fn is_start_function_disallowed(
+    instance_config: &Arc<Mutex<InstanceConfig>>,
+) -> Result<bool, ExecutorError> {
+    match instance_config.lock() {
+        Ok(instance_config) => Ok(instance_config.disallow_start_function),
+        Err(_) => Err(Box::new(ServiceError::new(
+            "failed to acquire lock for reading instance config",
+        ))),
+    }
+}
+
 fn validate_no_start_function(module: &Module) -> Result<(), ExecutorError> {
     if module.info().start_function.is_some() {
         trace!("Smart contract declares a start function, rejecting");
@@ -206,7 +221,7 @@ fn validate_memory(memory: &wasmer::Memory) -> Result<(), ExecutorError> {
 fn push_middlewares(
     compiler: &mut Singlepass,
     compilation_options: &CompilationOptionsLegacy,
-    opcode_cost: Arc<Mutex<OpcodeCost>>,
+    instance_config: Arc<Mutex<InstanceConfig>>,
 ) {
     // Create breakpoints middleware
     let breakpoints_middleware = Arc::new(Breakpoints::new());
@@ -223,7 +238,7 @@ fn push_middlewares(
     let metering_middleware = Arc::new(Metering::new(
         compilation_options.gas_limit,
         compilation_options.unmetered_locals,
-        opcode_cost,
+        instance_config,
         breakpoints_middleware.clone(),
     ));
 

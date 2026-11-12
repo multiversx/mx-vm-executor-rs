@@ -4,13 +4,14 @@
 //! registered. Allowing it would let guest code run during instantiation,
 //! which breaks metering/breakpoint accounting on the host side and makes
 //! results depend on warm-vs-cold instance state (a warm `reset()` does not
-//! re-run the start function). The executor must therefore reject such modules
-//! after compilation but before instantiation.
+//! re-run the start function). When `InstanceConfig::disallow_start_function`
+//! is set, the executor rejects such modules after compilation (or
+//! deserialization) but before instantiation.
 
-use multiversx_chain_vm_executor_wasmer::BasicExecutorService;
-use multiversx_chain_vm_executor_wasmer::executor_interface::{
-    CompilationOptionsLegacy, ExecutorService, InstanceLegacy, VMHooksLegacyDefault,
+use multiversx_chain_vm_executor::{
+    CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, InstanceLegacy, VMHooksLegacyDefault,
 };
+use multiversx_chain_vm_executor_wasmer::WasmerExecutor;
 use wasmer::wat2wasm;
 
 const COMPILATION_OPTIONS: CompilationOptionsLegacy = CompilationOptionsLegacy {
@@ -21,7 +22,6 @@ const COMPILATION_OPTIONS: CompilationOptionsLegacy = CompilationOptionsLegacy {
     opcode_trace: false,
     metering: false,
     runtime_breakpoints: false,
-    disallow_start_function: true,
 };
 
 /// Module with a start function that writes a marker to linear memory. If the
@@ -50,41 +50,49 @@ const NO_START_FUNCTION_WAT: &str = r#"
   (export "init" (func $init)))
 "#;
 
-fn options_disallowing(disallow_start_function: bool) -> CompilationOptionsLegacy {
-    CompilationOptionsLegacy {
-        disallow_start_function,
-        ..COMPILATION_OPTIONS
-    }
+const START_FUNCTION_NOT_ALLOWED: &str = "start function is not allowed";
+
+fn new_executor(disallow_start_function: bool) -> WasmerExecutor {
+    let mut executor = WasmerExecutor::new(Box::new(VMHooksLegacyDefault));
+    set_disallow_start_function(&mut executor, disallow_start_function);
+    executor
+}
+
+fn set_disallow_start_function(executor: &mut WasmerExecutor, disallow_start_function: bool) {
+    executor
+        .set_instance_config(InstanceConfig {
+            disallow_start_function,
+            ..InstanceConfig::default()
+        })
+        .unwrap();
 }
 
 fn try_new_instance(
+    executor: &WasmerExecutor,
     wat: &str,
-    options: &CompilationOptionsLegacy,
 ) -> Result<Box<dyn InstanceLegacy>, String> {
     let wasm_bytes = wat2wasm(wat.as_bytes()).unwrap();
-    let service = BasicExecutorService::new();
-    let executor = service
-        .new_executor(Box::new(VMHooksLegacyDefault))
-        .unwrap();
     executor
-        .new_instance(&wasm_bytes, options)
+        .new_instance(&wasm_bytes, &COMPILATION_OPTIONS)
         .map_err(|err| err.to_string())
 }
 
 #[test]
-fn start_function_is_rejected_when_verification_is_on() {
-    let err = try_new_instance(START_FUNCTION_WAT, &options_disallowing(true))
+fn start_function_is_rejected_when_disallowed() {
+    let executor = new_executor(true);
+    let err = try_new_instance(&executor, START_FUNCTION_WAT)
         .err()
         .expect("instantiation must fail for a module with a start function");
     assert!(
-        err.contains("start function is not allowed"),
+        err.contains(START_FUNCTION_NOT_ALLOWED),
         "unexpected error: {err:?}"
     );
 }
 
 #[test]
 fn module_without_start_function_is_accepted() {
-    let instance = try_new_instance(NO_START_FUNCTION_WAT, &options_disallowing(true))
+    let executor = new_executor(true);
+    let instance = try_new_instance(&executor, NO_START_FUNCTION_WAT)
         .expect("a module without a start function must instantiate");
 
     // Instantiation must not have run any guest code: the marker that the
@@ -93,11 +101,35 @@ fn module_without_start_function_is_accepted() {
 }
 
 #[test]
-fn start_function_is_allowed_when_verification_is_off() {
-    // With the flag disabled the executor keeps its previous behaviour: the
-    // start function is accepted and runs during instantiation, writing its
-    // marker to linear memory.
-    let instance = try_new_instance(START_FUNCTION_WAT, &options_disallowing(false))
-        .expect("with verification off, a start function must be allowed");
+fn start_function_is_allowed_when_not_disallowed() {
+    // With the flag off the executor keeps its previous behaviour: the start
+    // function is accepted and runs during instantiation, writing its marker
+    // to linear memory.
+    let executor = new_executor(false);
+    let instance = try_new_instance(&executor, START_FUNCTION_WAT)
+        .expect("with the flag off, a start function must be allowed");
     assert_eq!(instance.memory_load(0, 1).unwrap(), [42]);
+}
+
+#[test]
+fn start_function_is_rejected_from_cache_compiled_before_the_flag() {
+    // Compile with the flag off, as a node would have before activation, and
+    // keep the serialized artifact.
+    let mut executor = new_executor(false);
+    let instance = try_new_instance(&executor, START_FUNCTION_WAT).unwrap();
+    let cache_bytes = instance.cache().unwrap();
+    drop(instance);
+
+    // Once the flag is on, the stale artifact must not instantiate either:
+    // the check runs on the deserialized module, before instantiation.
+    set_disallow_start_function(&mut executor, true);
+    let err = executor
+        .new_instance_from_cache(&cache_bytes, &COMPILATION_OPTIONS)
+        .err()
+        .expect("instantiation from cache must fail for a module with a start function")
+        .to_string();
+    assert!(
+        err.contains(START_FUNCTION_NOT_ALLOWED),
+        "unexpected error: {err:?}"
+    );
 }

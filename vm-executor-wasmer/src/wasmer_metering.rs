@@ -1,10 +1,11 @@
-use crate::executor_interface::OpcodeCost;
+use crate::executor_interface::InstanceConfig;
+use crate::get_opcode_cost;
 use crate::wasmer_breakpoints::{BREAKPOINT_VALUE_OUT_OF_GAS, Breakpoints};
 use crate::wasmer_helpers::{
     MiddlewareWithProtectedGlobals, create_global_index, get_global_value_u64,
     is_control_flow_operator, set_global_value_u64,
 };
-use crate::{get_local_cost, get_opcode_cost};
+use crate::wasmer_opcode_cost_type::Cost;
 use loupe::{MemoryUsage, MemoryUsageTracker};
 use std::mem;
 use std::sync::{Arc, Mutex};
@@ -29,7 +30,7 @@ struct MeteringGlobalIndexes {
 pub(crate) struct Metering {
     points_limit: u64,
     unmetered_locals: usize,
-    opcode_cost: Arc<Mutex<OpcodeCost>>,
+    instance_config: Arc<Mutex<InstanceConfig>>,
     breakpoints_middleware: Arc<Breakpoints>,
     global_indexes: Mutex<Option<MeteringGlobalIndexes>>,
 }
@@ -38,13 +39,13 @@ impl Metering {
     pub(crate) fn new(
         points_limit: u64,
         unmetered_locals: usize,
-        opcode_cost: Arc<Mutex<OpcodeCost>>,
+        instance_config: Arc<Mutex<InstanceConfig>>,
         breakpoints_middleware: Arc<Breakpoints>,
     ) -> Self {
         Self {
             points_limit,
             unmetered_locals,
-            opcode_cost,
+            instance_config,
             breakpoints_middleware,
             global_indexes: Mutex::new(None),
         }
@@ -87,7 +88,7 @@ impl ModuleMiddleware for Metering {
         Box::new(FunctionMetering {
             accumulated_cost: Default::default(),
             unmetered_locals: self.unmetered_locals,
-            opcode_cost: self.opcode_cost.clone(),
+            instance_config: self.instance_config.clone(),
             breakpoints_middleware: self.breakpoints_middleware.clone(),
             global_indexes: self.global_indexes.lock().unwrap().clone().unwrap(),
         })
@@ -122,7 +123,7 @@ impl MiddlewareWithProtectedGlobals for Metering {
 struct FunctionMetering {
     accumulated_cost: u64,
     unmetered_locals: usize,
-    opcode_cost: Arc<Mutex<OpcodeCost>>,
+    instance_config: Arc<Mutex<InstanceConfig>>,
     breakpoints_middleware: Arc<Breakpoints>,
     global_indexes: MeteringGlobalIndexes,
 }
@@ -167,15 +168,15 @@ impl FunctionMiddleware for FunctionMetering {
         // Get the cost of the current operator, and add it to the accumulator.
         // This needs to be done before the metering logic, to prevent operators like `Call` from escaping metering in some
         // corner cases.
-        let option = get_opcode_cost(&operator, &self.opcode_cost.lock().unwrap());
-        match option {
-            Some(cost) => self.accumulated_cost += cost as u64,
-            None => {
+        let cost = get_opcode_cost(&operator, &self.instance_config.lock().unwrap());
+        match cost {
+            Cost::Illegal => {
                 return Err(MiddlewareError::new(
                     "metering_middleware",
                     format!("Unsupported operator: {operator:?}"),
                 ));
             }
+            Cost::Base(base) => self.accumulated_cost += base as u64,
         }
 
         if is_control_flow_operator(&operator) {
@@ -196,7 +197,12 @@ impl FunctionMiddleware for FunctionMetering {
         let unmetered_locals = self.unmetered_locals as u32;
         if count > unmetered_locals {
             let metered_locals = count - unmetered_locals;
-            let local_cost = get_local_cost(&self.opcode_cost.lock().unwrap());
+            let local_cost = self
+                .instance_config
+                .lock()
+                .unwrap()
+                .opcode_cost
+                .opcode_localallocate;
             let metered_locals_cost = metered_locals * local_cost;
             self.accumulated_cost += metered_locals_cost as u64;
         }

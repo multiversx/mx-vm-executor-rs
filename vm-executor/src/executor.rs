@@ -1,4 +1,4 @@
-use crate::{CompilationOptionsLegacy, ExecutorError, InstanceLegacy, OpcodeCost};
+use crate::{CompilationOptionsLegacy, ExecutorError, InstanceConfig, InstanceLegacy};
 
 use std::ffi::c_void;
 
@@ -6,8 +6,10 @@ pub trait ExecutorLegacy {
     /// Sets the data that can be hold by an instance context.
     fn set_vm_hooks_ptr(&mut self, vm_hooks_ptr: *mut c_void) -> Result<(), ExecutorError>;
 
-    /// Sets the opcode costs for the given executor.
-    fn set_opcode_cost(&mut self, opcode_cost: &OpcodeCost) -> Result<(), ExecutorError>;
+    /// Sets the configuration applied to every instance created from now on:
+    /// opcode version, opcode costs and start function policy.
+    fn set_instance_config(&mut self, instance_config: InstanceConfig)
+    -> Result<(), ExecutorError>;
 
     /// Creates a new VM executor instance.
     fn new_instance(

@@ -17,7 +17,6 @@ const COMPILATION_OPTIONS: CompilationOptionsLegacy = CompilationOptionsLegacy {
     opcode_trace: false,
     metering: false,
     runtime_breakpoints: false,
-    disallow_start_function: false,
 };
 
 /// Same module as `test/contracts/memory-reset` in mx-chain-vm-go.

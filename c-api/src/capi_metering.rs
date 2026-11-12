@@ -1,15 +1,13 @@
 use crate::capi_executor::{CapiExecutor, vm_exec_executor_t};
 use crate::capi_instance::{CapiInstance, vm_exec_instance_t};
+use crate::capi_instance_config::vm_exec_instance_config_t;
 use crate::service_singleton::with_service;
 use crate::vm_exec_result_t;
 use meta::capi_safe_unwind;
-use multiversx_chain_vm_executor::OpcodeCost;
 
-#[allow(non_camel_case_types)]
-#[repr(C)]
-pub struct vm_exec_opcode_cost_t;
-
-/// Sets the opcode costs for the given executor.
+/// Sets the instance configuration (opcode version, opcode costs, start
+/// function policy) for the given executor. It applies to every instance
+/// created afterwards, from bytecode or from cache.
 ///
 /// This function returns `vm_exec_result_t::WASMER_OK` upon success,
 /// `vm_exec_result_t::WASMER_ERROR` otherwise. You can use
@@ -21,14 +19,22 @@ pub struct vm_exec_opcode_cost_t;
 #[allow(clippy::cast_ptr_alignment)]
 #[unsafe(no_mangle)]
 #[capi_safe_unwind(vm_exec_result_t::VM_EXEC_ERROR)]
-pub unsafe extern "C" fn vm_exec_set_opcode_costs(
+pub unsafe extern "C" fn vm_exec_set_instance_config(
     executor_ptr: *mut vm_exec_executor_t,
-    opcode_cost_ptr: *const vm_exec_opcode_cost_t,
+    instance_config_ptr: *const vm_exec_instance_config_t,
 ) -> vm_exec_result_t {
     let capi_executor = cast_input_ptr!(executor_ptr, CapiExecutor, "executor ptr is null");
-    let opcode_costs: &OpcodeCost = unsafe { &*(opcode_cost_ptr as *const OpcodeCost) };
+    return_if_ptr_null!(instance_config_ptr, "instance config ptr is null");
 
-    let result = capi_executor.content.set_opcode_cost(opcode_costs);
+    let instance_config = match unsafe { (*instance_config_ptr).to_instance_config() } {
+        Ok(instance_config) => instance_config,
+        Err(message) => {
+            with_service(|service| service.update_last_error_str(message));
+            return vm_exec_result_t::VM_EXEC_ERROR;
+        }
+    };
+
+    let result = capi_executor.content.set_instance_config(instance_config);
     match result {
         Ok(()) => vm_exec_result_t::VM_EXEC_OK,
         Err(message) => {

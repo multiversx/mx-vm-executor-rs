@@ -1,9 +1,9 @@
 /// Options controlling how a contract module is compiled and instantiated.
 ///
-/// The Go host (`mx-chain-vm-go`) passes these by pointer across the C API,
-/// where they are reinterpreted as this struct. Field order and types are
-/// therefore part of the FFI contract: do not reorder, remove, or change the
-/// types of existing fields, and only append new ones at the end.
+/// The Go host (`mx-chain-vm-go`) passes these across the C API as
+/// `vm_exec_compilation_options_t`, a separate `#[repr(C)]` mirror that is
+/// converted into this struct field by field. This struct is therefore free
+/// to change shape; the C ABI is defined by the mirror.
 ///
 /// For the newer executor interface, see
 /// [`CompilationOptions`](crate::CompilationOptions), which converts to this
@@ -43,10 +43,4 @@ pub struct CompilationOptionsLegacy {
     ///
     /// Kept for FFI layout compatibility.
     pub runtime_breakpoints: bool,
-
-    /// When set, the executor rejects modules that declare a WebAssembly start
-    /// function. The start function runs as part of instantiation (before any
-    /// exported function can be called), so it must be checked after
-    /// compilation but before instantiation.
-    pub disallow_start_function: bool,
 }

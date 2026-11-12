@@ -1,6 +1,6 @@
 use crate::WasmerInstance;
 use crate::executor_interface::{
-    CompilationOptions, Executor, ExecutorError, Instance, OpcodeCost, VMHooksLegacy,
+    CompilationOptions, Executor, ExecutorError, Instance, InstanceConfig, VMHooksLegacy,
     check_missing_wasm,
 };
 use std::{
@@ -14,7 +14,7 @@ use super::{WasmerProdInstance, WasmerProdInstanceState};
 pub trait WasmerProdRuntimeRef: Send + Sync {
     fn vm_hooks(&self, instance_state: WasmerProdInstanceState) -> Box<dyn VMHooksLegacy>;
 
-    fn opcode_cost(&self) -> Arc<Mutex<OpcodeCost>>;
+    fn instance_config(&self) -> Arc<Mutex<InstanceConfig>>;
 }
 
 /// Executor implementation that produces wasmer instances with correctly injected VM hooks from runtime.
@@ -44,7 +44,7 @@ impl WasmerProdExecutor {
 
             WasmerInstance::try_new_instance(
                 Rc::from(vm_hooks),
-                self.runtime_ref.opcode_cost(),
+                self.runtime_ref.instance_config(),
                 wasm_bytes,
                 &compilation_options.to_legacy(),
             )
