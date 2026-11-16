@@ -4,9 +4,9 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OpcodeVersion {
     /// The original opcode set.
-    V1,
+    V1_0,
 
-    /// `V1` without the following opcodes, which no contract built with the
+    /// `V1_0` without the following opcodes, which no contract built with the
     /// current SDK toolchain can emit:
     ///
     /// * legacy exception handling: `Catch`, `CatchAll`, `Delegate`,
@@ -20,14 +20,14 @@ pub enum OpcodeVersion {
 impl OpcodeVersion {
     /// Converts a numeric opcode version identifier into an `OpcodeVersion`.
     ///
-    /// * `0` maps to [`OpcodeVersion::V1`].
+    /// * `0` maps to [`OpcodeVersion::V1_0`].
     /// * `1` maps to [`OpcodeVersion::V1_1`].
     ///
     /// Any other value returns `None`. This is used when decoding the opcode
     /// version received over the C API.
     pub fn from_i32(value: i32) -> Option<Self> {
         match value {
-            0 => Some(OpcodeVersion::V1),
+            0 => Some(OpcodeVersion::V1_0),
             1 => Some(OpcodeVersion::V1_1),
             _ => None,
         }

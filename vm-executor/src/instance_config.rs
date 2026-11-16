@@ -26,7 +26,7 @@ pub struct InstanceConfig {
 impl Default for InstanceConfig {
     fn default() -> Self {
         Self {
-            opcode_version: OpcodeVersion::V1,
+            opcode_version: OpcodeVersion::V1_0,
             opcode_cost: OpcodeCost::default(),
             disallow_start_function: false,
         }

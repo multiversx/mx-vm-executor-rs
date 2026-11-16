@@ -1,6 +1,6 @@
 //! `OpcodeVersion::V1_1` drops the reference-type and legacy exception
-//! handling opcodes from the `V1` whitelist. The opcodes below compile under
-//! `V1` with this engine, so they show the difference; the exception handling
+//! handling opcodes from the `V1_0` whitelist. The opcodes below compile under
+//! `V1_0` with this engine, so they show the difference; the exception handling
 //! ones are already rejected earlier, by the parser, under both versions.
 
 use multiversx_chain_vm_executor::{
@@ -30,7 +30,7 @@ fn module_wat(init_body: &str, extra: &str) -> String {
     )
 }
 
-/// Opcodes allowed in `V1` but not in `V1_1`, each in a module of its own.
+/// Opcodes allowed in `V1_0` but not in `V1_1`, each in a module of its own.
 fn removed_in_v1_1() -> Vec<(&'static str, String)> {
     vec![
         (
@@ -76,10 +76,10 @@ fn compile(executor: &WasmerExecutor, wat: &str) -> Result<(), String> {
 }
 
 #[test]
-fn v1_accepts_opcodes_removed_in_v1_1() {
-    let executor = new_executor(OpcodeVersion::V1);
+fn v1_0_accepts_opcodes_removed_in_v1_1() {
+    let executor = new_executor(OpcodeVersion::V1_0);
     for (opcode, wat) in removed_in_v1_1() {
-        compile(&executor, &wat).unwrap_or_else(|err| panic!("{opcode} rejected by V1: {err}"));
+        compile(&executor, &wat).unwrap_or_else(|err| panic!("{opcode} rejected by V1_0: {err}"));
     }
 }
 
@@ -105,13 +105,13 @@ fn v1_1_accepts_common_opcodes() {
 
 #[test]
 fn opcode_version_is_not_rechecked_from_cache() {
-    // Compile under V1, then switch the executor to V1_1: an artifact compiled
+    // Compile under V1_0, then switch the executor to V1_1: an artifact compiled
     // under the old whitelist must not be accepted from the cache. The cached
     // artifact has already been through the whitelist, so the executor cannot
     // re-check it; this test documents that the host must drop the cache when
     // the version changes.
     let (opcode, wat) = removed_in_v1_1().remove(0);
-    let mut executor = new_executor(OpcodeVersion::V1);
+    let mut executor = new_executor(OpcodeVersion::V1_0);
     let wasm_bytes = wat2wasm(wat.as_bytes()).unwrap();
     let cache_bytes = executor
         .new_instance(&wasm_bytes, &COMPILATION_OPTIONS)
@@ -130,6 +130,6 @@ fn opcode_version_is_not_rechecked_from_cache() {
     assert!(
         from_cache.is_ok(),
         "{opcode}: the whitelist is applied at compile time only, \
-         so an artifact compiled under V1 still loads under V1_1"
+         so an artifact compiled under V1_0 still loads under V1_1"
     );
 }
