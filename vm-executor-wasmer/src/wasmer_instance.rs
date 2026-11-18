@@ -4,6 +4,9 @@ use crate::executor_interface::{
 };
 use crate::wasmer_opcode_trace::OpcodeTracer;
 use crate::wasmer_protected_globals::ProtectedGlobals;
+use crate::wasmer_ref_types::{
+    validate_module_no_ref_types_in_signatures, validate_no_ref_types_in_signatures,
+};
 use crate::{
     wasmer_breakpoints::*, wasmer_imports::generate_import_object, wasmer_metering::*,
     wasmer_opcode_control::OpcodeControl, wasmer_vm_hooks::VMHooksWrapper,
@@ -32,7 +35,13 @@ impl WasmerInstance {
         wasm_bytes: &[u8],
         compilation_options: &CompilationOptionsLegacy,
     ) -> Result<Self, ExecutorError> {
-        let disallow_start_function = is_start_function_disallowed(&instance_config)?;
+        let (disallow_start_function, disallow_ref_params) = read_instance_policy(&instance_config)?;
+
+        // Reject reference types in signatures on the raw bytes: Singlepass panics
+        // while compiling them, so this must run before compilation.
+        if disallow_ref_params {
+            validate_no_ref_types_in_signatures(wasm_bytes)?;
+        }
 
         // Use Singlepass compiler with the default settings
         let mut compiler = Singlepass::default();
@@ -87,7 +96,7 @@ impl WasmerInstance {
         cache_bytes: &[u8],
         compilation_options: &CompilationOptionsLegacy,
     ) -> Result<Self, ExecutorError> {
-        let disallow_start_function = is_start_function_disallowed(&instance_config)?;
+        let (disallow_start_function, disallow_ref_params) = read_instance_policy(&instance_config)?;
 
         // Use Singlepass compiler with the default settings
         let mut compiler = Singlepass::default();
@@ -103,6 +112,10 @@ impl WasmerInstance {
         unsafe {
             module = Module::deserialize(&store, cache_bytes)?;
         };
+
+        if disallow_ref_params {
+            validate_module_no_ref_types_in_signatures(&module)?;
+        }
 
         // Reject modules declaring a start function. It must be checked after
         // deserialization but before instantiation, because wasmer::Instance::new
@@ -164,11 +177,14 @@ fn get_memories(wasmer_instance: &wasmer::Instance) -> Vec<(&String, &wasmer::Me
         .collect::<Vec<_>>()
 }
 
-fn is_start_function_disallowed(
+fn read_instance_policy(
     instance_config: &Arc<Mutex<InstanceConfig>>,
-) -> Result<bool, ExecutorError> {
+) -> Result<(bool, bool), ExecutorError> {
     match instance_config.lock() {
-        Ok(instance_config) => Ok(instance_config.disallow_start_function),
+        Ok(instance_config) => Ok((
+            instance_config.disallow_start_function,
+            instance_config.disallow_ref_params,
+        )),
         Err(_) => Err(Box::new(ServiceError::new(
             "failed to acquire lock for reading instance config",
         ))),

@@ -21,6 +21,14 @@ pub struct InstanceConfig {
     /// function can be called, so it is checked after compilation (or
     /// deserialization) but before instantiation.
     pub disallow_start_function: bool,
+
+    /// When set, the executor rejects modules where a function type declares a
+    /// reference-typed (`funcref`, `externref`) parameter or result.
+    ///
+    /// Singlepass cannot compile such signatures: it panics (`todo!`) while
+    /// compiling them (wasmer #5309). The check therefore parses the type
+    /// section of the raw bytes and runs before compilation.
+    pub disallow_ref_params: bool,
 }
 
 impl Default for InstanceConfig {
@@ -29,6 +37,7 @@ impl Default for InstanceConfig {
             opcode_version: OpcodeVersion::V1_0,
             opcode_cost: OpcodeCost::default(),
             disallow_start_function: false,
+            disallow_ref_params: false,
         }
     }
 }

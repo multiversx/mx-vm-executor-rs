@@ -41,6 +41,12 @@ rev = "294849966131e5ae981d731b5212d97def2b95cf"
 git = "https://github.com/multiversx/wasmer"
 rev = "294849966131e5ae981d731b5212d97def2b95cf"
 
+[dependencies.wasmparser]
+# Same fork and revision as the one used by the wasmer fork, so cargo unifies them.
+git = "https://github.com/multiversx/wasm-tools"
+rev = "90d489e90781320bdb6cffcb0a796138242c5a18"
+default-features = false
+
 [dependencies]
 log = "0.4"
 loupe = "0.1.3"
