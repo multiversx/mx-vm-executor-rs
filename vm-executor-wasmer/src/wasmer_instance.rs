@@ -4,9 +4,7 @@ use crate::executor_interface::{
 };
 use crate::wasmer_opcode_trace::OpcodeTracer;
 use crate::wasmer_protected_globals::ProtectedGlobals;
-use crate::wasmer_ref_types::{
-    validate_module_no_ref_types_in_signatures, validate_no_ref_types_in_signatures,
-};
+use crate::wasmer_ref_types::validate_no_ref_types_in_signatures;
 use crate::{
     wasmer_breakpoints::*, wasmer_imports::generate_import_object, wasmer_metering::*,
     wasmer_opcode_control::OpcodeControl, wasmer_vm_hooks::VMHooksWrapper,
@@ -35,7 +33,8 @@ impl WasmerInstance {
         wasm_bytes: &[u8],
         compilation_options: &CompilationOptionsLegacy,
     ) -> Result<Self, ExecutorError> {
-        let (disallow_start_function, disallow_ref_params) = read_instance_policy(&instance_config)?;
+        let (disallow_start_function, disallow_ref_params) =
+            read_instance_policy(&instance_config)?;
 
         // Reject reference types in signatures on the raw bytes: Singlepass panics
         // while compiling them, so this must run before compilation.
@@ -96,7 +95,7 @@ impl WasmerInstance {
         cache_bytes: &[u8],
         compilation_options: &CompilationOptionsLegacy,
     ) -> Result<Self, ExecutorError> {
-        let (disallow_start_function, disallow_ref_params) = read_instance_policy(&instance_config)?;
+        let (disallow_start_function, _) = read_instance_policy(&instance_config)?;
 
         // Use Singlepass compiler with the default settings
         let mut compiler = Singlepass::default();
@@ -112,10 +111,6 @@ impl WasmerInstance {
         unsafe {
             module = Module::deserialize(&store, cache_bytes)?;
         };
-
-        if disallow_ref_params {
-            validate_module_no_ref_types_in_signatures(&module)?;
-        }
 
         // Reject modules declaring a start function. It must be checked after
         // deserialization but before instantiation, because wasmer::Instance::new

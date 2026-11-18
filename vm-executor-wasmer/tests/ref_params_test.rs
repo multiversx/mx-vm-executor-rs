@@ -87,7 +87,12 @@ fn assert_rejected(wat: &str) {
 
 #[test]
 fn ref_types_in_function_signatures_are_rejected_when_disallowed() {
-    for ty in [FUNCREF_PARAM, EXTERNREF_PARAM, FUNCREF_RESULT, EXTERNREF_RESULT] {
+    for ty in [
+        FUNCREF_PARAM,
+        EXTERNREF_PARAM,
+        FUNCREF_RESULT,
+        EXTERNREF_RESULT,
+    ] {
         assert_rejected(&module_with_func_type(ty));
     }
 }
@@ -128,7 +133,10 @@ fn flag_off_does_not_run_the_check() {
 fn malformed_bytes_are_left_to_the_compiler() {
     let executor = new_executor(true);
     let err = executor
-        .new_instance(&[0, 0x61, 0x73, 0x6d, 1, 0, 0, 0, 1, 0xff], &COMPILATION_OPTIONS)
+        .new_instance(
+            &[0, 0x61, 0x73, 0x6d, 1, 0, 0, 0, 1, 0xff],
+            &COMPILATION_OPTIONS,
+        )
         .err()
         .expect("malformed module must fail")
         .to_string();

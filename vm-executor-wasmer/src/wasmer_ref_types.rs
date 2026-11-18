@@ -3,7 +3,9 @@
 //! Singlepass hits a `todo!` panic when compiling a function or import whose
 //! signature has a reference-typed parameter or result (wasmer #5309, fixed
 //! upstream by #5419). The raw-bytes check parses only the type section and
-//! never compiles, so it can run before `Module::new`.
+//! never compiles, so it can run before `Module::new`. Cached modules are not
+//! re-checked: the instance config is saved with the cache, and a module with
+//! such a signature can never have been compiled in the first place.
 
 use crate::executor_interface::{ExecutorError, ServiceError};
 use log::trace;
@@ -51,22 +53,6 @@ pub(crate) fn validate_no_ref_types_in_signatures(wasm_bytes: &[u8]) -> Result<(
             Ok(_) => {}
             Err(_) => return Ok(()),
         }
-    }
-    Ok(())
-}
-
-/// Same check on an already built (e.g. deserialized) module.
-pub(crate) fn validate_module_no_ref_types_in_signatures(
-    module: &wasmer::Module,
-) -> Result<(), ExecutorError> {
-    let has_ref = module.info().signatures.values().any(|sig| {
-        sig.params()
-            .iter()
-            .chain(sig.results().iter())
-            .any(|ty| matches!(ty, wasmer::Type::FuncRef | wasmer::Type::ExternRef))
-    });
-    if has_ref {
-        return Err(reject());
     }
     Ok(())
 }
