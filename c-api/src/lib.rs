@@ -15,6 +15,7 @@ pub mod capi_metering;
 pub mod capi_opcode_cost;
 pub mod capi_vm_hook_pointers;
 pub mod capi_vm_hooks;
+pub mod capi_wat;
 pub mod service_singleton;
 pub mod wasmer_logger;
 
