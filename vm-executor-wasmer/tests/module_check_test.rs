@@ -89,7 +89,10 @@ fn whitelist_error_comes_before_the_validator_error() {
         &module("", "(return_call $init)"),
     )
     .unwrap_err();
-    assert!(err.contains(UNSUPPORTED) && err.contains("ReturnCall"), "{err}");
+    assert!(
+        err.contains(UNSUPPORTED) && err.contains("ReturnCall"),
+        "{err}"
+    );
 }
 
 #[test]
@@ -121,7 +124,10 @@ fn ref_types_and_opcodes_are_checked_in_the_same_pass() {
     assert!(err.contains(REF_TYPES), "{err}");
     // with the flag off only the whitelist applies
     let err = compile(&executor(OpcodeVersion::V1_1, false), &wat).unwrap_err();
-    assert!(!err.contains(REF_TYPES) && err.contains(UNSUPPORTED), "{err}");
+    assert!(
+        !err.contains(REF_TYPES) && err.contains(UNSUPPORTED),
+        "{err}"
+    );
 }
 
 #[test]
@@ -148,9 +154,15 @@ fn malformed_bytes_are_left_to_the_compiler() {
     // cut in the middle of the code section: the check stops, the compiler reports it
     let truncated = &wasm[..wasm.len() - 6];
     let err = compile_bytes(&executor(OpcodeVersion::V1_1, true), truncated).unwrap_err();
-    assert!(!err.contains(UNSUPPORTED) && !err.contains(REF_TYPES), "{err}");
+    assert!(
+        !err.contains(UNSUPPORTED) && !err.contains(REF_TYPES),
+        "{err}"
+    );
     let err = compile_bytes(&executor(OpcodeVersion::V1_1, true), b"not wasm").unwrap_err();
-    assert!(!err.contains(UNSUPPORTED) && !err.contains(REF_TYPES), "{err}");
+    assert!(
+        !err.contains(UNSUPPORTED) && !err.contains(REF_TYPES),
+        "{err}"
+    );
 }
 
 const START: &str = "(start $init)";
@@ -159,7 +171,10 @@ const START: &str = "(start $init)";
 fn start_function_is_rejected_before_compilation() {
     // The externref import panics Singlepass while compiling (wasmer #5309); with the
     // reference types check off, only a check before compilation keeps the compiler away.
-    let wat = module(r#"(import "env" "bigIntNew" (func (param externref))) (start $init)"#, "");
+    let wat = module(
+        r#"(import "env" "bigIntNew" (func (param externref))) (start $init)"#,
+        "",
+    );
     let outcome = catch_unwind(AssertUnwindSafe(|| {
         compile(&executor_with(OpcodeVersion::V1_1, false, true), &wat)
     }));
