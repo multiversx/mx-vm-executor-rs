@@ -5,8 +5,9 @@
 //! which breaks metering/breakpoint accounting on the host side and makes
 //! results depend on warm-vs-cold instance state (a warm `reset()` does not
 //! re-run the start function). When `InstanceConfig::disallow_start_function`
-//! is set, the executor rejects such modules after compilation (or
-//! deserialization) but before instantiation.
+//! is set, the executor rejects such modules before instantiation: from the raw
+//! bytes, before compilation, for a module that is compiled; and on the
+//! deserialized module, for one that comes from the cache.
 
 use multiversx_chain_vm_executor::{
     CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, InstanceLegacy, VMHooksLegacyDefault,

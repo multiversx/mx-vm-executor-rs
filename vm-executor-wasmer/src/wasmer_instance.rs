@@ -2,9 +2,9 @@ use crate::executor_interface::{
     BreakpointValueLegacy, CompilationOptionsLegacy, ExecutorError, InstanceConfig, InstanceLegacy,
     MemLength, MemPtr, ServiceError, VMHooksEarlyExit, VMHooksLegacy,
 };
+use crate::wasmer_module_check::{check_module, reject_start_function};
 use crate::wasmer_opcode_trace::OpcodeTracer;
 use crate::wasmer_protected_globals::ProtectedGlobals;
-use crate::wasmer_ref_types::validate_no_ref_types_in_signatures;
 use crate::{
     wasmer_breakpoints::*, wasmer_imports::generate_import_object, wasmer_metering::*,
     wasmer_opcode_control::OpcodeControl, wasmer_vm_hooks::VMHooksWrapper,
@@ -33,13 +33,12 @@ impl WasmerInstance {
         wasm_bytes: &[u8],
         compilation_options: &CompilationOptionsLegacy,
     ) -> Result<Self, ExecutorError> {
-        let (disallow_start_function, disallow_ref_params) =
-            read_instance_policy(&instance_config)?;
-
-        // Reject reference types in signatures on the raw bytes: Singlepass panics
-        // while compiling them, so this must run before compilation.
-        if disallow_ref_params {
-            validate_no_ref_types_in_signatures(wasm_bytes)?;
+        // Check the opcode whitelist, the start function and the reference types in signatures
+        // on the raw bytes, in one pass: Singlepass can panic compiling some of what they
+        // reject, so this must run before compilation.
+        {
+            let config = instance_config.lock().map_err(|_| config_lock_error())?;
+            check_module(wasm_bytes, &config)?;
         }
 
         // Use Singlepass compiler with the default settings
@@ -53,13 +52,6 @@ impl WasmerInstance {
 
         trace!("Compiling module ...");
         let module = Module::new(&store, wasm_bytes)?;
-
-        // Reject modules declaring a start function. It must be checked after
-        // compilation but before instantiation, because wasmer::Instance::new
-        // runs the start function as part of instantiation.
-        if disallow_start_function {
-            validate_no_start_function(&module)?;
-        }
 
         // Create an empty import object.
         trace!("Generating imports ...");
@@ -180,18 +172,19 @@ fn read_instance_policy(
             instance_config.disallow_start_function,
             instance_config.disallow_ref_params,
         )),
-        Err(_) => Err(Box::new(ServiceError::new(
-            "failed to acquire lock for reading instance config",
-        ))),
+        Err(_) => Err(config_lock_error()),
     }
+}
+
+fn config_lock_error() -> ExecutorError {
+    Box::new(ServiceError::new(
+        "failed to acquire lock for reading instance config",
+    ))
 }
 
 fn validate_no_start_function(module: &Module) -> Result<(), ExecutorError> {
     if module.info().start_function.is_some() {
-        trace!("Smart contract declares a start function, rejecting");
-        return Err(Box::new(ServiceError::new(
-            "start function is not allowed in smart contracts",
-        )));
+        return Err(reject_start_function());
     }
 
     Ok(())

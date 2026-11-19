@@ -10,7 +10,7 @@ mod wasmer_opcode_cost;
 mod wasmer_opcode_cost_type;
 mod wasmer_opcode_trace;
 mod wasmer_protected_globals;
-mod wasmer_ref_types;
+mod wasmer_module_check;
 mod wasmer_service;
 mod wasmer_vm_hooks;
 

@@ -99,8 +99,9 @@ fn v1_1_rejects_removed_opcodes() {
 }
 
 /// `return_call` and `return_call_indirect`: the validator of this engine does not enable the tail
-/// call proposal, so they never reach the whitelist, whatever the opcode version. They are also
-/// not in the V1_1 whitelist, so they stay refused if the validator ever enables them.
+/// call proposal. `V1_0` still lists them in its whitelist, so under `V1_0` the validator
+/// refuses them. `V1_1` does not list them, so the whitelist check, which runs before the
+/// validator, refuses them first.
 fn tail_call_modules() -> Vec<(&'static str, String)> {
     vec![
         ("ReturnCall", module_wat("(return_call $init)", "")),
@@ -116,14 +117,17 @@ fn tail_call_modules() -> Vec<(&'static str, String)> {
 
 #[test]
 fn tail_calls_are_rejected_under_every_version() {
-    for version in [OpcodeVersion::V1_0, OpcodeVersion::V1_1] {
+    for (version, expected) in [
+        (OpcodeVersion::V1_0, "tail calls support is not enabled"),
+        (OpcodeVersion::V1_1, "Unsupported operator"),
+    ] {
         let executor = new_executor(version);
         for (opcode, wat) in tail_call_modules() {
             let err = compile(&executor, &wat)
                 .err()
                 .unwrap_or_else(|| panic!("{opcode} accepted by {version:?}"));
             assert!(
-                err.contains("tail calls support is not enabled"),
+                err.contains(expected),
                 "{opcode} under {version:?}: unexpected error {err:?}"
             );
         }
