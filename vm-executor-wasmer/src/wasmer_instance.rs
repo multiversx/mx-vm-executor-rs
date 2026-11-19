@@ -5,6 +5,9 @@ use crate::executor_interface::{
 use crate::wasmer_module_check::check_module;
 use crate::wasmer_opcode_trace::OpcodeTracer;
 use crate::wasmer_protected_globals::ProtectedGlobals;
+use crate::wasmer_stack_frames::FrameTable;
+use crate::wasmer_stack_limit::{StackLimit, reset_stack_counters};
+use crate::wasmer_stack_weight::{StackModel, stack_model};
 use crate::{
     wasmer_breakpoints::*, wasmer_imports::generate_import_object, wasmer_metering::*,
     wasmer_opcode_control::OpcodeControl, wasmer_vm_hooks::VMHooksWrapper,
@@ -36,16 +39,27 @@ impl WasmerInstance {
         // Check the opcode whitelist, the start function and the reference types in signatures
         // on the raw bytes, in one pass: Singlepass can panic compiling some of what they
         // reject, so this must run before compilation.
-        {
+        // The same pass computes the frame weights when the stack model is on.
+        let stack_settings = {
             let config = instance_config.lock().map_err(|_| config_lock_error())?;
-            check_module(wasm_bytes, &config)?;
-        }
+            let frame_table = check_module(wasm_bytes, &config)?;
+            StackSettings {
+                model: stack_model(config.stack_model_version),
+                max_depth: config.max_stack_depth,
+                frame_table,
+            }
+        };
 
         // Use Singlepass compiler with the default settings
         let mut compiler = Singlepass::default();
 
         // Push middlewares
-        push_middlewares(&mut compiler, compilation_options, instance_config);
+        push_middlewares(
+            &mut compiler,
+            compilation_options,
+            instance_config,
+            stack_settings,
+        );
 
         // Create the store
         let store = Store::new(&Universal::new(compiler).engine());
@@ -90,8 +104,14 @@ impl WasmerInstance {
         // Use Singlepass compiler with the default settings
         let mut compiler = Singlepass::default();
 
-        // Push middlewares
-        push_middlewares(&mut compiler, compilation_options, instance_config);
+        // Push middlewares. The module is already compiled, with the stack limits it was
+        // compiled with: the middlewares do not run again.
+        push_middlewares(
+            &mut compiler,
+            compilation_options,
+            instance_config,
+            StackSettings::disabled(),
+        );
 
         // Create the store
         let store = Store::new(&Universal::new(compiler).engine());
@@ -197,10 +217,30 @@ fn validate_memory(memory: &wasmer::Memory) -> Result<(), ExecutorError> {
     Ok(())
 }
 
+/// What the stack limit middleware needs for one compilation.
+struct StackSettings {
+    /// `None` when the stack model is disabled.
+    model: Option<StackModel>,
+    max_depth: u32,
+    /// The weight of every function, from the module check.
+    frame_table: Option<FrameTable>,
+}
+
+impl StackSettings {
+    fn disabled() -> Self {
+        StackSettings {
+            model: None,
+            max_depth: 0,
+            frame_table: None,
+        }
+    }
+}
+
 fn push_middlewares(
     compiler: &mut Singlepass,
     compilation_options: &CompilationOptionsLegacy,
     instance_config: Arc<Mutex<InstanceConfig>>,
+    stack_settings: StackSettings,
 ) {
     // Create breakpoints middleware
     let breakpoints_middleware = Arc::new(Breakpoints::new());
@@ -221,16 +261,29 @@ fn push_middlewares(
         breakpoints_middleware.clone(),
     ));
 
+    // Create stack limit middleware
+    let stack_limit_middleware = Arc::new(StackLimit::new(
+        stack_settings.model,
+        stack_settings.max_depth,
+        stack_settings.frame_table,
+        breakpoints_middleware.clone(),
+    ));
+
     // Create protected_globals middleware
     let protected_globals_middleware = Arc::new(ProtectedGlobals::new(vec![
         breakpoints_middleware.clone(),
         metering_middleware.clone(),
+        stack_limit_middleware.clone(),
     ]));
 
     trace!("Adding protected_globals middleware ...");
     compiler.push_middleware(protected_globals_middleware);
     trace!("Adding metering middleware ...");
     compiler.push_middleware(metering_middleware);
+    // after metering, so that the injected operators are not charged, and before the
+    // breakpoints middleware, which turns its breakpoint values into traps
+    trace!("Adding stack limit middleware ...");
+    compiler.push_middleware(stack_limit_middleware);
     trace!("Adding opcode_control middleware ...");
     compiler.push_middleware(opcode_control_middleware);
     trace!("Adding breakpoints middleware ...");
@@ -253,6 +306,9 @@ impl InstanceLegacy for WasmerInstance {
             .exports
             .get_function(func_name)
             .map_err(|_| "function not found".to_string())?;
+
+        // a trap does not unwind the stack counters: every entry starts from zero
+        reset_stack_counters(&self.wasmer_instance);
 
         match func.call(&[]) {
             Ok(_) => {

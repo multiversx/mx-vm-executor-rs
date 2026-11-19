@@ -9,6 +9,7 @@ mod opcode_cost;
 mod opcode_version;
 mod service_error;
 mod service_trait;
+mod stack_model_version;
 mod vm_hooks;
 
 pub use breakpoint_value::*;
@@ -22,6 +23,7 @@ pub use opcode_cost::OpcodeCost;
 pub use opcode_version::OpcodeVersion;
 pub use service_error::ServiceError;
 pub use service_trait::*;
+pub use stack_model_version::StackModelVersion;
 pub use vm_hooks::{VMHooksLegacy, VMHooksLegacyDefault};
 
 /// The argument type for dealing with executor memory pointers.

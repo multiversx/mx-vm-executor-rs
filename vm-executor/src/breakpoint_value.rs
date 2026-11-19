@@ -23,6 +23,12 @@ pub enum BreakpointValueLegacy {
 
     /// Stopping due to over-allocation of WASM memory.
     MemoryLimit = 5,
+
+    /// Stopping because the nested wasm calls exceeded the maximum stack depth.
+    StackDepth = 6,
+
+    /// Stopping because the estimated stack frames exceeded the stack weight budget.
+    StackWeight = 7,
 }
 
 impl BreakpointValueLegacy {
@@ -42,6 +48,8 @@ impl TryFrom<u64> for BreakpointValueLegacy {
             3 => Ok(BreakpointValueLegacy::SignalError),
             4 => Ok(BreakpointValueLegacy::OutOfGas),
             5 => Ok(BreakpointValueLegacy::MemoryLimit),
+            6 => Ok(BreakpointValueLegacy::StackDepth),
+            7 => Ok(BreakpointValueLegacy::StackWeight),
             _ => Err("unknown breakpoint".to_string()),
         }
     }

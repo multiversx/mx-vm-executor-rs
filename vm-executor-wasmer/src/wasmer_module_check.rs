@@ -16,6 +16,13 @@
 //!   `InstanceConfig::disallow_ref_params` is set. Singlepass hits a `todo!` panic compiling a
 //!   function or import with such a signature (wasmer #5309, fixed upstream by #5419).
 //!
+//! * the **frame weights** of the functions, when the stack model is enabled
+//!   (`InstanceConfig::stack_model_version`): the same pass collects the types, the imports and the
+//!   function bodies and computes the frame table that the stack middleware needs (see
+//!   `wasmer_stack_frames`). When it cannot (malformed or unsupported code) there is no table, and
+//!   the module is never compiled with stack limits on: the compiler's validation rejects such code,
+//!   and the middleware refuses a missing table.
+//!
 //! Cached modules are not re-checked: they have been through the checks that were active when
 //! they were compiled, and the host must drop the cache when the settings change.
 //!
@@ -23,12 +30,14 @@
 //! own validation to reject with its usual error.
 
 use crate::executor_interface::{ExecutorError, InstanceConfig, ServiceError};
+use crate::wasmer_stack_frames::{FrameTable, FrameWeights};
 use crate::{Cost, get_opcode_cost};
 use log::trace;
 use wasmer::{CompileError, MiddlewareError, WasmError};
-use wasmparser::{Parser, Payload, Type, TypeDef};
+use wasmparser::{ImportSectionEntryType, Parser, Payload, Type, TypeDef};
 
-pub(crate) const START_FUNCTION_NOT_ALLOWED: &str = "start function is not allowed in smart contracts";
+pub(crate) const START_FUNCTION_NOT_ALLOWED: &str =
+    "start function is not allowed in smart contracts";
 
 pub(crate) const REF_TYPES_NOT_ALLOWED: &str =
     "reference types in function signatures are not allowed in smart contracts";
@@ -60,51 +69,112 @@ fn reject_operator(operator: &dyn std::fmt::Debug) -> ExecutorError {
 }
 
 /// Checks the module, without compiling it.
+///
+/// Returns the frame table when the stack model is enabled and it could be computed.
 pub(crate) fn check_module(
     wasm_bytes: &[u8],
     instance_config: &InstanceConfig,
-) -> Result<(), ExecutorError> {
+) -> Result<Option<FrameTable>, ExecutorError> {
+    // `None` when the stack model is disabled, or after a failure
+    let mut frame_weights = FrameWeights::new(instance_config.stack_model_version);
+    let mut parsed_to_the_end = true;
+
     for payload in Parser::new(0).parse_all(wasm_bytes) {
         let Ok(payload) = payload else {
-            return Ok(());
+            parsed_to_the_end = false;
+            break;
         };
         match payload {
             Payload::StartSection { .. } if instance_config.disallow_start_function => {
                 return Err(reject_start_function());
             }
-            Payload::TypeSection(mut reader) if instance_config.disallow_ref_params => {
+            Payload::TypeSection(mut reader) => {
                 for _ in 0..reader.get_count() {
                     match reader.read() {
                         Ok(TypeDef::Func(func_type)) => {
-                            if func_type
-                                .params
-                                .iter()
-                                .chain(func_type.returns.iter())
-                                .any(is_ref_type)
+                            if instance_config.disallow_ref_params
+                                && func_type
+                                    .params
+                                    .iter()
+                                    .chain(func_type.returns.iter())
+                                    .any(is_ref_type)
                             {
                                 return Err(reject_ref_types());
                             }
+                            if let Some(weights) = frame_weights.as_mut() {
+                                weights.add_type(func_type.params.len(), func_type.returns.len());
+                            }
                         }
                         Ok(_) => {}
-                        Err(_) => return Ok(()),
+                        Err(_) => {
+                            parsed_to_the_end = false;
+                            break;
+                        }
+                    }
+                }
+            }
+            Payload::ImportSection(mut reader) => {
+                if let Some(weights) = frame_weights.as_mut() {
+                    for _ in 0..reader.get_count() {
+                        match reader.read() {
+                            Ok(import) => {
+                                if let ImportSectionEntryType::Function(type_index) = import.ty {
+                                    weights.add_imported_function(type_index);
+                                }
+                            }
+                            Err(_) => {
+                                parsed_to_the_end = false;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            Payload::FunctionSection(mut reader) => {
+                if let Some(weights) = frame_weights.as_mut() {
+                    for _ in 0..reader.get_count() {
+                        match reader.read() {
+                            Ok(type_index) => weights.add_defined_function(type_index),
+                            Err(_) => {
+                                parsed_to_the_end = false;
+                                break;
+                            }
+                        }
                     }
                 }
             }
             Payload::CodeSectionEntry(body) => {
                 let Ok(mut operators) = body.get_operators_reader() else {
-                    return Ok(());
+                    parsed_to_the_end = false;
+                    break;
                 };
+                let mut readable = true;
                 while !operators.eof() {
                     let Ok(operator) = operators.read() else {
-                        return Ok(());
+                        readable = false;
+                        break;
                     };
                     if matches!(get_opcode_cost(&operator, instance_config), Cost::Illegal) {
                         return Err(reject_operator(&operator));
+                    }
+                }
+                if !readable {
+                    parsed_to_the_end = false;
+                    break;
+                }
+                if let Some(weights) = frame_weights.as_mut() {
+                    if let Err(message) = weights.add_body(&body) {
+                        trace!("No frame weights for the module: {message}");
+                        frame_weights = None;
                     }
                 }
             }
             _ => {}
         }
     }
-    Ok(())
+
+    if !parsed_to_the_end {
+        return Ok(None);
+    }
+    Ok(frame_weights.and_then(|weights| weights.finish().ok()))
 }

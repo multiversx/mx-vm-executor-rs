@@ -5,13 +5,16 @@ mod wasmer_helpers;
 mod wasmer_imports;
 mod wasmer_instance;
 mod wasmer_metering;
+mod wasmer_module_check;
 mod wasmer_opcode_control;
 mod wasmer_opcode_cost;
 mod wasmer_opcode_cost_type;
 mod wasmer_opcode_trace;
 mod wasmer_protected_globals;
-mod wasmer_module_check;
 mod wasmer_service;
+mod wasmer_stack_frames;
+mod wasmer_stack_limit;
+mod wasmer_stack_weight;
 mod wasmer_vm_hooks;
 
 pub use wasmer_executor::*;
