@@ -12,6 +12,7 @@ pub enum OpcodeVersion {
     /// * legacy exception handling: `Catch`, `CatchAll`, `Delegate`,
     ///   `Rethrow`, `Throw`, `Try`, `Unwind`
     /// * reference types: `RefFunc`, `RefIsNull`, `RefNull`, `TypedSelect`
+    /// * tail calls: `ReturnCall`, `ReturnCallIndirect`
     ///
     /// It adds no new opcodes.
     V1_1,

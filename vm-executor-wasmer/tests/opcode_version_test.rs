@@ -1,7 +1,8 @@
-//! `OpcodeVersion::V1_1` drops the reference-type and legacy exception
-//! handling opcodes from the `V1_0` whitelist. The opcodes below compile under
-//! `V1_0` with this engine, so they show the difference; the exception handling
-//! ones are already rejected earlier, by the parser, under both versions.
+//! `OpcodeVersion::V1_1` drops the reference-type, tail-call and legacy exception
+//! handling opcodes from the `V1_0` whitelist. The reference-type opcodes below compile under
+//! `V1_0` with this engine, so they show the difference. The tail-call and exception handling
+//! ones are already rejected earlier, by the validator, under both versions (see
+//! `tail_calls_are_rejected_under_every_version`).
 
 use multiversx_chain_vm_executor::{
     CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, OpcodeVersion, VMHooksLegacyDefault,
@@ -94,6 +95,38 @@ fn v1_1_rejects_removed_opcodes() {
             err.contains("Unsupported operator"),
             "{opcode}: unexpected error {err:?}"
         );
+    }
+}
+
+/// `return_call` and `return_call_indirect`: the validator of this engine does not enable the tail
+/// call proposal, so they never reach the whitelist, whatever the opcode version. They are also
+/// not in the V1_1 whitelist, so they stay refused if the validator ever enables them.
+fn tail_call_modules() -> Vec<(&'static str, String)> {
+    vec![
+        ("ReturnCall", module_wat("(return_call $init)", "")),
+        (
+            "ReturnCallIndirect",
+            module_wat(
+                "(return_call_indirect (type $void) (i32.const 0))",
+                "(type $void (func)) (table 1 funcref) (elem (i32.const 0) $init)",
+            ),
+        ),
+    ]
+}
+
+#[test]
+fn tail_calls_are_rejected_under_every_version() {
+    for version in [OpcodeVersion::V1_0, OpcodeVersion::V1_1] {
+        let executor = new_executor(version);
+        for (opcode, wat) in tail_call_modules() {
+            let err = compile(&executor, &wat)
+                .err()
+                .unwrap_or_else(|| panic!("{opcode} accepted by {version:?}"));
+            assert!(
+                err.contains("tail calls support is not enabled"),
+                "{opcode} under {version:?}: unexpected error {err:?}"
+            );
+        }
     }
 }
 
