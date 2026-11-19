@@ -1,291 +1,115 @@
-//! The frame weight of every function of a module: how much native stack one call level of the
-//! function is assumed to use. A consensus rule: it depends on the wasm bytes and on the stack
-//! model version (generated from `wasm_stack_model_v*.txt` in the Go VM's generator), and on
-//! nothing else, so every node computes the same numbers, whatever engine or wasmparser version
-//! it runs.
+//! The wasmer side of the frame weights: reads a module with wasmparser and feeds what it finds,
+//! as stack effects and indices, to the engine-agnostic `FrameTableBuilder` of the executor crate
+//! (module `stack_model`), which holds the algorithm and the model.
 //!
-//! ```text
-//! weight(F) = FRAME_BASE + FRAME_PER_PARAM * params(F) + FRAME_PER_LOCAL * locals(F)
-//!                        + FRAME_PER_VALUE * hmax(F)
-//! ```
-//!
-//! `hmax(F)` is the highest operand-stack height of `F` in reachable code. The height is computed
-//! here, with the stack effect of each operator from the generated `wasmer_stack_weight`, and not
-//! taken from a validator (the validator's version changes with the engine). Code that cannot run,
-//! after `br`, `br_table`, `return` or `unreachable` up to the end of the block, does not count:
-//! the height is meaningless there.
+//! The only engine-specific parts are the table from wasmparser operators to stack effects
+//! (generated, `wasmer_stack_effects`) and the operands that an effect needs: the type of a block,
+//! the index of a called function.
 //!
 //! The module is expected to be valid. For anything that is not, the functions return an error
 //! (never panic): the compiler's own validation rejects such modules, and a module without a frame
 //! table is never compiled with stack limits on.
 
-use crate::executor_interface::StackModelVersion;
-use crate::wasmer_stack_weight::{StackEffect, StackModel, stack_effect, stack_model};
+use crate::executor_interface::{
+    BlockType, FrameTable, FrameTableBuilder, StackEffect, StackModelVersion,
+};
+use crate::wasmer_stack_effects::stack_effect;
 use wasmparser::{FunctionBody, Operator, Type, TypeOrFuncType};
 
-/// Params and results of a function type.
-#[derive(Debug, Clone, Copy)]
-struct Arity {
-    params: u32,
-    results: u32,
-}
-
-/// Collects what the weights need from the sections of a module, in the order the sections
-/// appear (types, imports, functions), then computes one weight per function body.
+/// Reads the sections of a module in the order they appear (types, imports, functions, code) and
+/// computes one weight per function body.
 #[derive(Debug)]
 pub(crate) struct FrameWeights {
     version: StackModelVersion,
-    model: StackModel,
-    types: Vec<Arity>,
-    imported_functions: Vec<u32>,
-    defined_functions: Vec<u32>,
-    weights: Vec<u64>,
-}
-
-/// The frame weights of a module, one per defined function, in code section order.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct FrameTable {
-    pub weights: Vec<u64>,
-}
-
-impl FrameTable {
-    /// The weight of the heaviest function: the stack that the running (innermost) function can
-    /// use without having made any call yet, which the counters do not include.
-    pub(crate) fn allowance(&self) -> u64 {
-        self.weights.iter().copied().max().unwrap_or(0)
-    }
+    builder: FrameTableBuilder,
 }
 
 impl FrameWeights {
-    /// `None` when the version is `Disabled`: there is no model to weigh with.
+    /// `None` when the version is `Unconstrained`: there is no model to weigh with.
     pub(crate) fn new(version: StackModelVersion) -> Option<Self> {
         Some(FrameWeights {
             version,
-            model: stack_model(version)?,
-            types: Vec::new(),
-            imported_functions: Vec::new(),
-            defined_functions: Vec::new(),
-            weights: Vec::new(),
+            builder: FrameTableBuilder::new(version)?,
         })
     }
 
     pub(crate) fn add_type(&mut self, params: usize, results: usize) {
-        self.types.push(Arity {
-            params: params as u32,
-            results: results as u32,
-        });
+        self.builder.add_type(params, results);
     }
 
     /// An imported function. Imports come before the defined functions in the index space.
     pub(crate) fn add_imported_function(&mut self, type_index: u32) {
-        self.imported_functions.push(type_index);
+        self.builder.add_imported_function(type_index);
     }
 
     /// A function that the module defines (an entry of the function section).
     pub(crate) fn add_defined_function(&mut self, type_index: u32) {
-        self.defined_functions.push(type_index);
+        self.builder.add_defined_function(type_index);
     }
 
-    /// Computes the weight of the next function body of the code section.
+    /// Feeds the next function body of the code section.
     pub(crate) fn add_body(&mut self, body: &FunctionBody) -> Result<(), String> {
-        let type_index = *self
-            .defined_functions
-            .get(self.weights.len())
-            .ok_or("code section entry without a function")?;
-        let weight = self.function_weight(type_index, body)?;
-        self.weights.push(weight);
-        Ok(())
-    }
-
-    /// The table, once every body has been added.
-    pub(crate) fn finish(self) -> Result<FrameTable, String> {
-        if self.weights.len() != self.defined_functions.len() {
-            return Err("function section and code section differ in length".to_string());
-        }
-        Ok(FrameTable {
-            weights: self.weights,
-        })
-    }
-
-    fn arity(&self, type_index: u32) -> Result<Arity, String> {
-        self.types
-            .get(type_index as usize)
-            .copied()
-            .ok_or_else(|| format!("type index {type_index} out of range"))
-    }
-
-    /// The type of any function of the index space.
-    fn function_arity(&self, function_index: u32) -> Result<Arity, String> {
-        let index = function_index as usize;
-        let type_index = match self.imported_functions.get(index) {
-            Some(t) => *t,
-            None => *self
-                .defined_functions
-                .get(index - self.imported_functions.len())
-                .ok_or_else(|| format!("function index {function_index} out of range"))?,
-        };
-        self.arity(type_index)
-    }
-
-    fn block_arity(&self, ty: &TypeOrFuncType) -> Result<Arity, String> {
-        match ty {
-            TypeOrFuncType::Type(Type::EmptyBlockType) => Ok(Arity {
-                params: 0,
-                results: 0,
-            }),
-            TypeOrFuncType::Type(_) => Ok(Arity {
-                params: 0,
-                results: 1,
-            }),
-            TypeOrFuncType::FuncType(type_index) => self.arity(*type_index),
-        }
-    }
-
-    fn function_weight(&self, type_index: u32, body: &FunctionBody) -> Result<u64, String> {
-        let signature = self.arity(type_index)?;
-
         let mut locals_reader = body.get_locals_reader().map_err(|e| e.to_string())?;
         let mut locals: u64 = 0;
         for _ in 0..locals_reader.get_count() {
             let (count, _) = locals_reader.read().map_err(|e| e.to_string())?;
             locals = locals.saturating_add(count as u64);
         }
+        self.builder
+            .begin_function(locals)
+            .map_err(|e| e.to_string())?;
 
-        let hmax = self.max_operand_height(signature, body)?;
-
-        let model = &self.model;
-        Ok(model
-            .frame_base
-            .saturating_add(
-                model
-                    .frame_per_param
-                    .saturating_mul(signature.params as u64),
-            )
-            .saturating_add(model.frame_per_local.saturating_mul(locals))
-            .saturating_add(model.frame_per_value.saturating_mul(hmax as u64)))
-    }
-
-    /// The highest operand-stack height of the function in reachable code.
-    fn max_operand_height(&self, signature: Arity, body: &FunctionBody) -> Result<u32, String> {
         let mut operators = body.get_operators_reader().map_err(|e| e.to_string())?;
-
-        let mut height: u32 = 0;
-        let mut hmax: u32 = 0;
-        let mut reachable = true;
-        // the function body is the outermost block
-        let mut frames = vec![Frame {
-            base: 0,
-            params: 0,
-            results: signature.results,
-            entry_reachable: true,
-        }];
-
         while !operators.eof() {
             let operator = operators.read().map_err(|e| e.to_string())?;
-            let effect = stack_effect(self.version, &operator)
-                .ok_or_else(|| format!("no stack effect for operator {operator:?}"))?;
-
-            match effect {
-                StackEffect::Block | StackEffect::Loop | StackEffect::If => {
-                    let arity = self.block_ty(&operator)?;
-                    if reachable {
-                        if matches!(effect, StackEffect::If) {
-                            height = pop(height, 1)?;
-                        }
-                        frames.push(Frame {
-                            base: pop(height, arity.params)?,
-                            params: arity.params,
-                            results: arity.results,
-                            entry_reachable: true,
-                        });
-                    } else {
-                        frames.push(Frame {
-                            base: 0,
-                            params: arity.params,
-                            results: arity.results,
-                            entry_reachable: false,
-                        });
-                    }
-                }
-                StackEffect::Else => {
-                    let frame = frames.last().ok_or("`else` outside of a block")?;
-                    if frame.entry_reachable {
-                        height = frame.base + frame.params;
-                        reachable = true;
-                    }
-                }
-                StackEffect::End => {
-                    let frame = frames.pop().ok_or("`end` outside of a block")?;
-                    reachable = frame.entry_reachable;
-                    if reachable {
-                        height = frame.base + frame.results;
-                        hmax = hmax.max(height);
-                    }
-                    if frames.is_empty() {
-                        break;
-                    }
-                }
-                StackEffect::Branch => reachable = false,
-                StackEffect::Fixed { pops, pushes } => {
-                    if reachable {
-                        height = pop(height, pops)? + pushes;
-                        hmax = hmax.max(height);
-                    }
-                }
-                StackEffect::Call | StackEffect::CallIndirect => {
-                    if reachable {
-                        let (arity, extra_pops) = match operator {
-                            Operator::Call { function_index } => {
-                                (self.function_arity(function_index)?, 0)
-                            }
-                            Operator::CallIndirect { index, .. } => (self.arity(index)?, 1),
-                            _ => return Err("not a call".to_string()),
-                        };
-                        height = pop(height, arity.params + extra_pops)? + arity.results;
-                        hmax = hmax.max(height);
-                    }
-                }
-            }
+            self.feed(&operator)?;
         }
-
-        if !frames.is_empty() {
-            return Err("function body without its final `end`".to_string());
-        }
-        Ok(hmax)
+        Ok(())
     }
 
-    fn block_ty(&self, operator: &Operator) -> Result<Arity, String> {
-        match operator {
-            Operator::Block { ty } | Operator::Loop { ty } | Operator::If { ty } => {
-                self.block_arity(ty)
+    /// The table, once every body has been added.
+    pub(crate) fn finish(self) -> Result<FrameTable, String> {
+        self.builder.finish().map_err(|e| e.to_string())
+    }
+
+    fn feed(&mut self, operator: &Operator) -> Result<(), String> {
+        let effect = stack_effect(self.version, operator)
+            .ok_or_else(|| format!("no stack effect for operator {operator:?}"))?;
+        let builder = &mut self.builder;
+        let result = match (effect, operator) {
+            (StackEffect::Fixed { pops, pushes }, _) => builder.fixed(pops, pushes),
+            (StackEffect::Block, Operator::Block { ty }) => builder.block(block_type(ty)),
+            (StackEffect::Loop, Operator::Loop { ty }) => builder.loop_(block_type(ty)),
+            (StackEffect::If, Operator::If { ty }) => builder.if_(block_type(ty)),
+            (StackEffect::Else, _) => builder.else_(),
+            (StackEffect::End, _) => builder.end(),
+            (StackEffect::Branch, _) => builder.branch(),
+            (StackEffect::Call, Operator::Call { function_index }) => builder.call(*function_index),
+            (StackEffect::CallIndirect, Operator::CallIndirect { index, .. }) => {
+                builder.call_indirect(*index)
             }
-            _ => Err("not a block".to_string()),
-        }
+            _ => {
+                return Err(format!(
+                    "stack effect {effect:?} does not match {operator:?}"
+                ));
+            }
+        };
+        result.map_err(|e| e.to_string())
     }
 }
 
-/// One open block: where its operand stack starts, and what it takes and gives.
-#[derive(Debug)]
-struct Frame {
-    /// Operand-stack height below the block's own values (its params excluded).
-    base: u32,
-    params: u32,
-    results: u32,
-    /// Whether the code that opened the block was reachable. When it was not, nothing inside the
-    /// block counts either.
-    entry_reachable: bool,
-}
-
-/// `height - count`, as an error instead of an underflow.
-fn pop(height: u32, count: u32) -> Result<u32, String> {
-    height
-        .checked_sub(count)
-        .ok_or_else(|| "operand stack underflow".to_string())
+fn block_type(ty: &TypeOrFuncType) -> BlockType {
+    match ty {
+        TypeOrFuncType::Type(Type::EmptyBlockType) => BlockType::Empty,
+        TypeOrFuncType::Type(_) => BlockType::Value,
+        TypeOrFuncType::FuncType(type_index) => BlockType::Function(*type_index),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::executor_interface::StackModel;
     use wasmparser::{Parser, Payload, TypeDef};
 
     /// The frame table of a wat module, by the same pass as the module check.
@@ -323,7 +147,7 @@ mod tests {
     }
 
     fn weight(params: u64, locals: u64, hmax: u64) -> u64 {
-        let model = stack_model(StackModelVersion::V1_0).unwrap();
+        let model = StackModel::of_version(StackModelVersion::V1_0).unwrap();
         model.frame_base
             + model.frame_per_param * params
             + model.frame_per_local * locals
@@ -332,14 +156,14 @@ mod tests {
 
     #[test]
     fn disabled_version_has_no_model() {
-        assert!(FrameWeights::new(StackModelVersion::Disabled).is_none());
+        assert!(FrameWeights::new(StackModelVersion::Unconstrained).is_none());
     }
 
     #[test]
     fn model_constants_of_v1_0() {
         // the consensus values: a change here is a new stack model version
         assert_eq!(
-            stack_model(StackModelVersion::V1_0),
+            StackModel::of_version(StackModelVersion::V1_0),
             Some(StackModel {
                 frame_base: 80,
                 frame_per_param: 16,

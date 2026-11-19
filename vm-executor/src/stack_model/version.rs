@@ -7,7 +7,7 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StackModelVersion {
     /// No stack tracking: wasm calls are limited only by the native thread stack.
-    Disabled,
+    Unconstrained,
 
     /// The first model, measured on Singlepass (arm64 and x86_64).
     V1_0,
@@ -16,14 +16,14 @@ pub enum StackModelVersion {
 impl StackModelVersion {
     /// Converts a numeric stack model version identifier into a `StackModelVersion`.
     ///
-    /// * `0` maps to [`StackModelVersion::Disabled`].
+    /// * `0` maps to [`StackModelVersion::Unconstrained`].
     /// * `1` maps to [`StackModelVersion::V1_0`].
     ///
     /// Any other value returns `None`. This is used when decoding the version received over the
     /// C API.
     pub fn from_i32(value: i32) -> Option<Self> {
         match value {
-            0 => Some(StackModelVersion::Disabled),
+            0 => Some(StackModelVersion::Unconstrained),
             1 => Some(StackModelVersion::V1_0),
             _ => None,
         }

@@ -4,63 +4,15 @@
 // !!!!!!!!!!!!!!!!!!!!!! AUTO-GENERATED FILE !!!!!!!!!!!!!!!!!!!!!!
 // !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 
-use crate::executor_interface::StackModelVersion;
+use crate::executor_interface::{StackEffect, StackModelVersion};
 use wasmer::wasmparser::Operator;
 
-/// The constants of a stack model version.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct StackModel {
-    /// Weight of a function with no params, locals or operand values.
-    pub frame_base: u64,
-    pub frame_per_param: u64,
-    pub frame_per_local: u64,
-    /// Per operand-stack value, at the highest point of the function.
-    pub frame_per_value: u64,
-    /// Budget of live frame weight for one instance.
-    pub max_weight: u64,
-    /// Added at every call of an imported function.
-    pub host_call_weight: u64,
-}
-
-/// How an operator changes the operand stack.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum StackEffect {
-    /// Pops, then pushes, a fixed number of values.
-    Fixed {
-        pops: u32,
-        pushes: u32,
-    },
-    Block,
-    Loop,
-    If,
-    Else,
-    End,
-    /// Ends the reachable part of the block (`br`, `br_table`, `return`, `unreachable`).
-    Branch,
-    Call,
-    CallIndirect,
-}
-
-/// The model of a version, or `None` when stack tracking is disabled.
-pub(crate) fn stack_model(version: StackModelVersion) -> Option<StackModel> {
-    match version {
-        StackModelVersion::Disabled => None,
-        StackModelVersion::V1_0 => Some(StackModel {
-            frame_base: 80,
-            frame_per_param: 16,
-            frame_per_local: 8,
-            frame_per_value: 16,
-            max_weight: 262144,
-            host_call_weight: 0,
-        }),
-    }
-}
-
 /// The stack effect of an operator, or `None` when it has none: an operator that is not
-/// allowed in any opcode version, or one that the validator refuses.
+/// allowed in any opcode version, or one that the validator refuses, or when stack tracking is
+/// disabled.
 pub(crate) fn stack_effect(version: StackModelVersion, op: &Operator) -> Option<StackEffect> {
     match version {
-        StackModelVersion::Disabled => None,
+        StackModelVersion::Unconstrained => None,
         StackModelVersion::V1_0 => stack_effect_v1_0(op),
     }
 }

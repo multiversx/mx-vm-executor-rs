@@ -1,3 +1,4 @@
+use crate::executor_interface::StackModel;
 use crate::executor_interface::{
     BreakpointValueLegacy, CompilationOptionsLegacy, ExecutorError, InstanceConfig, InstanceLegacy,
     MemLength, MemPtr, ServiceError, VMHooksEarlyExit, VMHooksLegacy,
@@ -6,7 +7,6 @@ use crate::wasmer_module_check::{ModuleCheck, check_module};
 use crate::wasmer_opcode_trace::OpcodeTracer;
 use crate::wasmer_protected_globals::ProtectedGlobals;
 use crate::wasmer_stack_limit::{StackLimit, reset_stack_counters};
-use crate::wasmer_stack_weight::{StackModel, stack_model};
 use crate::{
     wasmer_breakpoints::*, wasmer_imports::generate_import_object, wasmer_metering::*,
     wasmer_opcode_control::OpcodeControl, wasmer_vm_hooks::VMHooksWrapper,
@@ -43,7 +43,7 @@ impl WasmerInstance {
             let config = instance_config.lock().map_err(|_| config_lock_error())?;
             (
                 check_module(wasm_bytes, &config)?,
-                stack_model(config.stack_model_version),
+                StackModel::of_version(config.stack_model_version),
             )
         };
 

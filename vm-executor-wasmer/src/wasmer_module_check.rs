@@ -29,8 +29,9 @@
 //! Malformed bytes are not reported here: parsing stops and the module is left for the compiler's
 //! own validation to reject with its usual error.
 
+use crate::executor_interface::FrameTable;
 use crate::executor_interface::{ExecutorError, InstanceConfig, ServiceError};
-use crate::wasmer_stack_frames::{FrameTable, FrameWeights};
+use crate::wasmer_stack_frames::FrameWeights;
 use crate::{Cost, get_opcode_cost};
 use log::trace;
 use wasmer::{CompileError, MiddlewareError, WasmError};

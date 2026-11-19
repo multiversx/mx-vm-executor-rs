@@ -22,7 +22,7 @@
 //! The middleware runs after metering, so the injected operators cost no gas, and before the
 //! breakpoints middleware, which turns the breakpoint value into an `unreachable`.
 //!
-//! Disabled (`StackModelVersion::Disabled`), it changes nothing. Enabled without a frame table
+//! Unconstrained (`StackModelVersion::Unconstrained`), it changes nothing. Enabled without a frame table
 //! (the module check could not compute one) it refuses to compile the module: a module is never
 //! compiled with stack limits on and no frame weights.
 
@@ -39,10 +39,9 @@ use wasmer::{
 use wasmer_types::{GlobalIndex, ModuleInfo};
 
 use crate::{
+    executor_interface::{FrameTable, StackModel},
     wasmer_breakpoints::{BREAKPOINT_VALUE_STACK_LIMIT, Breakpoints},
     wasmer_helpers::{MiddlewareWithProtectedGlobals, create_global_index, set_global_value_u64},
-    wasmer_stack_frames::FrameTable,
-    wasmer_stack_weight::StackModel,
 };
 
 const STACK_WEIGHT: &str = "stack_weight";

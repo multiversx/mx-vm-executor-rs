@@ -12,9 +12,9 @@ mod wasmer_opcode_cost_type;
 mod wasmer_opcode_trace;
 mod wasmer_protected_globals;
 mod wasmer_service;
+mod wasmer_stack_effects;
 mod wasmer_stack_frames;
 mod wasmer_stack_limit;
-mod wasmer_stack_weight;
 mod wasmer_vm_hooks;
 
 pub use wasmer_executor::*;

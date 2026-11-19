@@ -31,7 +31,7 @@ pub struct InstanceConfig {
     pub disallow_ref_params: bool,
 
     /// The stack model: how the stack use of each function is estimated, and the budget of live
-    /// frame weight for one instance. `Disabled` turns stack tracking off.
+    /// frame weight for one instance. `Unconstrained` turns stack tracking off.
     ///
     /// When enabled, every call adds the caller's estimated frame to a counter and traps when the
     /// budget is exceeded, so that the reachable call depth no longer depends on the platform. The
@@ -47,7 +47,7 @@ impl Default for InstanceConfig {
             opcode_cost: OpcodeCost::default(),
             disallow_start_function: false,
             disallow_ref_params: false,
-            stack_model_version: StackModelVersion::Disabled,
+            stack_model_version: StackModelVersion::Unconstrained,
         }
     }
 }
