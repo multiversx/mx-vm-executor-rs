@@ -2,7 +2,7 @@ use crate::executor_interface::{
     BreakpointValueLegacy, CompilationOptionsLegacy, ExecutorError, InstanceConfig, InstanceLegacy,
     MemLength, MemPtr, ServiceError, VMHooksEarlyExit, VMHooksLegacy,
 };
-use crate::wasmer_module_check::{check_module, reject_start_function};
+use crate::wasmer_module_check::check_module;
 use crate::wasmer_opcode_trace::OpcodeTracer;
 use crate::wasmer_protected_globals::ProtectedGlobals;
 use crate::{
@@ -87,8 +87,6 @@ impl WasmerInstance {
         cache_bytes: &[u8],
         compilation_options: &CompilationOptionsLegacy,
     ) -> Result<Self, ExecutorError> {
-        let (disallow_start_function, _) = read_instance_policy(&instance_config)?;
-
         // Use Singlepass compiler with the default settings
         let mut compiler = Singlepass::default();
 
@@ -104,12 +102,9 @@ impl WasmerInstance {
             module = Module::deserialize(&store, cache_bytes)?;
         };
 
-        // Reject modules declaring a start function. It must be checked after
-        // deserialization but before instantiation, because wasmer::Instance::new
-        // runs the start function as part of instantiation.
-        if disallow_start_function {
-            validate_no_start_function(&module)?;
-        }
+        // Nothing is re-checked here: a cached module has been through the checks that were
+        // active when it was compiled (see `wasmer_module_check`), and the host drops the cache
+        // when the settings change.
 
         // Create an empty import object.
         trace!("Generating imports ...");
@@ -164,30 +159,10 @@ fn get_memories(wasmer_instance: &wasmer::Instance) -> Vec<(&String, &wasmer::Me
         .collect::<Vec<_>>()
 }
 
-fn read_instance_policy(
-    instance_config: &Arc<Mutex<InstanceConfig>>,
-) -> Result<(bool, bool), ExecutorError> {
-    match instance_config.lock() {
-        Ok(instance_config) => Ok((
-            instance_config.disallow_start_function,
-            instance_config.disallow_ref_params,
-        )),
-        Err(_) => Err(config_lock_error()),
-    }
-}
-
 fn config_lock_error() -> ExecutorError {
     Box::new(ServiceError::new(
         "failed to acquire lock for reading instance config",
     ))
-}
-
-fn validate_no_start_function(module: &Module) -> Result<(), ExecutorError> {
-    if module.info().start_function.is_some() {
-        return Err(reject_start_function());
-    }
-
-    Ok(())
 }
 
 fn validate_memories(memories: &[(&String, &wasmer::Memory)]) -> Result<(), ExecutorError> {

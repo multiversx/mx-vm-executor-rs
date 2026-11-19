@@ -11,8 +11,7 @@
 //!   Singlepass. The error is the same one that the middleware raises.
 //! * the **start function** (section id 8), when `InstanceConfig::disallow_start_function` is
 //!   set. The engine runs it as part of instantiation, so it must never get that far. Found
-//!   here, it also saves compiling a module that is refused anyway. Modules that come from the
-//!   cache are checked separately, on the deserialized module (`validate_no_start_function`).
+//!   here, it also saves compiling a module that is refused anyway.
 //! * **reference types in function signatures** (`funcref`, `externref`), when
 //!   `InstanceConfig::disallow_ref_params` is set. Singlepass hits a `todo!` panic compiling a
 //!   function or import with such a signature (wasmer #5309, fixed upstream by #5419).

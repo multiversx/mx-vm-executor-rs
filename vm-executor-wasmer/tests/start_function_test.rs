@@ -113,7 +113,7 @@ fn start_function_is_allowed_when_not_disallowed() {
 }
 
 #[test]
-fn start_function_is_rejected_from_cache_compiled_before_the_flag() {
+fn start_function_is_not_rechecked_from_cache() {
     // Compile with the flag off, as a node would have before activation, and
     // keep the serialized artifact.
     let mut executor = new_executor(false);
@@ -121,16 +121,11 @@ fn start_function_is_rejected_from_cache_compiled_before_the_flag() {
     let cache_bytes = instance.cache().unwrap();
     drop(instance);
 
-    // Once the flag is on, the stale artifact must not instantiate either:
-    // the check runs on the deserialized module, before instantiation.
+    // The cache is not re-checked: the host must drop it when the flag changes
+    // (the same policy as for the opcode version and the reference types).
     set_disallow_start_function(&mut executor, true);
-    let err = executor
+    let instance = executor
         .new_instance_from_cache(&cache_bytes, &COMPILATION_OPTIONS)
-        .err()
-        .expect("instantiation from cache must fail for a module with a start function")
-        .to_string();
-    assert!(
-        err.contains(START_FUNCTION_NOT_ALLOWED),
-        "unexpected error: {err:?}"
-    );
+        .expect("a cached module is not checked again");
+    assert_eq!(instance.memory_load(0, 1).unwrap(), [42]);
 }
