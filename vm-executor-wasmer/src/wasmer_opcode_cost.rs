@@ -254,8 +254,6 @@ fn get_opcode_cost_v1_1(op: &Operator, opcode_cost: &OpcodeCost) -> Cost {
         Operator::MemorySize { .. } => Cost::Base(opcode_cost.opcode_memorysize),
         Operator::Nop { .. } => Cost::Base(opcode_cost.opcode_nop),
         Operator::Return { .. } => Cost::Base(opcode_cost.opcode_return),
-        Operator::ReturnCall { .. } => Cost::Base(opcode_cost.opcode_returncall),
-        Operator::ReturnCallIndirect { .. } => Cost::Base(opcode_cost.opcode_returncallindirect),
         Operator::Select { .. } => Cost::Base(opcode_cost.opcode_select),
         Operator::Unreachable { .. } => Cost::Base(opcode_cost.opcode_unreachable),
         _ => Cost::Illegal,
