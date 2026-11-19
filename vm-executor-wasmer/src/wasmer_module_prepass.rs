@@ -71,12 +71,12 @@ fn reject_operator(operator: &dyn std::fmt::Debug) -> ExecutorError {
 
 /// What the check learned about the stack of a module.
 #[derive(Debug, Default)]
-pub(crate) enum ModuleStack {
+pub(crate) enum StackLimitPlan {
     /// The stack model is off (`StackModelVersion::Unconstrained`): no limit is compiled in.
     #[default]
     Unconstrained,
     /// The model of the version, with the frame weight of every function of the module.
-    Weighted(ModuleStackModel),
+    Enforced(ModuleStackModel),
     /// The stack model is on, but the weights could not be computed (malformed bytes, an operator
     /// without a stack effect). The module is not compiled with limits on, nor without them.
     Unavailable,
@@ -84,15 +84,15 @@ pub(crate) enum ModuleStack {
 
 /// What the check learns about a module that passed it.
 #[derive(Debug, Default)]
-pub(crate) struct ModuleCheck {
-    pub stack: ModuleStack,
+pub(crate) struct PrepassResult {
+    pub stack_limit: StackLimitPlan,
 }
 
 /// Checks the module, without compiling it.
-pub(crate) fn check_module(
+pub(crate) fn prepass_module(
     wasm_bytes: &[u8],
     instance_config: &InstanceConfig,
-) -> Result<ModuleCheck, ExecutorError> {
+) -> Result<PrepassResult, ExecutorError> {
     // `None` when the stack model is disabled, or after a failure
     let mut frame_weights = FrameTableBuilderAdapter::new(instance_config.stack_model_version);
     let mut parsed_to_the_end = true;
@@ -192,12 +192,12 @@ pub(crate) fn check_module(
     }
 
     let stack = match (instance_config.stack_model_version, frame_weights) {
-        (StackModelVersion::Unconstrained, _) => ModuleStack::Unconstrained,
+        (StackModelVersion::Unconstrained, _) => StackLimitPlan::Unconstrained,
         (_, Some(weights)) if parsed_to_the_end => match weights.finish() {
-            Ok(module_stack_model) => ModuleStack::Weighted(module_stack_model),
-            Err(_) => ModuleStack::Unavailable,
+            Ok(module_stack_model) => StackLimitPlan::Enforced(module_stack_model),
+            Err(_) => StackLimitPlan::Unavailable,
         },
-        _ => ModuleStack::Unavailable,
+        _ => StackLimitPlan::Unavailable,
     };
-    Ok(ModuleCheck { stack })
+    Ok(PrepassResult { stack_limit: stack })
 }

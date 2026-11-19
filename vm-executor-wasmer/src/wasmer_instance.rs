@@ -2,7 +2,7 @@ use crate::executor_interface::{
     BreakpointValueLegacy, CompilationOptionsLegacy, ExecutorError, InstanceConfig, InstanceLegacy,
     MemLength, MemPtr, ServiceError, VMHooksEarlyExit, VMHooksLegacy,
 };
-use crate::wasmer_module_check::{ModuleStack, check_module};
+use crate::wasmer_module_prepass::{StackLimitPlan, prepass_module};
 use crate::wasmer_opcode_trace::OpcodeTracer;
 use crate::wasmer_protected_globals::ProtectedGlobals;
 use crate::wasmer_stack_limit::{StackLimit, reset_stack_counters};
@@ -38,9 +38,9 @@ impl WasmerInstance {
         // on the raw bytes, in one pass: Singlepass can panic compiling some of what they
         // reject, so this must run before compilation.
         // The same pass computes the frame weights when the stack model is on.
-        let module_check = {
+        let prepass = {
             let config = instance_config.lock().map_err(|_| config_lock_error())?;
-            check_module(wasm_bytes, &config)?
+            prepass_module(wasm_bytes, &config)?
         };
 
         // Use Singlepass compiler with the default settings
@@ -51,7 +51,7 @@ impl WasmerInstance {
             &mut compiler,
             compilation_options,
             instance_config,
-            module_check.stack,
+            prepass.stack_limit,
         );
 
         // Create the store
@@ -107,7 +107,7 @@ impl WasmerInstance {
         };
 
         // Nothing is re-checked here: a cached module has been through the checks that were
-        // active when it was compiled (see `wasmer_module_check`), and the host drops the cache
+        // active when it was compiled (see `wasmer_module_prepass`), and the host drops the cache
         // when the settings change.
 
         // Create an empty import object.
@@ -205,7 +205,7 @@ fn push_middlewares(
     compiler: &mut Singlepass,
     compilation_options: &CompilationOptionsLegacy,
     instance_config: Arc<Mutex<InstanceConfig>>,
-    module_stack: ModuleStack,
+    module_stack: StackLimitPlan,
 ) {
     // Create breakpoints middleware
     let breakpoints_middleware = Arc::new(Breakpoints::new());

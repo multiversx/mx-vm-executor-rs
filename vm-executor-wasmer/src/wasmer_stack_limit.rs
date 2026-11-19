@@ -42,7 +42,7 @@ use crate::{
     executor_interface::StackModel,
     wasmer_breakpoints::{BREAKPOINT_VALUE_STACK_LIMIT, Breakpoints},
     wasmer_helpers::{MiddlewareWithProtectedGlobals, create_global_index, set_global_value_u64},
-    wasmer_module_check::ModuleStack,
+    wasmer_module_prepass::StackLimitPlan,
 };
 
 const STACK_WEIGHT: &str = "stack_weight";
@@ -56,13 +56,16 @@ struct StackGlobalIndexes {
 
 #[derive(Debug)]
 pub(crate) struct StackLimit {
-    module_stack: ModuleStack,
+    module_stack: StackLimitPlan,
     breakpoints_middleware: Arc<Breakpoints>,
     global_indexes: Mutex<Option<StackGlobalIndexes>>,
 }
 
 impl StackLimit {
-    pub(crate) fn new(module_stack: ModuleStack, breakpoints_middleware: Arc<Breakpoints>) -> Self {
+    pub(crate) fn new(
+        module_stack: StackLimitPlan,
+        breakpoints_middleware: Arc<Breakpoints>,
+    ) -> Self {
         Self {
             module_stack,
             breakpoints_middleware,
@@ -87,11 +90,11 @@ impl ModuleMiddleware for StackLimit {
         local_function_index: LocalFunctionIndex,
     ) -> Box<dyn FunctionMiddleware> {
         let global_indexes = *self.global_indexes.lock().unwrap();
-        let (ModuleStack::Weighted(module), Some(global_indexes)) =
+        let (StackLimitPlan::Enforced(module), Some(global_indexes)) =
             (&self.module_stack, global_indexes)
         else {
             return Box::new(match self.module_stack {
-                ModuleStack::Unavailable => FunctionStackLimit::MissingFrameWeight,
+                StackLimitPlan::Unavailable => FunctionStackLimit::MissingFrameWeight,
                 _ => FunctionStackLimit::Disabled,
             });
         };
@@ -113,7 +116,7 @@ impl ModuleMiddleware for StackLimit {
     }
 
     fn transform_module_info(&self, module_info: &mut ModuleInfo) {
-        if matches!(self.module_stack, ModuleStack::Unconstrained) {
+        if matches!(self.module_stack, StackLimitPlan::Unconstrained) {
             return;
         }
         *self.global_indexes.lock().unwrap() = Some(StackGlobalIndexes {

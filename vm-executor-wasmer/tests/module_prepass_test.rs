@@ -1,4 +1,4 @@
-//! The raw-bytes check that runs before compilation (`wasmer_module_check.rs`): the opcode
+//! The raw-bytes check that runs before compilation (`wasmer_module_prepass.rs`): the opcode
 //! whitelist, the start function (when `disallow_start_function` is set) and the reference types
 //! in signatures (when `disallow_ref_params` is set), in one pass.
 
