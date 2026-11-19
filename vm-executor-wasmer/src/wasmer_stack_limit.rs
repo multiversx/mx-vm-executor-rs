@@ -39,9 +39,10 @@ use wasmer::{
 use wasmer_types::{GlobalIndex, ModuleInfo};
 
 use crate::{
-    executor_interface::{FrameTable, StackModel},
+    executor_interface::StackModel,
     wasmer_breakpoints::{BREAKPOINT_VALUE_STACK_LIMIT, Breakpoints},
     wasmer_helpers::{MiddlewareWithProtectedGlobals, create_global_index, set_global_value_u64},
+    wasmer_module_check::ModuleStack,
 };
 
 const STACK_WEIGHT: &str = "stack_weight";
@@ -55,23 +56,15 @@ struct StackGlobalIndexes {
 
 #[derive(Debug)]
 pub(crate) struct StackLimit {
-    /// `None` when the stack model is disabled.
-    model: Option<StackModel>,
-    /// The weight of every defined function. `None` when it could not be computed.
-    frame_table: Option<FrameTable>,
+    module_stack: ModuleStack,
     breakpoints_middleware: Arc<Breakpoints>,
     global_indexes: Mutex<Option<StackGlobalIndexes>>,
 }
 
 impl StackLimit {
-    pub(crate) fn new(
-        model: Option<StackModel>,
-        frame_table: Option<FrameTable>,
-        breakpoints_middleware: Arc<Breakpoints>,
-    ) -> Self {
+    pub(crate) fn new(module_stack: ModuleStack, breakpoints_middleware: Arc<Breakpoints>) -> Self {
         Self {
-            model,
-            frame_table,
+            module_stack,
             breakpoints_middleware,
             global_indexes: Mutex::new(None),
         }
@@ -93,36 +86,34 @@ impl ModuleMiddleware for StackLimit {
         &self,
         local_function_index: LocalFunctionIndex,
     ) -> Box<dyn FunctionMiddleware> {
-        let (Some(model), Some(global_indexes)) =
-            (self.model, *self.global_indexes.lock().unwrap())
+        let global_indexes = *self.global_indexes.lock().unwrap();
+        let (ModuleStack::Weighted(module), Some(global_indexes)) =
+            (&self.module_stack, global_indexes)
         else {
-            return Box::new(FunctionStackLimit::Disabled);
+            return Box::new(match self.module_stack {
+                ModuleStack::Unavailable => FunctionStackLimit::MissingFrameWeight,
+                _ => FunctionStackLimit::Disabled,
+            });
         };
-
-        let weight: Option<(u64, u64)> = self.frame_table.as_ref().and_then(|table| {
-            let function_weight = table
-                .weights
-                .get(local_function_index.as_u32() as usize)
-                .copied()?;
-            Some((
-                function_weight,
-                model.max_weight.saturating_sub(table.allowance()),
-            ))
-        });
-        match weight {
-            Some((function_weight, weight_limit)) => Box::new(FunctionStackLimit::Enabled {
-                function_weight,
-                weight_limit,
-                model,
-                breakpoints_middleware: self.breakpoints_middleware.clone(),
-                global_indexes,
-            }),
-            None => Box::new(FunctionStackLimit::MissingFrameWeight),
-        }
+        let Some(function_weight) = module
+            .frame_table
+            .weights
+            .get(local_function_index.as_u32() as usize)
+            .copied()
+        else {
+            return Box::new(FunctionStackLimit::MissingFrameWeight);
+        };
+        Box::new(FunctionStackLimit::Enabled {
+            function_weight,
+            weight_limit: module.weight_limit(),
+            model: module.model,
+            breakpoints_middleware: self.breakpoints_middleware.clone(),
+            global_indexes,
+        })
     }
 
     fn transform_module_info(&self, module_info: &mut ModuleInfo) {
-        if self.model.is_none() {
+        if matches!(self.module_stack, ModuleStack::Unconstrained) {
             return;
         }
         *self.global_indexes.lock().unwrap() = Some(StackGlobalIndexes {

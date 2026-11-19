@@ -1,9 +1,8 @@
-use crate::executor_interface::StackModel;
 use crate::executor_interface::{
     BreakpointValueLegacy, CompilationOptionsLegacy, ExecutorError, InstanceConfig, InstanceLegacy,
     MemLength, MemPtr, ServiceError, VMHooksEarlyExit, VMHooksLegacy,
 };
-use crate::wasmer_module_check::{ModuleCheck, check_module};
+use crate::wasmer_module_check::{ModuleStack, check_module};
 use crate::wasmer_opcode_trace::OpcodeTracer;
 use crate::wasmer_protected_globals::ProtectedGlobals;
 use crate::wasmer_stack_limit::{StackLimit, reset_stack_counters};
@@ -39,12 +38,9 @@ impl WasmerInstance {
         // on the raw bytes, in one pass: Singlepass can panic compiling some of what they
         // reject, so this must run before compilation.
         // The same pass computes the frame weights when the stack model is on.
-        let (module_check, stack_model) = {
+        let module_check = {
             let config = instance_config.lock().map_err(|_| config_lock_error())?;
-            (
-                check_module(wasm_bytes, &config)?,
-                StackModel::of_version(config.stack_model_version),
-            )
+            check_module(wasm_bytes, &config)?
         };
 
         // Use Singlepass compiler with the default settings
@@ -55,8 +51,7 @@ impl WasmerInstance {
             &mut compiler,
             compilation_options,
             instance_config,
-            stack_model,
-            module_check,
+            module_check.stack,
         );
 
         // Create the store
@@ -210,8 +205,7 @@ fn push_middlewares(
     compiler: &mut Singlepass,
     compilation_options: &CompilationOptionsLegacy,
     instance_config: Arc<Mutex<InstanceConfig>>,
-    stack_model: Option<StackModel>,
-    module_check: ModuleCheck,
+    module_stack: ModuleStack,
 ) {
     // Create breakpoints middleware
     let breakpoints_middleware = Arc::new(Breakpoints::new());
@@ -234,8 +228,7 @@ fn push_middlewares(
 
     // Create stack limit middleware
     let stack_limit_middleware = Arc::new(StackLimit::new(
-        stack_model,
-        module_check.frame_table,
+        module_stack,
         breakpoints_middleware.clone(),
     ));
 

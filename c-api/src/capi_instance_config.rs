@@ -32,7 +32,8 @@ impl vm_exec_instance_config_t {
             ));
         };
 
-        let Some(stack_model_version) = StackModelVersion::from_i32(self.stack_model_version) else {
+        let Some(stack_model_version) = StackModelVersion::from_i32(self.stack_model_version)
+        else {
             return Err(format!(
                 "invalid stack model version code: {}",
                 self.stack_model_version

@@ -16,7 +16,7 @@
 //!   `InstanceConfig::disallow_ref_params` is set. Singlepass hits a `todo!` panic compiling a
 //!   function or import with such a signature (wasmer #5309, fixed upstream by #5419).
 //!
-//! * the **frame weights** of the functions, when the stack model is enabled
+//! * the **stack model of the module** (model constants and frame weights), when the stack model is enabled
 //!   (`InstanceConfig::stack_model_version`): the same pass collects the types, the imports and the
 //!   function bodies and computes the frame table that the stack middleware needs (see
 //!   `wasmer_stack_frames`). When it cannot (malformed or unsupported code) there is no table, and
@@ -29,9 +29,9 @@
 //! Malformed bytes are not reported here: parsing stops and the module is left for the compiler's
 //! own validation to reject with its usual error.
 
-use crate::executor_interface::FrameTable;
-use crate::executor_interface::{ExecutorError, InstanceConfig, ServiceError};
-use crate::wasmer_stack_frames::FrameWeights;
+use crate::executor_interface::ModuleStackModel;
+use crate::executor_interface::{ExecutorError, InstanceConfig, ServiceError, StackModelVersion};
+use crate::wasmer_stack_frames::FrameTableBuilderAdapter;
 use crate::{Cost, get_opcode_cost};
 use log::trace;
 use wasmer::{CompileError, MiddlewareError, WasmError};
@@ -69,12 +69,23 @@ fn reject_operator(operator: &dyn std::fmt::Debug) -> ExecutorError {
     )))
 }
 
+/// What the check learned about the stack of a module.
+#[derive(Debug, Default)]
+pub(crate) enum ModuleStack {
+    /// The stack model is off (`StackModelVersion::Unconstrained`): no limit is compiled in.
+    #[default]
+    Unconstrained,
+    /// The model of the version, with the frame weight of every function of the module.
+    Weighted(ModuleStackModel),
+    /// The stack model is on, but the weights could not be computed (malformed bytes, an operator
+    /// without a stack effect). The module is not compiled with limits on, nor without them.
+    Unavailable,
+}
+
 /// What the check learns about a module that passed it.
 #[derive(Debug, Default)]
 pub(crate) struct ModuleCheck {
-    /// The frame weight of every function. `None` when the stack model is disabled, or when the
-    /// weights could not be computed (malformed bytes, an operator without a stack effect).
-    pub frame_table: Option<FrameTable>,
+    pub stack: ModuleStack,
 }
 
 /// Checks the module, without compiling it.
@@ -83,7 +94,7 @@ pub(crate) fn check_module(
     instance_config: &InstanceConfig,
 ) -> Result<ModuleCheck, ExecutorError> {
     // `None` when the stack model is disabled, or after a failure
-    let mut frame_weights = FrameWeights::new(instance_config.stack_model_version);
+    let mut frame_weights = FrameTableBuilderAdapter::new(instance_config.stack_model_version);
     let mut parsed_to_the_end = true;
 
     for payload in Parser::new(0).parse_all(wasm_bytes) {
@@ -180,10 +191,13 @@ pub(crate) fn check_module(
         }
     }
 
-    if !parsed_to_the_end {
-        return Ok(ModuleCheck::default());
-    }
-    Ok(ModuleCheck {
-        frame_table: frame_weights.and_then(|weights| weights.finish().ok()),
-    })
+    let stack = match (instance_config.stack_model_version, frame_weights) {
+        (StackModelVersion::Unconstrained, _) => ModuleStack::Unconstrained,
+        (_, Some(weights)) if parsed_to_the_end => match weights.finish() {
+            Ok(module_stack_model) => ModuleStack::Weighted(module_stack_model),
+            Err(_) => ModuleStack::Unavailable,
+        },
+        _ => ModuleStack::Unavailable,
+    };
+    Ok(ModuleCheck { stack })
 }

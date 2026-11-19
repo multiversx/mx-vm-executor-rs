@@ -15,10 +15,12 @@
 //! See `projects/executor/PLAN-stack-tracking.md`.
 
 mod frame_table;
+mod frame_table_builder;
 mod model;
 mod model_versions;
 mod version;
 
-pub use frame_table::{BlockType, FrameTable, FrameTableBuilder, StackModelError};
+pub use frame_table::{FrameTable, ModuleStackModel};
+pub use frame_table_builder::{BlockType, FrameTableBuilder, StackModelError};
 pub use model::{StackEffect, StackModel};
 pub use version::StackModelVersion;

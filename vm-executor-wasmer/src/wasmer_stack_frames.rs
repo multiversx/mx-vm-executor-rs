@@ -11,7 +11,7 @@
 //! table is never compiled with stack limits on.
 
 use crate::executor_interface::{
-    BlockType, FrameTable, FrameTableBuilder, StackEffect, StackModelVersion,
+    BlockType, FrameTableBuilder, ModuleStackModel, StackEffect, StackModelVersion,
 };
 use crate::wasmer_stack_effects::stack_effect;
 use wasmparser::{FunctionBody, Operator, Type, TypeOrFuncType};
@@ -19,15 +19,15 @@ use wasmparser::{FunctionBody, Operator, Type, TypeOrFuncType};
 /// Reads the sections of a module in the order they appear (types, imports, functions, code) and
 /// computes one weight per function body.
 #[derive(Debug)]
-pub(crate) struct FrameWeights {
+pub(crate) struct FrameTableBuilderAdapter {
     version: StackModelVersion,
     builder: FrameTableBuilder,
 }
 
-impl FrameWeights {
+impl FrameTableBuilderAdapter {
     /// `None` when the version is `Unconstrained`: there is no model to weigh with.
     pub(crate) fn new(version: StackModelVersion) -> Option<Self> {
-        Some(FrameWeights {
+        Some(FrameTableBuilderAdapter {
             version,
             builder: FrameTableBuilder::new(version)?,
         })
@@ -49,16 +49,14 @@ impl FrameWeights {
 
     /// Feeds the next function body of the code section.
     pub(crate) fn add_body(&mut self, body: &FunctionBody) -> Result<(), String> {
-        let mut locals_reader = body.get_locals_reader().map_err(|e| e.to_string())?;
-        let mut locals: u64 = 0;
-        for _ in 0..locals_reader.get_count() {
-            let (count, _) = locals_reader.read().map_err(|e| e.to_string())?;
-            locals = locals.saturating_add(count as u64);
-        }
+        let locals = declared_locals(body)?;
         self.builder
             .begin_function(locals)
             .map_err(|e| e.to_string())?;
+        self.feed_operators(body)
+    }
 
+    fn feed_operators(&mut self, body: &FunctionBody) -> Result<(), String> {
         let mut operators = body.get_operators_reader().map_err(|e| e.to_string())?;
         while !operators.eof() {
             let operator = operators.read().map_err(|e| e.to_string())?;
@@ -68,8 +66,10 @@ impl FrameWeights {
     }
 
     /// The table, once every body has been added.
-    pub(crate) fn finish(self) -> Result<FrameTable, String> {
-        self.builder.finish().map_err(|e| e.to_string())
+    pub(crate) fn finish(self) -> Result<ModuleStackModel, String> {
+        let model = *self.builder.model();
+        let frame_table = self.builder.finish().map_err(|e| e.to_string())?;
+        Ok(ModuleStackModel { model, frame_table })
     }
 
     fn feed(&mut self, operator: &Operator) -> Result<(), String> {
@@ -98,6 +98,17 @@ impl FrameWeights {
     }
 }
 
+/// The number of locals that a body declares (params excluded).
+fn declared_locals(body: &FunctionBody) -> Result<u64, String> {
+    let mut reader = body.get_locals_reader().map_err(|e| e.to_string())?;
+    let mut locals: u64 = 0;
+    for _ in 0..reader.get_count() {
+        let (count, _) = reader.read().map_err(|e| e.to_string())?;
+        locals = locals.saturating_add(count as u64);
+    }
+    Ok(locals)
+}
+
 fn block_type(ty: &TypeOrFuncType) -> BlockType {
     match ty {
         TypeOrFuncType::Type(Type::EmptyBlockType) => BlockType::Empty,
@@ -109,13 +120,13 @@ fn block_type(ty: &TypeOrFuncType) -> BlockType {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::executor_interface::StackModel;
+    use crate::executor_interface::{FrameTable, StackModel};
     use wasmparser::{Parser, Payload, TypeDef};
 
     /// The frame table of a wat module, by the same pass as the module check.
     fn table(wat: &str) -> Result<FrameTable, String> {
         let wasm = wasmer::wat2wasm(wat.as_bytes()).map_err(|e| e.to_string())?;
-        let mut weights = FrameWeights::new(StackModelVersion::V1_0).unwrap();
+        let mut weights = FrameTableBuilderAdapter::new(StackModelVersion::V1_0).unwrap();
         for payload in Parser::new(0).parse_all(&wasm) {
             match payload.map_err(|e| e.to_string())? {
                 Payload::TypeSection(mut reader) => {
@@ -143,7 +154,7 @@ mod tests {
                 _ => {}
             }
         }
-        weights.finish()
+        weights.finish().map(|module| module.frame_table)
     }
 
     fn weight(params: u64, locals: u64, hmax: u64) -> u64 {
@@ -156,7 +167,7 @@ mod tests {
 
     #[test]
     fn disabled_version_has_no_model() {
-        assert!(FrameWeights::new(StackModelVersion::Unconstrained).is_none());
+        assert!(FrameTableBuilderAdapter::new(StackModelVersion::Unconstrained).is_none());
     }
 
     #[test]
@@ -373,7 +384,7 @@ mod tests {
     fn an_operator_without_a_stack_effect_is_an_error() {
         let wasm = wasmer::wat2wasm(b"(module (func (result i32) f32.const 1.0 i32.trunc_f32_s))")
             .unwrap();
-        let mut weights = FrameWeights::new(StackModelVersion::V1_0).unwrap();
+        let mut weights = FrameTableBuilderAdapter::new(StackModelVersion::V1_0).unwrap();
         let mut failed = false;
         for payload in Parser::new(0).parse_all(&wasm) {
             match payload.unwrap() {
