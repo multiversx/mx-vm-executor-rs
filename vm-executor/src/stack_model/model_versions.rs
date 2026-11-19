@@ -17,7 +17,7 @@ impl StackModel {
                 frame_per_local: 8,
                 frame_per_value: 16,
                 max_weight: 262144,
-                host_call_weight: 0,
+                host_call_weight: 16384,
             }),
         }
     }
