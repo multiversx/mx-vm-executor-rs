@@ -26,7 +26,10 @@ pub(crate) struct StackModel {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum StackEffect {
     /// Pops, then pushes, a fixed number of values.
-    Fixed { pops: u32, pushes: u32 },
+    Fixed {
+        pops: u32,
+        pushes: u32,
+    },
     Block,
     Loop,
     If,

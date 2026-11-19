@@ -68,13 +68,19 @@ fn reject_operator(operator: &dyn std::fmt::Debug) -> ExecutorError {
     )))
 }
 
+/// What the check learns about a module that passed it.
+#[derive(Debug, Default)]
+pub(crate) struct ModuleCheck {
+    /// The frame weight of every function. `None` when the stack model is disabled, or when the
+    /// weights could not be computed (malformed bytes, an operator without a stack effect).
+    pub frame_table: Option<FrameTable>,
+}
+
 /// Checks the module, without compiling it.
-///
-/// Returns the frame table when the stack model is enabled and it could be computed.
 pub(crate) fn check_module(
     wasm_bytes: &[u8],
     instance_config: &InstanceConfig,
-) -> Result<Option<FrameTable>, ExecutorError> {
+) -> Result<ModuleCheck, ExecutorError> {
     // `None` when the stack model is disabled, or after a failure
     let mut frame_weights = FrameWeights::new(instance_config.stack_model_version);
     let mut parsed_to_the_end = true;
@@ -174,7 +180,9 @@ pub(crate) fn check_module(
     }
 
     if !parsed_to_the_end {
-        return Ok(None);
+        return Ok(ModuleCheck::default());
     }
-    Ok(frame_weights.and_then(|weights| weights.finish().ok()))
+    Ok(ModuleCheck {
+        frame_table: frame_weights.and_then(|weights| weights.finish().ok()),
+    })
 }

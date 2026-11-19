@@ -34,14 +34,10 @@ pub struct InstanceConfig {
     /// frame weight for one instance. `Disabled` turns stack tracking off.
     ///
     /// When enabled, every call adds the caller's estimated frame to a counter and traps when the
-    /// budget is exceeded, so that the reachable call depth no longer depends on the platform.
+    /// budget is exceeded, so that the reachable call depth no longer depends on the platform. The
+    /// budget also bounds the depth, since every frame weighs at least the base weight of the model.
     /// The model is generated code, selected by its version.
     pub stack_model_version: StackModelVersion,
-
-    /// The maximum number of nested wasm calls of an instance. `0` means no depth limit (the
-    /// frame weight budget of the stack model still applies). Only used when
-    /// `stack_model_version` is not `Disabled`.
-    pub max_stack_depth: u32,
 }
 
 impl Default for InstanceConfig {
@@ -52,7 +48,6 @@ impl Default for InstanceConfig {
             disallow_start_function: false,
             disallow_ref_params: false,
             stack_model_version: StackModelVersion::Disabled,
-            max_stack_depth: 0,
         }
     }
 }

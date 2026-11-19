@@ -2,10 +2,9 @@ use crate::executor_interface::{
     BreakpointValueLegacy, CompilationOptionsLegacy, ExecutorError, InstanceConfig, InstanceLegacy,
     MemLength, MemPtr, ServiceError, VMHooksEarlyExit, VMHooksLegacy,
 };
-use crate::wasmer_module_check::check_module;
+use crate::wasmer_module_check::{ModuleCheck, check_module};
 use crate::wasmer_opcode_trace::OpcodeTracer;
 use crate::wasmer_protected_globals::ProtectedGlobals;
-use crate::wasmer_stack_frames::FrameTable;
 use crate::wasmer_stack_limit::{StackLimit, reset_stack_counters};
 use crate::wasmer_stack_weight::{StackModel, stack_model};
 use crate::{
@@ -40,14 +39,12 @@ impl WasmerInstance {
         // on the raw bytes, in one pass: Singlepass can panic compiling some of what they
         // reject, so this must run before compilation.
         // The same pass computes the frame weights when the stack model is on.
-        let stack_settings = {
+        let (module_check, stack_model) = {
             let config = instance_config.lock().map_err(|_| config_lock_error())?;
-            let frame_table = check_module(wasm_bytes, &config)?;
-            StackSettings {
-                model: stack_model(config.stack_model_version),
-                max_depth: config.max_stack_depth,
-                frame_table,
-            }
+            (
+                check_module(wasm_bytes, &config)?,
+                stack_model(config.stack_model_version),
+            )
         };
 
         // Use Singlepass compiler with the default settings
@@ -58,7 +55,8 @@ impl WasmerInstance {
             &mut compiler,
             compilation_options,
             instance_config,
-            stack_settings,
+            stack_model,
+            module_check,
         );
 
         // Create the store
@@ -97,21 +95,12 @@ impl WasmerInstance {
 
     pub fn try_new_instance_from_cache(
         vm_hooks: Rc<dyn VMHooksLegacy>,
-        instance_config: Arc<Mutex<InstanceConfig>>,
         cache_bytes: &[u8],
         compilation_options: &CompilationOptionsLegacy,
     ) -> Result<Self, ExecutorError> {
-        // Use Singlepass compiler with the default settings
-        let mut compiler = Singlepass::default();
-
-        // Push middlewares. The module is already compiled, with the stack limits it was
-        // compiled with: the middlewares do not run again.
-        push_middlewares(
-            &mut compiler,
-            compilation_options,
-            instance_config,
-            StackSettings::disabled(),
-        );
+        // No middlewares: the module is already compiled, with the ones it was compiled with.
+        // The engine needs a compiler only to exist.
+        let compiler = Singlepass::default();
 
         // Create the store
         let store = Store::new(&Universal::new(compiler).engine());
@@ -217,30 +206,12 @@ fn validate_memory(memory: &wasmer::Memory) -> Result<(), ExecutorError> {
     Ok(())
 }
 
-/// What the stack limit middleware needs for one compilation.
-struct StackSettings {
-    /// `None` when the stack model is disabled.
-    model: Option<StackModel>,
-    max_depth: u32,
-    /// The weight of every function, from the module check.
-    frame_table: Option<FrameTable>,
-}
-
-impl StackSettings {
-    fn disabled() -> Self {
-        StackSettings {
-            model: None,
-            max_depth: 0,
-            frame_table: None,
-        }
-    }
-}
-
 fn push_middlewares(
     compiler: &mut Singlepass,
     compilation_options: &CompilationOptionsLegacy,
     instance_config: Arc<Mutex<InstanceConfig>>,
-    stack_settings: StackSettings,
+    stack_model: Option<StackModel>,
+    module_check: ModuleCheck,
 ) {
     // Create breakpoints middleware
     let breakpoints_middleware = Arc::new(Breakpoints::new());
@@ -263,9 +234,8 @@ fn push_middlewares(
 
     // Create stack limit middleware
     let stack_limit_middleware = Arc::new(StackLimit::new(
-        stack_settings.model,
-        stack_settings.max_depth,
-        stack_settings.frame_table,
+        stack_model,
+        module_check.frame_table,
         breakpoints_middleware.clone(),
     ));
 

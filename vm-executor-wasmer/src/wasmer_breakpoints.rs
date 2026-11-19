@@ -19,8 +19,7 @@ const BREAKPOINT_VALUE: &str = "breakpoint_value";
 pub(crate) const BREAKPOINT_VALUE_NO_BREAKPOINT: u64 = 0;
 pub(crate) const BREAKPOINT_VALUE_OUT_OF_GAS: u64 = 4;
 pub(crate) const BREAKPOINT_VALUE_MEMORY_LIMIT: u64 = 5;
-pub(crate) const BREAKPOINT_VALUE_STACK_DEPTH: u64 = 6;
-pub(crate) const BREAKPOINT_VALUE_STACK_WEIGHT: u64 = 7;
+pub(crate) const BREAKPOINT_VALUE_STACK_LIMIT: u64 = 6;
 
 #[derive(Clone, Debug, MemoryUsage)]
 struct BreakpointsGlobalIndex {

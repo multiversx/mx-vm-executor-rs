@@ -21,7 +21,6 @@ pub struct vm_exec_instance_config_t {
     pub disallow_start_function: bool,
     pub disallow_ref_params: bool,
     pub stack_model_version: i32,
-    pub max_stack_depth: u32,
 }
 
 impl vm_exec_instance_config_t {
@@ -46,7 +45,6 @@ impl vm_exec_instance_config_t {
             disallow_start_function: self.disallow_start_function,
             disallow_ref_params: self.disallow_ref_params,
             stack_model_version,
-            max_stack_depth: self.max_stack_depth,
         })
     }
 }
