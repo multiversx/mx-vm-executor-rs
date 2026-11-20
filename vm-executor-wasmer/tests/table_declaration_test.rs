@@ -1,54 +1,14 @@
-//! Table declarations and non-function imports, checked by the prepass
-//! (`wasmer_module_prepass.rs`) under every config, before compilation.
+//! Table declarations, checked under every config, before compilation.
 //!
-//! The same rules as the Go VM validator (`verifyTableSection`, `verifyImportSection`):
-//! a table must hold `funcref`, declare a maximum, `min <= max <= 10_000`; only functions
-//! may be imported.
+//! The prepass (`wasmer_module_prepass.rs`) applies the rules of the Go VM validator
+//! (`verifyTableSection`, `verifyImportSection`): a table must hold `funcref`, declare a maximum,
+//! `min <= max <= MAX_TABLE_ELEMENTS` (table imports: `imports_test.rs`). The validator of the
+//! wasmparser fork limits the number of tables and the items of an element segment.
 
-use multiversx_chain_vm_executor::{
-    CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, OpcodeVersion, VMHooksLegacyDefault,
-};
-use multiversx_chain_vm_executor_wasmer::WasmerExecutor;
-use wasmer::wat2wasm;
+mod common;
 
-const OPTIONS: CompilationOptionsLegacy = CompilationOptionsLegacy {
-    gas_limit: 1_000_000,
-    unmetered_locals: 0,
-    max_memory_grow: 0,
-    max_memory_grow_delta: 0,
-    opcode_trace: false,
-    metering: false,
-    runtime_breakpoints: false,
-};
-
-const ONLY_FUNCTION_IMPORTS: &str = "only function imports are allowed in smart contracts";
-
-fn executor(opcode_version: OpcodeVersion) -> WasmerExecutor {
-    let mut executor = WasmerExecutor::new(Box::new(VMHooksLegacyDefault));
-    executor
-        .set_instance_config(InstanceConfig {
-            opcode_version,
-            ..InstanceConfig::default()
-        })
-        .unwrap();
-    executor
-}
-
-/// Compiles and instantiates under both opcode versions, which must agree.
-fn compile(wat: &str) -> Result<(), String> {
-    let wasm = wat2wasm(wat.as_bytes()).unwrap();
-    let outcomes: Vec<Result<(), String>> = [OpcodeVersion::V1_0, OpcodeVersion::V1_1]
-        .into_iter()
-        .map(|version| {
-            executor(version)
-                .new_instance(&wasm, &OPTIONS)
-                .map(|_| ())
-                .map_err(|e| e.to_string())
-        })
-        .collect();
-    assert_eq!(outcomes[0], outcomes[1], "the opcode versions disagree");
-    outcomes.into_iter().next().unwrap()
-}
+use common::{assert_rejected, compile_under_every_opcode_version as compile};
+use multiversx_chain_vm_executor::{MAX_ELEMENT_SEGMENT_ITEMS, MAX_TABLE_ELEMENTS, MAX_TABLES};
 
 /// A contract with the given table, used through an element segment and `call_indirect`.
 fn with_table(table: &str) -> String {
@@ -65,32 +25,24 @@ fn with_table(table: &str) -> String {
     )
 }
 
-fn with_import(import: &str) -> String {
-    format!(
-        r#"(module
-  {import}
-  (func $init)
-  (memory 1)
-  (export "memory" (memory 0))
-  (export "init" (func $init)))"#
-    )
-}
-
-fn assert_rejected(wat: &str, expected: &str) {
-    let err = compile(wat).unwrap_err();
-    assert!(err.contains(expected), "expected '{expected}', got: {err}");
-}
-
 #[test]
 fn bounded_funcref_table_is_accepted() {
+    let max = MAX_TABLE_ELEMENTS;
     compile(&with_table("(table 1 1 funcref)")).unwrap();
-    compile(&with_table("(table 1 10000 funcref)")).unwrap();
-    compile(&with_table("(table 10000 10000 funcref)")).unwrap();
+    compile(&with_table(&format!("(table 1 {max} funcref)"))).unwrap();
+    compile(&with_table(&format!("(table {max} {max} funcref)"))).unwrap();
 }
 
 #[test]
 fn module_without_table_is_accepted() {
-    compile(&with_import("")).unwrap();
+    compile(
+        r#"(module
+  (func $init)
+  (memory 1)
+  (export "memory" (memory 0))
+  (export "init" (func $init)))"#,
+    )
+    .unwrap();
 }
 
 #[test]
@@ -103,8 +55,9 @@ fn table_without_maximum_is_rejected() {
 
 #[test]
 fn table_maximum_over_the_limit_is_rejected() {
+    let over = MAX_TABLE_ELEMENTS + 1;
     assert_rejected(
-        &with_table("(table 1 10001 funcref)"),
+        &with_table(&format!("(table 1 {over} funcref)")),
         "table maximum exceeds the allowed limit",
     );
     assert_rejected(
@@ -133,74 +86,41 @@ fn externref_table_is_rejected() {
 }
 
 #[test]
-fn table_import_is_rejected() {
-    assert_rejected(
-        &with_import(r#"(import "env" "table" (table 1 1 funcref))"#),
-        ONLY_FUNCTION_IMPORTS,
-    );
-}
-
-#[test]
-fn memory_import_is_rejected() {
-    let wat = r#"(module
-  (import "env" "memory" (memory 1 1))
-  (func $init)
-  (export "memory" (memory 0))
-  (export "init" (func $init)))"#;
-    assert_rejected(wat, ONLY_FUNCTION_IMPORTS);
-}
-
-#[test]
-fn global_import_is_rejected() {
-    assert_rejected(
-        &with_import(r#"(import "env" "g" (global i32))"#),
-        ONLY_FUNCTION_IMPORTS,
-    );
-}
-
-#[test]
-fn function_import_is_accepted() {
-    compile(&with_import(
-        r#"(import "env" "getGasLeft" (func (result i64)))"#,
-    ))
-    .unwrap();
-}
-
-/// The wasmparser fork caps tables at 1 (`MAX_WASM_TABLES`), imports included.
-#[test]
-fn second_table_is_rejected() {
-    let wat = r#"(module
-  (table 1 1 funcref)
-  (table 1 1 funcref)
+fn table_count_is_capped() {
+    let tables = |n: u32| {
+        format!(
+            r#"(module
+  {}
   (func $init)
   (memory 1)
   (export "memory" (memory 0))
-  (export "init" (func $init)))"#;
-    assert_rejected(wat, "multiple tables");
+  (export "init" (func $init)))"#,
+            "(table 1 1 funcref)".repeat(n as usize)
+        )
+    };
+    compile(&tables(MAX_TABLES)).unwrap();
+    assert_rejected(&tables(MAX_TABLES + 1), "multiple tables");
 }
 
-fn with_functions(imported: usize, defined: usize) -> String {
-    let imports: String = (0..imported)
-        .map(|i| format!(r#"(import "env" "f{i}" (func))"#))
-        .collect();
-    let functions = "(func)".repeat(defined);
-    format!(
-        r#"(module
-  {imports}
-  {functions}
+#[test]
+fn element_segment_items_are_capped() {
+    let max = MAX_TABLE_ELEMENTS;
+    let segment = |items: u32| {
+        format!(
+            r#"(module
+  (table {max} {max} funcref)
+  (func $f)
+  (elem (i32.const 0) {})
   (func $init)
   (memory 1)
   (export "memory" (memory 0))
-  (export "init" (func $init)))"#
-    )
-}
-
-/// The wasmparser fork caps functions at 10_000 (`MAX_WASM_FUNCTIONS`), imported and defined
-/// together. `$init` is one of them.
-#[test]
-fn function_count_is_capped() {
-    compile(&with_functions(0, 9_999)).unwrap();
-    assert_rejected(&with_functions(0, 10_000), "funcs count is out of bounds");
-    // imports count too: these fail the limit before resolution ("unknown import")
-    assert_rejected(&with_functions(1, 9_999), "funcs count is out of bounds");
+  (export "init" (func $init)))"#,
+            "$f ".repeat(items as usize)
+        )
+    };
+    compile(&segment(MAX_ELEMENT_SEGMENT_ITEMS)).unwrap();
+    assert_rejected(
+        &segment(MAX_ELEMENT_SEGMENT_ITEMS + 1),
+        "num_elements is out of bounds",
+    );
 }

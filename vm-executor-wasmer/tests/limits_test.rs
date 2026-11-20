@@ -9,13 +9,14 @@
 //! Each limit is checked at the limit (accepted) and one above (rejected), with metering on and off.
 
 use multiversx_chain_vm_executor::{
-    CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, InstanceLegacy, VMHooksLegacyDefault,
+    CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, InstanceLegacy, MAX_FUNCTION_LOCALS,
+    MAX_FUNCTION_PARAMS, MAX_FUNCTION_RESULTS, VMHooksLegacyDefault,
 };
 use multiversx_chain_vm_executor_wasmer::WasmerExecutor;
 use wasmer::wat2wasm;
 
-const MAX_PARAMS: usize = 100;
-const MAX_LOCALS: usize = 4000;
+const MAX_PARAMS: usize = MAX_FUNCTION_PARAMS as usize;
+const MAX_LOCALS: usize = MAX_FUNCTION_LOCALS as usize;
 
 fn options(metering: bool) -> CompilationOptionsLegacy {
     CompilationOptionsLegacy {
@@ -81,6 +82,7 @@ fn params_over_the_limit_are_rejected() {
 #[test]
 fn multiple_results_are_rejected() {
     // the limit is 1 result, not the 100 of wasmparser's multi-value constant
+    assert_eq!(MAX_FUNCTION_RESULTS, 1);
     let ok = module_with_function("(result i32)", "(i32.const 0)");
     try_instance(&ok, true).expect("one result is accepted");
     let two = module_with_function("(result i32 i32)", "(i32.const 0) (i32.const 0)");
