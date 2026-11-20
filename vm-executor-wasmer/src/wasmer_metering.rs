@@ -87,6 +87,7 @@ impl ModuleMiddleware for Metering {
     ) -> Box<dyn FunctionMiddleware> {
         Box::new(FunctionMetering {
             accumulated_cost: Default::default(),
+            local_count: 0,
             unmetered_locals: self.unmetered_locals,
             instance_config: self.instance_config.clone(),
             breakpoints_middleware: self.breakpoints_middleware.clone(),
@@ -122,6 +123,8 @@ impl MiddlewareWithProtectedGlobals for Metering {
 #[derive(Debug)]
 struct FunctionMetering {
     accumulated_cost: u64,
+    /// The locals of this function fed so far, across all declaration groups.
+    local_count: u32,
     unmetered_locals: usize,
     instance_config: Arc<InstanceConfig>,
     breakpoints_middleware: Arc<Breakpoints>,
@@ -191,9 +194,40 @@ impl FunctionMiddleware for FunctionMetering {
         Ok(())
     }
 
+    /// Called once per local declaration group, with the number of locals in the group.
     fn feed_local_count(&mut self, count: u32) -> Result<(), MiddlewareError> {
         check_local_count_exceeded(count)?;
 
+        if self.instance_config.meter_locals_per_function {
+            self.meter_locals_per_function(count)
+        } else {
+            self.meter_locals_per_group(count);
+            Ok(())
+        }
+    }
+}
+
+impl FunctionMetering {
+    /// Charges the locals of the function as one count, whatever the grouping: each group is
+    /// charged for the locals it adds beyond the function's unmetered allowance.
+    fn meter_locals_per_function(&mut self, count: u32) -> Result<(), MiddlewareError> {
+        let before = self.local_count;
+        let after = before.saturating_add(count);
+        check_local_count_exceeded(after)?;
+        self.local_count = after;
+
+        let unmetered_locals = self.unmetered_locals as u64;
+        let metered_before = (before as u64).saturating_sub(unmetered_locals);
+        let metered_after = (after as u64).saturating_sub(unmetered_locals);
+        let local_cost = self.instance_config.local_allocate_cost as u64;
+        self.accumulated_cost += (metered_after - metered_before) * local_cost;
+
+        Ok(())
+    }
+
+    /// Legacy: every group is charged on its own, with the full unmetered allowance. Kept
+    /// unchanged, since contracts compiled under it must keep their gas cost.
+    fn meter_locals_per_group(&mut self, count: u32) {
         let unmetered_locals = self.unmetered_locals as u32;
         if count > unmetered_locals {
             let metered_locals = count - unmetered_locals;
@@ -201,8 +235,6 @@ impl FunctionMiddleware for FunctionMetering {
             let metered_locals_cost = metered_locals * local_cost;
             self.accumulated_cost += metered_locals_cost as u64;
         }
-
-        Ok(())
     }
 }
 

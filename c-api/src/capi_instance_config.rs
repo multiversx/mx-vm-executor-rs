@@ -18,6 +18,7 @@ use crate::capi_opcode_cost::vm_exec_opcode_cost_t;
 pub struct vm_exec_instance_config_t {
     pub opcode_version: u32,
     pub opcode_cost: vm_exec_opcode_cost_t,
+    pub meter_locals_per_function: bool,
     pub unmetered_locals: u32,
     pub local_allocate_cost: u32,
     pub max_memory_grow: u32,
@@ -47,6 +48,7 @@ impl vm_exec_instance_config_t {
         Ok(InstanceConfig {
             opcode_version,
             opcode_cost: self.opcode_cost.to_opcode_cost(),
+            meter_locals_per_function: self.meter_locals_per_function,
             unmetered_locals: self.unmetered_locals,
             local_allocate_cost: self.local_allocate_cost,
             max_memory_grow: self.max_memory_grow,
@@ -76,45 +78,52 @@ mod tests {
             ("opcode_version", offset_of!(C, opcode_version), 0),
             ("opcode_cost", offset_of!(C, opcode_cost), 4),
             (
+                "meter_locals_per_function",
+                offset_of!(C, meter_locals_per_function),
+                opcode_cost + 4,
+            ),
+            // 3 bytes of padding
+            (
                 "unmetered_locals",
                 offset_of!(C, unmetered_locals),
-                opcode_cost + 4,
+                opcode_cost + 8,
             ),
             (
                 "local_allocate_cost",
                 offset_of!(C, local_allocate_cost),
-                opcode_cost + 8,
+                opcode_cost + 12,
             ),
             (
                 "max_memory_grow",
                 offset_of!(C, max_memory_grow),
-                opcode_cost + 12,
+                opcode_cost + 16,
             ),
             (
                 "max_memory_grow_delta",
                 offset_of!(C, max_memory_grow_delta),
-                opcode_cost + 16,
+                opcode_cost + 20,
             ),
             (
                 "disallow_start_function",
                 offset_of!(C, disallow_start_function),
-                opcode_cost + 20,
+                opcode_cost + 24,
             ),
             (
                 "disallow_ref_params",
                 offset_of!(C, disallow_ref_params),
-                opcode_cost + 21,
+                opcode_cost + 25,
             ),
+            // 2 bytes of padding
             (
                 "stack_model_version",
                 offset_of!(C, stack_model_version),
-                opcode_cost + 24,
+                opcode_cost + 28,
             ),
         ];
         for (field, offset, expected) in offsets {
             assert_eq!(offset, expected, "offset of {field}");
         }
-        assert_eq!(size_of::<C>(), opcode_cost + 28);
+        assert_eq!(size_of::<C>(), opcode_cost + 32);
     }
 
     fn c_config() -> vm_exec_instance_config_t {
@@ -125,6 +134,7 @@ mod tests {
             disallow_start_function: true,
             disallow_ref_params: true,
             stack_model_version: 1,
+            meter_locals_per_function: true,
             unmetered_locals: 2,
             local_allocate_cost: 6,
             max_memory_grow: 3,
@@ -141,6 +151,7 @@ mod tests {
         assert!(config.disallow_start_function);
         assert!(config.disallow_ref_params);
         assert_eq!(config.stack_model_version, StackModelVersion::V1_0);
+        assert!(config.meter_locals_per_function);
         assert_eq!(config.unmetered_locals, 2);
         assert_eq!(config.local_allocate_cost, 6);
         assert_eq!(config.max_memory_grow, 3);

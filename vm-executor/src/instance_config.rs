@@ -14,6 +14,16 @@ pub struct InstanceConfig {
     /// The gas cost of each allowed opcode.
     pub opcode_cost: OpcodeCost,
 
+    /// When set, the locals of a function are metered as one count: the function is charged for
+    /// its declared locals beyond `unmetered_locals`, however they are grouped.
+    ///
+    /// The binary format declares locals in groups, one per run of the same type, and Wasmer
+    /// feeds them to the metering middleware one group at a time. When this is not set, each
+    /// group is metered on its own (the legacy behaviour): every group gets the full
+    /// `unmetered_locals` allowance, so a function that splits its locals into several groups
+    /// pays less, or nothing.
+    pub meter_locals_per_function: bool,
+
     /// Number of local variables per function that are not charged for. Each function is
     /// charged for every declared local beyond this count, at `local_allocate_cost` each.
     pub unmetered_locals: u32,
@@ -68,6 +78,7 @@ impl InstanceConfig {
         // the fields in declaration order
         out.extend_from_slice(&self.opcode_version.to_u32().to_le_bytes());
         self.opcode_cost.encode_to(&mut out);
+        out.push(self.meter_locals_per_function as u8);
         out.extend_from_slice(&self.unmetered_locals.to_le_bytes());
         out.extend_from_slice(&self.local_allocate_cost.to_le_bytes());
         out.extend_from_slice(&self.max_memory_grow.to_le_bytes());
@@ -84,6 +95,7 @@ impl Default for InstanceConfig {
         Self {
             opcode_version: OpcodeVersion::V1_0,
             opcode_cost: OpcodeCost::default(),
+            meter_locals_per_function: false,
             unmetered_locals: 0,
             local_allocate_cost: 0,
             max_memory_grow: 0,

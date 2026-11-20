@@ -69,6 +69,13 @@ fn changed_configs() -> Vec<(&'static str, InstanceConfig)> {
             },
         ),
         (
+            "meter_locals_per_function",
+            InstanceConfig {
+                meter_locals_per_function: true,
+                ..base.clone()
+            },
+        ),
+        (
             "unmetered_locals",
             InstanceConfig {
                 unmetered_locals: base.unmetered_locals + 1,
