@@ -1,6 +1,7 @@
-//! Checks on the raw bytes of a module, before it is compiled.
+//! The prepass: one pass over the raw bytes of a module, before it is compiled, that refuses what
+//! must never reach the compiler and learns what the compiler's middlewares need.
 //!
-//! One pass over the module, with the wasmparser that the compiler uses, does all of these:
+//! It reads the module with the wasmparser that the compiler uses, once, and does all of this:
 //!
 //! * the **opcode whitelist**: every operator of every function body must have a cost in the
 //!   opcode version of the instance config. The metering middleware applies the same rule while
@@ -16,15 +17,16 @@
 //!   `InstanceConfig::disallow_ref_params` is set. Singlepass hits a `todo!` panic compiling a
 //!   function or import with such a signature (wasmer #5309, fixed upstream by #5419).
 //!
-//! * the **stack model of the module** (model constants and frame weights), when the stack model is enabled
-//!   (`InstanceConfig::stack_model_version`): the same pass collects the types, the imports and the
-//!   function bodies and computes the frame table that the stack middleware needs (see
-//!   `wasmer_stack_frames`). When it cannot (malformed or unsupported code) there is no table, and
-//!   the module is never compiled with stack limits on: the compiler's validation rejects such code,
-//!   and the middleware refuses a missing table.
+//! What it learns is returned as a [`PrepassResult`]: for now the [`StackLimitPlan`], which says
+//! whether the stack limit is off (`StackModelVersion::Unconstrained`), or on with the stack model
+//! and the frame weight of every function of the module (see `wasmer_stack_frames`), computed in
+//! the same pass. When the weights cannot be computed (malformed bytes, an operator without a stack
+//! effect) the plan is `Unavailable`, and the stack limit middleware refuses to compile the module:
+//! a module is never compiled with the limit on and no weights.
 //!
-//! Cached modules are not re-checked: they have been through the checks that were active when
-//! they were compiled, and the host must drop the cache when the settings change.
+//! Only a cache miss pays for the prepass. Cached modules are not checked again: they have been
+//! through the checks that were active when they were compiled, and the host must drop the cache
+//! when the settings change.
 //!
 //! Malformed bytes are not reported here: parsing stops and the module is left for the compiler's
 //! own validation to reject with its usual error.

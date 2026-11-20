@@ -96,7 +96,7 @@ impl ModuleMiddleware for StackLimit {
         else {
             return Box::new(match self.module_stack {
                 StackLimitPlan::Unavailable => FunctionStackLimit::MissingFrameWeight,
-                _ => FunctionStackLimit::Disabled,
+                _ => FunctionStackLimit::Unconstrained,
             });
         };
         let Some(function_weight) = module
@@ -138,7 +138,7 @@ impl MiddlewareWithProtectedGlobals for StackLimit {
 
 #[derive(Debug)]
 enum FunctionStackLimit {
-    Disabled,
+    Unconstrained,
     /// Enabled, but the function has no weight in the frame table.
     MissingFrameWeight,
     Enabled {
@@ -177,7 +177,7 @@ impl FunctionMiddleware for FunctionStackLimit {
         state: &mut MiddlewareReaderState<'b>,
     ) -> Result<(), MiddlewareError> {
         let (function_weight, weight_limit, model, breakpoints_middleware, indexes) = match self {
-            FunctionStackLimit::Disabled => {
+            FunctionStackLimit::Unconstrained => {
                 state.push_operator(operator);
                 return Ok(());
             }
