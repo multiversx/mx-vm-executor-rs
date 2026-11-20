@@ -16,6 +16,15 @@
 //! * **reference types in function signatures** (`funcref`, `externref`), when
 //!   `InstanceConfig::disallow_ref_params` is set. Singlepass hits a `todo!` panic compiling a
 //!   function or import with such a signature (wasmer #5309, fixed upstream by #5419).
+//! * **imports other than functions** (table, memory, global): always. The import object only
+//!   provides functions, so instantiation would refuse them anyway ("unknown import"); this
+//!   makes the rule explicit and refuses them before compiling.
+//! * **table declarations**: always. The element type must be `funcref`, and a maximum must be
+//!   declared, no smaller than the minimum and at most [`MAX_TABLE_ELEMENTS`]. The validator of the
+//!   wasmparser fork already caps the number of tables (1) and the minimum (10_000); the maximum
+//!   only matters if tables could grow, which the opcode whitelist forbids. These are the rules
+//!   of the Go VM validator (`verifyTableSection`, `verifyImportSection`), which applies them on
+//!   deploy and upgrade only.
 //!
 //! What it learns is returned as a [`PrepassResult`]: for now the [`StackLimitPlan`], which says
 //! whether the stack limit is off (`StackModelVersion::Unconstrained`), or on with the stack model
@@ -32,18 +41,23 @@
 //! own validation to reject with its usual error.
 
 use crate::executor_interface::ModuleStackModel;
-use crate::executor_interface::{ExecutorError, InstanceConfig, ServiceError, StackModelVersion};
+use crate::executor_interface::{
+    ExecutorError, InstanceConfig, MAX_TABLE_ELEMENTS, ServiceError, StackModelVersion,
+};
 use crate::wasmer_stack_frames::FrameTableBuilderAdapter;
 use crate::{Cost, get_opcode_cost};
 use log::trace;
 use wasmer::{CompileError, MiddlewareError, WasmError};
-use wasmparser::{ImportSectionEntryType, Parser, Payload, Type, TypeDef};
+use wasmparser::{ImportSectionEntryType, Parser, Payload, TableType, Type, TypeDef};
 
 pub(crate) const START_FUNCTION_NOT_ALLOWED: &str =
     "start function is not allowed in smart contracts";
 
 pub(crate) const REF_TYPES_NOT_ALLOWED: &str =
     "reference types in function signatures are not allowed in smart contracts";
+
+pub(crate) const NON_FUNCTION_IMPORT_NOT_ALLOWED: &str =
+    "only function imports are allowed in smart contracts";
 
 fn is_ref_type(ty: &Type) -> bool {
     matches!(ty, Type::FuncRef | Type::ExternRef | Type::ExnRef)
@@ -57,6 +71,27 @@ pub(crate) fn reject_start_function() -> ExecutorError {
 fn reject_ref_types() -> ExecutorError {
     trace!("Smart contract has reference types in a signature, rejecting");
     Box::new(ServiceError::new(REF_TYPES_NOT_ALLOWED))
+}
+
+fn reject_non_function_import(kind: &str) -> ExecutorError {
+    trace!("Smart contract imports a {kind}, rejecting");
+    Box::new(ServiceError::new(NON_FUNCTION_IMPORT_NOT_ALLOWED))
+}
+
+/// Checks one table declaration, see the module docs.
+fn check_table(table: &TableType) -> Result<(), ExecutorError> {
+    let message = if table.element_type != Type::FuncRef {
+        "table element type must be funcref"
+    } else {
+        match table.limits.maximum {
+            None => "table must declare a maximum size",
+            Some(max) if table.limits.initial > max => "table minimum exceeds its maximum",
+            Some(max) if max > MAX_TABLE_ELEMENTS => "table maximum exceeds the allowed limit",
+            Some(_) => return Ok(()),
+        }
+    };
+    trace!("Smart contract declares an invalid table ({table:?}), rejecting");
+    Err(Box::new(ServiceError::new(message)))
 }
 
 /// The error of the metering middleware for an operator that has no cost, so that the check
@@ -134,20 +169,37 @@ pub(crate) fn prepass_module(
                 }
             }
             Payload::ImportSection(mut reader) => {
-                if let Some(weights) = frame_weights.as_mut() {
-                    for _ in 0..reader.get_count() {
-                        match reader.read() {
-                            Ok(import) => {
-                                if let ImportSectionEntryType::Function(type_index) = import.ty {
-                                    weights.add_imported_function(type_index);
-                                }
-                            }
-                            Err(_) => {
-                                parsed_to_the_end = false;
-                                break;
+                for _ in 0..reader.get_count() {
+                    let Ok(import) = reader.read() else {
+                        parsed_to_the_end = false;
+                        break;
+                    };
+                    match import.ty {
+                        ImportSectionEntryType::Function(type_index) => {
+                            if let Some(weights) = frame_weights.as_mut() {
+                                weights.add_imported_function(type_index);
                             }
                         }
+                        ImportSectionEntryType::Table(_) => {
+                            return Err(reject_non_function_import("table"));
+                        }
+                        ImportSectionEntryType::Memory(_) => {
+                            return Err(reject_non_function_import("memory"));
+                        }
+                        ImportSectionEntryType::Global(_) => {
+                            return Err(reject_non_function_import("global"));
+                        }
+                        _ => return Err(reject_non_function_import("non-function item")),
                     }
+                }
+            }
+            Payload::TableSection(mut reader) => {
+                for _ in 0..reader.get_count() {
+                    let Ok(table) = reader.read() else {
+                        parsed_to_the_end = false;
+                        break;
+                    };
+                    check_table(&table)?;
                 }
             }
             Payload::FunctionSection(mut reader) => {

@@ -91,7 +91,7 @@ fn recursive_wat(locals: usize, indirect: bool) -> String {
     format!(
         r#"(module
   (type $t (func))
-  (table 1 funcref)
+  (table 1 1 funcref)
   (elem (i32.const 0) $rec)
   (global $depth (mut i32) (i32.const 0))
   (func $rec {locals}

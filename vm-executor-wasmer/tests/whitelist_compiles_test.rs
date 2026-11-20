@@ -128,7 +128,7 @@ fn module(name: &str, operand: Operand) -> String {
         r#"(module
   (type $void (func))
   (global $g (mut i32) (i32.const 0))
-  (table 1 funcref)
+  (table 1 1 funcref)
   (elem (i32.const 0) $f)
   (func $f (type $void))
   (func $init (local $l i32) {})

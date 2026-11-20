@@ -109,7 +109,7 @@ fn tail_call_modules() -> Vec<(&'static str, String)> {
             "ReturnCallIndirect",
             module_wat(
                 "(return_call_indirect (type $void) (i32.const 0))",
-                "(type $void (func)) (table 1 funcref) (elem (i32.const 0) $init)",
+                "(type $void (func)) (table 1 1 funcref) (elem (i32.const 0) $init)",
             ),
         ),
     ]

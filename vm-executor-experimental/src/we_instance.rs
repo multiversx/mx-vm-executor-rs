@@ -7,14 +7,14 @@ use crate::{we_imports::generate_import_object, we_vm_hooks::VMHooksWrapper};
 use log::trace;
 use multiversx_chain_vm_executor::{
     BreakpointValue, CompilationOptions, ExecutorError, ExecutorGasSchedule, Instance,
-    InstanceCallResult, ServiceError, VMHooksEarlyExit,
+    InstanceCallResult, MAX_MEMORY_PAGES, ServiceError, VMHooksEarlyExit,
 };
 use rc_new_cyclic_fallible::rc_new_cyclic_fallible;
 use std::{rc::Rc, rc::Weak, sync::Arc};
 use wasmer::sys::{CompilerConfig, Singlepass};
 use wasmer::{Extern, Module, Pages, Store};
 
-const MAX_MEMORY_PAGES_ALLOWED: Pages = Pages(20);
+const MAX_MEMORY_PAGES_ALLOWED: Pages = Pages(MAX_MEMORY_PAGES);
 
 pub struct ExperimentalInstance {
     wasmer_store: wasmer::Store,

@@ -1,6 +1,6 @@
 use crate::executor_interface::{
     BreakpointValueLegacy, CompilationOptionsLegacy, ExecutorError, InstanceConfig, InstanceLegacy,
-    MemLength, MemPtr, ServiceError, VMHooksEarlyExit, VMHooksLegacy,
+    MAX_MEMORY_PAGES, MemLength, MemPtr, ServiceError, VMHooksEarlyExit, VMHooksLegacy,
 };
 use crate::wasmer_instance_cache::{check_cache_header, encode_cache, with_aligned};
 use crate::wasmer_module_prepass::{StackLimitPlan, prepass_module};
@@ -20,7 +20,7 @@ use wasmer::{CompilerConfig, Extern, Module, Store};
 use wasmer::{ExternType, Universal};
 use wasmer::{Pages, Singlepass};
 
-const MAX_MEMORY_PAGES_ALLOWED: Pages = Pages(20);
+const MAX_MEMORY_PAGES_ALLOWED: Pages = Pages(MAX_MEMORY_PAGES);
 
 pub struct WasmerInstance {
     pub(crate) wasmer_instance: wasmer::Instance,

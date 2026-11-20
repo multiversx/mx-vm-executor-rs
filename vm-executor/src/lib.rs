@@ -1,5 +1,6 @@
 mod breakpoint_value;
 mod compilation_options;
+mod contract_limits;
 mod executor;
 mod executor_gas_schedule;
 mod instance;
@@ -14,6 +15,7 @@ mod vm_hooks;
 
 pub use breakpoint_value::*;
 pub use compilation_options::CompilationOptionsLegacy;
+pub use contract_limits::*;
 pub use executor::ExecutorLegacy;
 pub use executor_gas_schedule::ExecutorGasSchedule;
 pub use instance::InstanceLegacy;
