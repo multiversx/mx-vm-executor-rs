@@ -1,6 +1,6 @@
 /// What executing one WASM operator costs.
 ///
-/// Not to be confused with `OpcodeCost`, which is the full cost table, as configured by the
+/// Not to be confused with `ExecutorGasSchedule`, which is the full cost table, as configured by the
 /// gas schedule. This is the cost of one occurrence of one operator.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cost {

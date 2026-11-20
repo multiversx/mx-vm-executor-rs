@@ -201,7 +201,7 @@ impl FunctionMiddleware for FunctionMetering {
                 .instance_config
                 .lock()
                 .unwrap()
-                .opcode_cost
+                .gas_schedule
                 .opcode_localallocate;
             let metered_locals_cost = metered_locals * local_cost;
             self.accumulated_cost += metered_locals_cost as u64;

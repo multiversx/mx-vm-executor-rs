@@ -1,4 +1,4 @@
-use crate::{OpcodeCost, OpcodeVersion, StackModelVersion};
+use crate::{ExecutorGasSchedule, OpcodeVersion, StackModelVersion};
 
 /// Executor-wide configuration, applied to every instance the executor
 /// creates, whether compiled from bytecode or deserialized from a cache.
@@ -11,8 +11,8 @@ pub struct InstanceConfig {
     /// The set of opcodes allowed in contracts.
     pub opcode_version: OpcodeVersion,
 
-    /// The gas cost of each opcode.
-    pub opcode_cost: OpcodeCost,
+    /// The gas cost of each opcode, plus the additional costs not charged per opcode.
+    pub gas_schedule: ExecutorGasSchedule,
 
     /// When set, the executor rejects modules that declare a WebAssembly
     /// start function.
@@ -44,7 +44,7 @@ impl Default for InstanceConfig {
     fn default() -> Self {
         Self {
             opcode_version: OpcodeVersion::V1_0,
-            opcode_cost: OpcodeCost::default(),
+            gas_schedule: ExecutorGasSchedule::default(),
             disallow_start_function: false,
             disallow_ref_params: false,
             stack_model_version: StackModelVersion::Unconstrained,

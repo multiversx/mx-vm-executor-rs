@@ -2,7 +2,7 @@
 
 use multiversx_chain_vm_executor::{InstanceConfig, OpcodeVersion, StackModelVersion};
 
-use crate::capi_opcode_cost::vm_exec_opcode_cost_t;
+use crate::capi_gas_schedule::vm_exec_gas_schedule_t;
 
 /// FFI-safe mirror of `InstanceConfig`.
 ///
@@ -16,7 +16,7 @@ use crate::capi_opcode_cost::vm_exec_opcode_cost_t;
 #[allow(non_camel_case_types)]
 #[repr(C)]
 pub struct vm_exec_instance_config_t {
-    pub opcode_cost: vm_exec_opcode_cost_t,
+    pub gas_schedule: vm_exec_gas_schedule_t,
     pub opcode_version: i32,
     pub disallow_start_function: bool,
     pub disallow_ref_params: bool,
@@ -42,7 +42,7 @@ impl vm_exec_instance_config_t {
 
         Ok(InstanceConfig {
             opcode_version,
-            opcode_cost: self.opcode_cost.to_opcode_cost(),
+            gas_schedule: self.gas_schedule.to_gas_schedule(),
             disallow_start_function: self.disallow_start_function,
             disallow_ref_params: self.disallow_ref_params,
             stack_model_version,

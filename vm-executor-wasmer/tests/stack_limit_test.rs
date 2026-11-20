@@ -7,8 +7,8 @@
 //! no params weighs `80 + 8 * locals + 16 * max operand height`, and the weight budget is 262144.
 
 use multiversx_chain_vm_executor::{
-    BreakpointValueLegacy, CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig,
-    InstanceLegacy, OpcodeCost, StackModelVersion, VMHooksLegacyDefault,
+    BreakpointValueLegacy, CompilationOptionsLegacy, ExecutorGasSchedule, ExecutorLegacy,
+    InstanceConfig, InstanceLegacy, StackModelVersion, VMHooksLegacyDefault,
 };
 use multiversx_chain_vm_executor_wasmer::WasmerExecutor;
 use wasmer::wat2wasm;
@@ -29,8 +29,8 @@ fn options(metering: bool) -> CompilationOptionsLegacy {
     }
 }
 
-fn opcode_cost() -> OpcodeCost {
-    OpcodeCost {
+fn gas_schedule() -> ExecutorGasSchedule {
+    ExecutorGasSchedule {
         opcode_block: OPCODE_COST,
         opcode_br: OPCODE_COST,
         opcode_brif: OPCODE_COST,
@@ -48,7 +48,7 @@ fn opcode_cost() -> OpcodeCost {
         opcode_if: OPCODE_COST,
         opcode_localallocate: OPCODE_COST,
         opcode_localget: OPCODE_COST,
-        ..OpcodeCost::default()
+        ..ExecutorGasSchedule::default()
     }
 }
 
@@ -60,7 +60,7 @@ fn new_instance(
     let mut executor = WasmerExecutor::new(Box::new(VMHooksLegacyDefault));
     executor
         .set_instance_config(InstanceConfig {
-            opcode_cost: opcode_cost(),
+            gas_schedule: gas_schedule(),
             stack_model_version: version,
             ..InstanceConfig::default()
         })
@@ -277,7 +277,7 @@ fn the_limit_compiled_in_survives_the_cache() {
     let mut executor = WasmerExecutor::new(Box::new(VMHooksLegacyDefault));
     executor
         .set_instance_config(InstanceConfig {
-            opcode_cost: opcode_cost(),
+            gas_schedule: gas_schedule(),
             stack_model_version: StackModelVersion::V1_0,
             ..InstanceConfig::default()
         })

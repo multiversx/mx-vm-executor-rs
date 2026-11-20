@@ -18,7 +18,7 @@ pub struct CompilationOptionsLegacy {
     /// Number of local variables per function that are not charged for.
     ///
     /// Each function is charged for every declared local beyond this count,
-    /// at the cost configured in `OpcodeCost`.
+    /// at the cost configured in `ExecutorGasSchedule`.
     pub unmetered_locals: usize,
 
     /// Maximum number of `memory.grow` instructions an instance may execute

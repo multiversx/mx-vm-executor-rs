@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 #[serde(default)]
-pub struct OpcodeCost {
+pub struct ExecutorGasSchedule {
     #[serde(rename = "Block", default)]
     pub opcode_block: u32,
     #[serde(rename = "Br", default)]
