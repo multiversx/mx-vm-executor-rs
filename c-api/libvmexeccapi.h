@@ -509,6 +509,9 @@ uint64_t vm_exec_instance_get_breakpoint_value(const struct vm_exec_instance_t *
  *
  * This can be used to dynamically allocate a buffer with the correct number of
  * bytes needed to store a message.
+ *
+ * Returns 0 if the call panics: a negative length would make the host allocate a negative-sized
+ * buffer.
  */
 int vm_exec_last_error_length(void);
 

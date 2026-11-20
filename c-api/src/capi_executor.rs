@@ -61,6 +61,7 @@ pub unsafe extern "C" fn vm_exec_new_executor(
 ///
 /// C API function, works with raw object pointers.
 #[unsafe(no_mangle)]
+#[capi_safe_unwind(())]
 pub unsafe extern "C" fn vm_force_sighandler_reinstall() {
     force_sighandler_reinstall();
 }
@@ -110,6 +111,7 @@ pub unsafe extern "C" fn vm_exec_executor_set_vm_hooks_ptr(
 /// C API function, works with raw object pointers.
 #[allow(clippy::cast_ptr_alignment)]
 #[unsafe(no_mangle)]
+#[capi_safe_unwind(())]
 pub unsafe extern "C" fn vm_exec_executor_destroy(executor_ptr: *mut vm_exec_executor_t) {
     if !executor_ptr.is_null() {
         let executor = unsafe { Box::from_raw(executor_ptr as *mut CapiExecutor) };

@@ -248,6 +248,7 @@ pub unsafe extern "C" fn vm_exported_function_names(
 /// C API function, works with raw object pointers.
 #[allow(clippy::cast_ptr_alignment)]
 #[unsafe(no_mangle)]
+#[capi_safe_unwind(())]
 pub unsafe extern "C" fn vm_exec_instance_destroy(instance_ptr: *mut vm_exec_instance_t) {
     if !instance_ptr.is_null() {
         let instance = unsafe { Box::from_raw(instance_ptr as *mut CapiInstance) };

@@ -2,6 +2,7 @@
 
 // use crate::service::with_service;
 use libc::{c_char, c_int};
+use meta::capi_safe_unwind;
 
 use crate::{service_singleton::with_service, string_copy, string_length};
 
@@ -9,7 +10,11 @@ use crate::{service_singleton::with_service, string_copy, string_length};
 ///
 /// This can be used to dynamically allocate a buffer with the correct number of
 /// bytes needed to store a message.
+///
+/// Returns 0 if the call panics: a negative length would make the host allocate a negative-sized
+/// buffer.
 #[unsafe(no_mangle)]
+#[capi_safe_unwind(0)]
 pub extern "C" fn vm_exec_last_error_length() -> c_int {
     string_length(get_last_error_string())
 }
@@ -33,6 +38,7 @@ pub extern "C" fn vm_exec_last_error_length() -> c_int {
 ///
 /// C API function, works with raw object pointers.
 #[unsafe(no_mangle)]
+#[capi_safe_unwind(-1)]
 pub unsafe extern "C" fn vm_exec_last_error_message(
     dest_buffer: *mut c_char,
     dest_buffer_len: c_int,
