@@ -55,8 +55,6 @@ fn main() {
     let options = CompilationOptionsLegacy {
         gas_limit: u64::MAX / 2,
         opcode_trace: false,
-        metering: false,
-        runtime_breakpoints: false,
     };
 
     let (mut checks, mut with_weights, mut compile) =

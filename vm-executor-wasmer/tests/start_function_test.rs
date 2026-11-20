@@ -18,8 +18,6 @@ use wasmer::wat2wasm;
 const COMPILATION_OPTIONS: CompilationOptionsLegacy = CompilationOptionsLegacy {
     gas_limit: 1_000_000,
     opcode_trace: false,
-    metering: false,
-    runtime_breakpoints: false,
 };
 
 /// Module with a start function that writes a marker to linear memory. If the

@@ -17,8 +17,6 @@ impl CompilationOptions {
         CompilationOptionsLegacy {
             gas_limit: 0,
             opcode_trace: self.opcode_trace,
-            metering: true,
-            runtime_breakpoints: true,
         }
     }
 }

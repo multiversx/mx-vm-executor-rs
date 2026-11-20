@@ -17,8 +17,6 @@ use wasmer::wat2wasm;
 const COMPILATION_OPTIONS: CompilationOptionsLegacy = CompilationOptionsLegacy {
     gas_limit: 1_000_000,
     opcode_trace: false,
-    metering: false,
-    runtime_breakpoints: false,
 };
 
 const WAT: &str = r#"

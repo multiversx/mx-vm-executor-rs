@@ -14,8 +14,6 @@ use multiversx_chain_vm_executor::CompilationOptionsLegacy;
 pub struct vm_exec_compilation_options_t {
     pub gas_limit: u64,
     pub opcode_trace: bool,
-    pub metering: bool,
-    pub runtime_breakpoints: bool,
 }
 
 impl vm_exec_compilation_options_t {
@@ -23,8 +21,6 @@ impl vm_exec_compilation_options_t {
         CompilationOptionsLegacy {
             gas_limit: self.gas_limit,
             opcode_trace: self.opcode_trace,
-            metering: self.metering,
-            runtime_breakpoints: self.runtime_breakpoints,
         }
     }
 }
@@ -40,11 +36,6 @@ mod tests {
     fn layout() {
         assert_eq!(offset_of!(vm_exec_compilation_options_t, gas_limit), 0);
         assert_eq!(offset_of!(vm_exec_compilation_options_t, opcode_trace), 8);
-        assert_eq!(offset_of!(vm_exec_compilation_options_t, metering), 9);
-        assert_eq!(
-            offset_of!(vm_exec_compilation_options_t, runtime_breakpoints),
-            10
-        );
         assert_eq!(size_of::<vm_exec_compilation_options_t>(), 16);
     }
 
@@ -53,11 +44,9 @@ mod tests {
         let options = vm_exec_compilation_options_t {
             gas_limit: 7,
             opcode_trace: true,
-            metering: true,
-            runtime_breakpoints: true,
         }
         .to_legacy();
         assert_eq!(options.gas_limit, 7);
-        assert!(options.opcode_trace && options.metering && options.runtime_breakpoints);
+        assert!(options.opcode_trace);
     }
 }

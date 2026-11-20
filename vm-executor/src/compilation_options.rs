@@ -10,7 +10,8 @@
 /// struct via `to_legacy`.
 ///
 /// The unmetered locals and the `memory.grow` limits are compiled into the instance, so they are
-/// part of [`InstanceConfig`](crate::InstanceConfig), not of these options.
+/// part of [`InstanceConfig`](crate::InstanceConfig), not of these options. Gas metering and
+/// runtime breakpoints are always on.
 pub struct CompilationOptionsLegacy {
     /// Initial gas (metering points) available to the instance.
     ///
@@ -21,14 +22,4 @@ pub struct CompilationOptionsLegacy {
     /// Enables the opcode tracer middleware, which logs executed operators.
     /// Debugging aid only; should be off in production.
     pub opcode_trace: bool,
-
-    /// Currently ignored: gas metering is always enabled.
-    ///
-    /// Kept for FFI layout compatibility.
-    pub metering: bool,
-
-    /// Currently ignored: runtime breakpoints are always enabled.
-    ///
-    /// Kept for FFI layout compatibility.
-    pub runtime_breakpoints: bool,
 }

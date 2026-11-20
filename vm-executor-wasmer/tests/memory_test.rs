@@ -175,8 +175,6 @@ fn try_instance(
     let options = CompilationOptionsLegacy {
         gas_limit: 1_000_000,
         opcode_trace: false,
-        metering: false,
-        runtime_breakpoints: true,
     };
     executor
         .new_instance(&wat2wasm(wat.as_bytes()).unwrap(), &options)

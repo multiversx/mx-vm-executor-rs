@@ -162,8 +162,6 @@ fn options() -> CompilationOptionsLegacy {
     CompilationOptionsLegacy {
         gas_limit: u64::MAX / 2,
         opcode_trace: false,
-        metering: false,
-        runtime_breakpoints: false,
     }
 }
 

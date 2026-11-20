@@ -17,12 +17,10 @@ const MAX_WEIGHT_V1_0: u64 = 262144;
 
 const OPCODE_COST: u32 = 5;
 
-fn options(metering: bool) -> CompilationOptionsLegacy {
+fn options() -> CompilationOptionsLegacy {
     CompilationOptionsLegacy {
         gas_limit: 10_000_000,
         opcode_trace: false,
-        metering,
-        runtime_breakpoints: false,
     }
 }
 
@@ -49,11 +47,7 @@ fn gas_schedule() -> ExecutorGasSchedule {
     }
 }
 
-fn new_instance(
-    wat: &str,
-    version: StackModelVersion,
-    metering: bool,
-) -> Result<Box<dyn InstanceLegacy>, String> {
+fn new_instance(wat: &str, version: StackModelVersion) -> Result<Box<dyn InstanceLegacy>, String> {
     let mut executor = WasmerExecutor::new(Box::new(VMHooksLegacyDefault));
     executor
         .set_instance_config(InstanceConfig {
@@ -65,7 +59,7 @@ fn new_instance(
         .unwrap();
     let wasm = wat2wasm(wat.as_bytes()).unwrap();
     executor
-        .new_instance(&wasm, &options(metering))
+        .new_instance(&wasm, &options())
         .map_err(|e| e.to_string())
 }
 
@@ -140,12 +134,8 @@ fn expected_frames(locals: u64) -> u64 {
 fn the_budget_traps_with_breakpoint_6_at_exactly_n_frames() {
     for indirect in [false, true] {
         for locals in [1000usize, 3000] {
-            let instance = new_instance(
-                &recursive_wat(locals, indirect),
-                StackModelVersion::V1_0,
-                false,
-            )
-            .unwrap();
+            let instance =
+                new_instance(&recursive_wat(locals, indirect), StackModelVersion::V1_0).unwrap();
             assert!(instance.call("run").is_err());
             assert_eq!(
                 instance.get_breakpoint_value().unwrap(),
@@ -165,8 +155,7 @@ fn the_budget_also_bounds_the_depth_of_the_smallest_frames() {
     // no locals: the lightest frame a function can have, so the deepest recursion the budget allows
     // (a few thousand levels, far from what the native stack could hold)
     for indirect in [false, true] {
-        let instance =
-            new_instance(&recursive_wat(0, indirect), StackModelVersion::V1_0, false).unwrap();
+        let instance = new_instance(&recursive_wat(0, indirect), StackModelVersion::V1_0).unwrap();
         assert!(instance.call("run").is_err());
         assert_eq!(
             instance.get_breakpoint_value().unwrap(),
@@ -180,7 +169,7 @@ fn the_budget_also_bounds_the_depth_of_the_smallest_frames() {
 
 #[test]
 fn the_counter_starts_from_zero_at_every_call() {
-    let instance = new_instance(&recursive_wat(0, false), StackModelVersion::V1_0, false).unwrap();
+    let instance = new_instance(&recursive_wat(0, false), StackModelVersion::V1_0).unwrap();
     assert!(instance.call("run").is_err());
     let first = depth_in_memory(instance.as_ref());
     // a trap does not unwind: without the reset the second run would trap at once
@@ -220,7 +209,7 @@ fn finite_wat(n: u32) -> String {
 fn the_limit_costs_no_gas() {
     let mut used = Vec::new();
     for version in [StackModelVersion::Unconstrained, StackModelVersion::V1_0] {
-        let instance = new_instance(&finite_wat(20), version, true).unwrap();
+        let instance = new_instance(&finite_wat(20), version).unwrap();
         instance.call("run").unwrap();
         used.push(instance.get_points_used().unwrap());
     }
@@ -230,7 +219,7 @@ fn the_limit_costs_no_gas() {
 
 #[test]
 fn a_finite_recursion_under_the_budget_runs_to_the_end() {
-    let instance = new_instance(&finite_wat(1000), StackModelVersion::V1_0, false).unwrap();
+    let instance = new_instance(&finite_wat(1000), StackModelVersion::V1_0).unwrap();
     instance.call("run").unwrap();
     assert_eq!(
         instance.get_breakpoint_value().unwrap(),
@@ -242,15 +231,14 @@ fn a_finite_recursion_under_the_budget_runs_to_the_end() {
 fn a_finite_recursion_over_the_budget_is_stopped_only_with_the_model_on() {
     // 4000 levels of the lightest frame: over the budget (about 2300 levels), and small enough for
     // the native stack of a test thread
-    let instance = new_instance(&finite_wat(4000), StackModelVersion::V1_0, false).unwrap();
+    let instance = new_instance(&finite_wat(4000), StackModelVersion::V1_0).unwrap();
     assert!(instance.call("run").is_err());
     assert_eq!(
         instance.get_breakpoint_value().unwrap(),
         BreakpointValueLegacy::StackLimit
     );
 
-    let instance =
-        new_instance(&finite_wat(4000), StackModelVersion::Unconstrained, false).unwrap();
+    let instance = new_instance(&finite_wat(4000), StackModelVersion::Unconstrained).unwrap();
     instance.call("run").unwrap();
 }
 
@@ -265,7 +253,7 @@ fn malformed_bytes_are_rejected_not_compiled_without_limits() {
         .unwrap();
     let mut wasm = wat2wasm(finite_wat(5).as_bytes()).unwrap().to_vec();
     wasm.truncate(wasm.len() - 7);
-    assert!(executor.new_instance(&wasm, &options(false)).is_err());
+    assert!(executor.new_instance(&wasm, &options()).is_err());
 }
 
 #[test]
@@ -282,12 +270,12 @@ fn the_limit_compiled_in_survives_the_cache() {
         .unwrap();
     let wat = recursive_wat(0, false);
     let wasm = wat2wasm(wat.as_bytes()).unwrap();
-    let instance = executor.new_instance(&wasm, &options(false)).unwrap();
+    let instance = executor.new_instance(&wasm, &options()).unwrap();
     let cache = instance.cache().unwrap();
     drop(instance);
 
     let instance = executor
-        .new_instance_from_cache(&cache, &options(false))
+        .new_instance_from_cache(&cache, &options())
         .unwrap();
     assert!(instance.call("run").is_err());
     assert_eq!(
@@ -304,8 +292,7 @@ fn the_limit_compiled_in_survives_the_cache() {
 fn calls_of_imports_are_not_counted() {
     // the caller of an import is the innermost wasm frame: the host runs next, never this
     // instance's wasm, so the frames that fit are the same as without the import calls
-    let instance =
-        new_instance(&recursive_with_import_wat(), StackModelVersion::V1_0, false).unwrap();
+    let instance = new_instance(&recursive_with_import_wat(), StackModelVersion::V1_0).unwrap();
     assert!(instance.call("run").is_err());
     assert_eq!(
         instance.get_breakpoint_value().unwrap(),

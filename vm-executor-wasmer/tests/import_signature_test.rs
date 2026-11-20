@@ -12,8 +12,6 @@ use wasmer::wat2wasm;
 const COMPILATION_OPTIONS: CompilationOptionsLegacy = CompilationOptionsLegacy {
     gas_limit: 1_000_000,
     opcode_trace: false,
-    metering: false,
-    runtime_breakpoints: false,
 };
 
 /// A module that imports `env.<hook>` with the given signature (the text after `func`, for example

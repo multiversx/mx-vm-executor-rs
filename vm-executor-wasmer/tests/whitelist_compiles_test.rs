@@ -150,8 +150,6 @@ fn compile(wat: &str) -> Result<(), String> {
     let options = CompilationOptionsLegacy {
         gas_limit: 1_000_000,
         opcode_trace: false,
-        metering: true,
-        runtime_breakpoints: false,
     };
     let wasm = wat2wasm(wat.as_bytes()).map_err(|e| format!("wat: {e}"))?;
     executor

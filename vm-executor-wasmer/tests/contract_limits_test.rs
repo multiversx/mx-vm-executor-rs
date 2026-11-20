@@ -2,8 +2,7 @@
 //! one above it (rejected), so that a change in the validator of the wasmparser fork, which
 //! enforces most of them, is noticed.
 //!
-//! Function params, results and locals are checked with metering on and off: the metering
-//! middleware limits locals too.
+//! Locals are limited by the validator and again by the metering middleware (always on).
 //!
 //! Elsewhere: tables and element segments in `table_declaration_test.rs`; imports in
 //! `imports_test.rs`; memory declarations and `memory.grow` in `memory_test.rs`.
@@ -90,8 +89,9 @@ fn br_table_targets_are_capped() {
 const MAX_PARAMS: usize = MAX_FUNCTION_PARAMS as usize;
 const MAX_LOCALS: usize = MAX_FUNCTION_LOCALS as usize;
 
-/// Compiles and instantiates with metering on or off (the opcode version does not matter here).
-fn compile_metered(wat: &str, metering: bool) -> Result<(), String> {
+/// Compiles and instantiates with unmetered locals, as the Go VM does (the opcode version does
+/// not matter here).
+fn compile_metered(wat: &str) -> Result<(), String> {
     let mut executor = WasmerExecutor::new(Box::new(VMHooksLegacyDefault));
     executor
         .set_instance_config(InstanceConfig {
@@ -102,8 +102,6 @@ fn compile_metered(wat: &str, metering: bool) -> Result<(), String> {
     let options = CompilationOptionsLegacy {
         gas_limit: 1_000_000_000,
         opcode_trace: false,
-        metering,
-        runtime_breakpoints: false,
     };
     let wasm = wat2wasm(wat.as_bytes()).unwrap();
     executor
@@ -126,48 +124,38 @@ fn locals_wat(locals: usize) -> String {
 
 #[test]
 fn params_at_the_limit_are_accepted() {
-    for metering in [false, true] {
-        compile_metered(&params_wat(MAX_PARAMS), metering)
-            .unwrap_or_else(|e| panic!("{MAX_PARAMS} params, metering={metering}: {e}"));
-    }
+    compile_metered(&params_wat(MAX_PARAMS)).unwrap_or_else(|e| panic!("{MAX_PARAMS} params: {e}"));
 }
 
 #[test]
 fn params_over_the_limit_are_rejected() {
-    for metering in [false, true] {
-        let err = compile_metered(&params_wat(MAX_PARAMS + 1), metering).unwrap_err();
-        assert!(err.contains("params size is out of bound"), "{err}");
-    }
+    let err = compile_metered(&params_wat(MAX_PARAMS + 1)).unwrap_err();
+    assert!(err.contains("params size is out of bound"), "{err}");
 }
 
 #[test]
 fn multiple_results_are_rejected() {
     // the limit is 1 result (Singlepass), not the 100 of wasmparser's multi-value constant
     assert_eq!(MAX_FUNCTION_RESULTS, 1);
-    compile_metered(&with_function("(result i32)", "(i32.const 0)"), true)
+    compile_metered(&with_function("(result i32)", "(i32.const 0)"))
         .expect("one result is accepted");
-    let err = compile_metered(
-        &with_function("(result i32 i32)", "(i32.const 0) (i32.const 0)"),
-        true,
-    )
+    let err = compile_metered(&with_function(
+        "(result i32 i32)",
+        "(i32.const 0) (i32.const 0)",
+    ))
     .unwrap_err();
     assert!(err.contains("returns multiple values"), "{err}");
 }
 
 #[test]
 fn locals_at_the_limit_are_accepted() {
-    for metering in [false, true] {
-        compile_metered(&locals_wat(MAX_LOCALS), metering)
-            .unwrap_or_else(|e| panic!("{MAX_LOCALS} locals, metering={metering}: {e}"));
-    }
+    compile_metered(&locals_wat(MAX_LOCALS)).unwrap_or_else(|e| panic!("{MAX_LOCALS} locals: {e}"));
 }
 
 #[test]
 fn locals_over_the_limit_are_rejected() {
-    for metering in [false, true] {
-        let err = compile_metered(&locals_wat(MAX_LOCALS + 1), metering).unwrap_err();
-        assert!(err.to_lowercase().contains("locals"), "{err}");
-    }
+    let err = compile_metered(&locals_wat(MAX_LOCALS + 1)).unwrap_err();
+    assert!(err.to_lowercase().contains("locals"), "{err}");
 }
 
 #[test]
@@ -179,8 +167,8 @@ fn locals_declared_in_several_groups_count_together() {
             "",
         )
     };
-    compile_metered(&groups(half, half), true).expect("the limit in two groups");
-    assert!(compile_metered(&groups(half + 1, half), true).is_err());
+    compile_metered(&groups(half, half)).expect("the limit in two groups");
+    assert!(compile_metered(&groups(half + 1, half)).is_err());
 }
 
 #[test]
@@ -197,11 +185,9 @@ fn params_count_toward_the_locals_limit() {
             "",
         )
     };
-    for metering in [false, true] {
-        compile_metered(&wat(MAX_LOCALS - MAX_PARAMS), metering).expect("params + locals == max");
-        let err = compile_metered(&wat(MAX_LOCALS - MAX_PARAMS + 1), metering).unwrap_err();
-        assert!(err.to_lowercase().contains("locals"), "{err}");
-    }
+    compile_metered(&wat(MAX_LOCALS - MAX_PARAMS)).expect("params + locals == max");
+    let err = compile_metered(&wat(MAX_LOCALS - MAX_PARAMS + 1)).unwrap_err();
+    assert!(err.to_lowercase().contains("locals"), "{err}");
 }
 
 // ---- globals and data ----

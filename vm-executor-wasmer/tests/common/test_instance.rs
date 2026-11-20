@@ -7,8 +7,6 @@ use wasmer::wat2wasm;
 const DUMMY_COMPILATION_OPTIONS: CompilationOptionsLegacy = CompilationOptionsLegacy {
     gas_limit: 0,
     opcode_trace: false,
-    metering: false,
-    runtime_breakpoints: false,
 };
 
 pub fn test_instance(wat: &str) -> Box<dyn InstanceLegacy> {

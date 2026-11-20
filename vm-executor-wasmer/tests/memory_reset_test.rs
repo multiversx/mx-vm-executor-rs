@@ -14,8 +14,6 @@ const WASM_PAGE: u32 = 65536;
 const COMPILATION_OPTIONS: CompilationOptionsLegacy = CompilationOptionsLegacy {
     gas_limit: 1_000_000_000,
     opcode_trace: false,
-    metering: false,
-    runtime_breakpoints: false,
 };
 
 fn instance_config() -> InstanceConfig {
