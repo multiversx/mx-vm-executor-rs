@@ -2,7 +2,7 @@
 
 use multiversx_chain_vm_executor::{InstanceConfig, OpcodeVersion, StackModelVersion};
 
-use crate::capi_gas_schedule::vm_exec_gas_schedule_t;
+use crate::capi_opcode_cost::vm_exec_opcode_cost_t;
 
 /// FFI-safe mirror of `InstanceConfig`.
 ///
@@ -17,7 +17,7 @@ use crate::capi_gas_schedule::vm_exec_gas_schedule_t;
 #[repr(C)]
 pub struct vm_exec_instance_config_t {
     pub opcode_version: u32,
-    pub gas_schedule: vm_exec_gas_schedule_t,
+    pub opcode_cost: vm_exec_opcode_cost_t,
     pub unmetered_locals: u32,
     pub local_allocate_cost: u32,
     pub max_memory_grow: u32,
@@ -46,7 +46,7 @@ impl vm_exec_instance_config_t {
 
         Ok(InstanceConfig {
             opcode_version,
-            gas_schedule: self.gas_schedule.to_gas_schedule(),
+            opcode_cost: self.opcode_cost.to_opcode_cost(),
             unmetered_locals: self.unmetered_locals,
             local_allocate_cost: self.local_allocate_cost,
             max_memory_grow: self.max_memory_grow,
@@ -69,58 +69,58 @@ mod tests {
     #[test]
     fn layout() {
         type C = vm_exec_instance_config_t;
-        let gas_schedule = size_of::<vm_exec_gas_schedule_t>();
-        assert_eq!(gas_schedule % 4, 0);
+        let opcode_cost = size_of::<vm_exec_opcode_cost_t>();
+        assert_eq!(opcode_cost % 4, 0);
         assert_eq!(align_of::<C>(), 4);
         let offsets = [
             ("opcode_version", offset_of!(C, opcode_version), 0),
-            ("gas_schedule", offset_of!(C, gas_schedule), 4),
+            ("opcode_cost", offset_of!(C, opcode_cost), 4),
             (
                 "unmetered_locals",
                 offset_of!(C, unmetered_locals),
-                gas_schedule + 4,
+                opcode_cost + 4,
             ),
             (
                 "local_allocate_cost",
                 offset_of!(C, local_allocate_cost),
-                gas_schedule + 8,
+                opcode_cost + 8,
             ),
             (
                 "max_memory_grow",
                 offset_of!(C, max_memory_grow),
-                gas_schedule + 12,
+                opcode_cost + 12,
             ),
             (
                 "max_memory_grow_delta",
                 offset_of!(C, max_memory_grow_delta),
-                gas_schedule + 16,
+                opcode_cost + 16,
             ),
             (
                 "disallow_start_function",
                 offset_of!(C, disallow_start_function),
-                gas_schedule + 20,
+                opcode_cost + 20,
             ),
             (
                 "disallow_ref_params",
                 offset_of!(C, disallow_ref_params),
-                gas_schedule + 21,
+                opcode_cost + 21,
             ),
             (
                 "stack_model_version",
                 offset_of!(C, stack_model_version),
-                gas_schedule + 24,
+                opcode_cost + 24,
             ),
         ];
         for (field, offset, expected) in offsets {
             assert_eq!(offset, expected, "offset of {field}");
         }
-        assert_eq!(size_of::<C>(), gas_schedule + 28);
+        assert_eq!(size_of::<C>(), opcode_cost + 28);
     }
 
     fn c_config() -> vm_exec_instance_config_t {
         vm_exec_instance_config_t {
             // all fields are u32: zero is a valid value
-            gas_schedule: unsafe { std::mem::zeroed() },
+            opcode_cost: unsafe { std::mem::zeroed() },
             opcode_version: 1,
             disallow_start_function: true,
             disallow_ref_params: true,
@@ -135,7 +135,7 @@ mod tests {
     #[test]
     fn every_field_is_converted() {
         let mut c_config = c_config();
-        c_config.gas_schedule.opcode_i32add = 5;
+        c_config.opcode_cost.opcode_i32add = 5;
         let config = c_config.to_instance_config().unwrap();
         assert_eq!(config.opcode_version, OpcodeVersion::V1_1);
         assert!(config.disallow_start_function);
@@ -145,7 +145,7 @@ mod tests {
         assert_eq!(config.local_allocate_cost, 6);
         assert_eq!(config.max_memory_grow, 3);
         assert_eq!(config.max_memory_grow_delta, 4);
-        assert_eq!(config.gas_schedule.opcode_i32add, 5);
+        assert_eq!(config.opcode_cost.opcode_i32add, 5);
     }
 
     #[test]

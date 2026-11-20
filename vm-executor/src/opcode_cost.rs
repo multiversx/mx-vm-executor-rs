@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 #[serde(default)]
-pub struct ExecutorGasSchedule {
+pub struct OpcodeCost {
     #[serde(rename = "Block", default)]
     pub opcode_block: u32,
     #[serde(rename = "Br", default)]
@@ -255,8 +255,8 @@ pub struct ExecutorGasSchedule {
     pub opcode_unwind: u32,
 }
 
-impl ExecutorGasSchedule {
-    /// The number of bytes [`ExecutorGasSchedule::encode_to`] appends.
+impl OpcodeCost {
+    /// The number of bytes [`OpcodeCost::encode_to`] appends.
     pub const ENCODED_LEN: usize = 122 * size_of::<u32>();
 
     /// Appends every cost to `out`, in declaration order, as little-endian `u32`.

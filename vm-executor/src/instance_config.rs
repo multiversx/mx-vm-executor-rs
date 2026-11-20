@@ -1,4 +1,4 @@
-use crate::{ExecutorGasSchedule, OpcodeVersion, StackModelVersion};
+use crate::{OpcodeCost, OpcodeVersion, StackModelVersion};
 
 /// Executor-wide configuration, applied to every instance the executor
 /// creates, whether compiled from bytecode or deserialized from a cache.
@@ -12,7 +12,7 @@ pub struct InstanceConfig {
     pub opcode_version: OpcodeVersion,
 
     /// The gas cost of each allowed opcode.
-    pub gas_schedule: ExecutorGasSchedule,
+    pub opcode_cost: OpcodeCost,
 
     /// Number of local variables per function that are not charged for. Each function is
     /// charged for every declared local beyond this count, at `local_allocate_cost` each.
@@ -67,7 +67,7 @@ impl InstanceConfig {
         let mut out = Vec::new();
         // the fields in declaration order
         out.extend_from_slice(&self.opcode_version.to_u32().to_le_bytes());
-        self.gas_schedule.encode_to(&mut out);
+        self.opcode_cost.encode_to(&mut out);
         out.extend_from_slice(&self.unmetered_locals.to_le_bytes());
         out.extend_from_slice(&self.local_allocate_cost.to_le_bytes());
         out.extend_from_slice(&self.max_memory_grow.to_le_bytes());
@@ -83,7 +83,7 @@ impl Default for InstanceConfig {
     fn default() -> Self {
         Self {
             opcode_version: OpcodeVersion::V1_0,
-            gas_schedule: ExecutorGasSchedule::default(),
+            opcode_cost: OpcodeCost::default(),
             unmetered_locals: 0,
             local_allocate_cost: 0,
             max_memory_grow: 0,
