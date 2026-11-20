@@ -42,7 +42,9 @@ use wasmer_types::{GlobalIndex, ModuleInfo};
 use crate::{
     executor_interface::StackModel,
     wasmer_breakpoints::{BREAKPOINT_VALUE_STACK_LIMIT, Breakpoints},
-    wasmer_helpers::{MiddlewareWithProtectedGlobals, create_global_index, set_global_value_u64},
+    wasmer_helpers::{
+        MiddlewareWithProtectedGlobals, create_i64_global_index, set_global_value_u64,
+    },
     wasmer_module_prepass::StackLimitPlan,
 };
 
@@ -121,7 +123,7 @@ impl ModuleMiddleware for StackLimit {
             return;
         }
         *self.global_indexes.lock().unwrap() = Some(StackGlobalIndexes {
-            weight_global_index: create_global_index(module_info, STACK_WEIGHT, 0),
+            weight_global_index: create_i64_global_index(module_info, STACK_WEIGHT, 0),
             imported_functions: module_info.num_imported_functions,
         });
     }

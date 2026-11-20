@@ -2,7 +2,7 @@ use crate::executor_interface::InstanceConfig;
 use crate::get_opcode_cost;
 use crate::wasmer_breakpoints::{BREAKPOINT_VALUE_OUT_OF_GAS, Breakpoints};
 use crate::wasmer_helpers::{
-    MiddlewareWithProtectedGlobals, create_global_index, get_global_value_u64,
+    MiddlewareWithProtectedGlobals, create_i64_global_index, get_global_value_u64,
     is_control_flow_operator, set_global_value_u64,
 };
 use crate::wasmer_opcode_cost_type::Cost;
@@ -101,12 +101,12 @@ impl ModuleMiddleware for Metering {
         let points_limit = self.points_limit as i64;
 
         *global_indexes = Some(MeteringGlobalIndexes {
-            points_limit_global_index: create_global_index(
+            points_limit_global_index: create_i64_global_index(
                 module_info,
                 METERING_POINTS_LIMIT,
                 points_limit,
             ),
-            points_used_global_index: create_global_index(module_info, METERING_POINTS_USED, 0),
+            points_used_global_index: create_i64_global_index(module_info, METERING_POINTS_USED, 0),
         });
     }
 }

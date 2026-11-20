@@ -263,6 +263,63 @@ fn negative_delta_is_over_the_delta_limit() {
     }
 }
 
+/// Like [`grow_wat`], but the delta is loaded from address 4, so it reaches the injected check
+/// as a computed value (in a register) rather than as a constant.
+fn grow_loaded_delta_wat(memory: &str) -> String {
+    format!(
+        r#"(module
+  (memory {memory})
+  (export "memory" (memory 0))
+  (func $init)
+  (export "init" (func $init))
+  (func $run
+    (i32.store (i32.const 0) (memory.grow (i32.load (i32.const 4)))))
+  (export "run" (func $run)))"#
+    )
+}
+
+fn instance_with_loaded_delta(delta: i32, max_memory_grow_delta: u32) -> Box<dyn InstanceLegacy> {
+    let instance = instance(&grow_loaded_delta_wat("1 20"), 10, max_memory_grow_delta);
+    instance.memory_store(4, &delta.to_le_bytes()).unwrap();
+    instance
+}
+
+/// The `memory.grow` operand is an i32, and so is the global the injected check backs it up in.
+/// A constant and a computed operand must be checked the same way, whatever their top bit.
+#[test]
+fn loaded_delta_is_checked_like_a_constant_one() {
+    let max_delta = 10;
+    for delta in [0, 1, max_delta - 1, max_delta] {
+        let instance = instance_with_loaded_delta(delta, max_delta as u32);
+        instance.call("run").unwrap();
+        assert_eq!(pages(&*instance), 1 + delta as u64);
+        assert_eq!(last_result(&*instance), 1);
+    }
+    for delta in [max_delta + 1, i32::MAX, i32::MIN, -1] {
+        let over = instance_with_loaded_delta(delta, max_delta as u32);
+        assert_memory_limit(&*over);
+        assert_eq!(pages(&*over), 1, "delta {delta}");
+    }
+}
+
+/// With a delta limit of `u32::MAX`, every operand passes the check (none is above it); wasm
+/// then refuses the grows past the declared maximum.
+#[test]
+fn delta_limit_of_u32_max_lets_every_operand_through() {
+    for delta in [1, -1, i32::MIN] {
+        let instance = instance_with_loaded_delta(delta, u32::MAX);
+        instance.call("run").unwrap();
+        let grown = delta == 1;
+        assert_eq!(pages(&*instance), if grown { 2 } else { 1 });
+        assert_eq!(last_result(&*instance), if grown { 1 } else { -1 });
+    }
+    for delta in [1, -1, i32::MIN] {
+        let instance = instance(&grow_wat("1 20", 1, delta), 10, u32::MAX);
+        instance.call("run").unwrap();
+        assert_eq!(last_result(&*instance), if delta == 1 { 1 } else { -1 });
+    }
+}
+
 #[test]
 fn zero_delta_counts_toward_the_grow_limit() {
     let instance = instance(&grow_wat("1 20", 3, 0), 2, 10);
