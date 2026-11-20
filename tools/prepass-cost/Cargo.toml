@@ -1,0 +1,10 @@
+[package]
+name = "prepass-cost"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Measures what the prepass of the executor (checks and frame weights) costs next to compiling"
+
+[dependencies]
+multiversx-chain-vm-executor = "0.5.2"
+multiversx-chain-vm-executor-wasmer = { path = "../../vm-executor-wasmer" }

@@ -20,5 +20,3 @@ my-*
 # Graphify graph
 graphify-out/
 
-# Stack frame weight fuzz (own workspace, not committed yet)
-stack-weight-fuzz/

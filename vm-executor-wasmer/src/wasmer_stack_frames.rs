@@ -14,7 +14,9 @@ use crate::executor_interface::{
     BlockType, FrameTableBuilder, ModuleStackModel, StackEffect, StackModelVersion,
 };
 use crate::wasmer_stack_effects::stack_effect;
-use wasmparser::{FunctionBody, Operator, Type, TypeOrFuncType};
+use wasmparser::{
+    FunctionBody, ImportSectionEntryType, Operator, Parser, Payload, Type, TypeDef, TypeOrFuncType,
+};
 
 /// Reads the sections of a module in the order they appear (types, imports, functions, code) and
 /// computes one weight per function body.
@@ -31,6 +33,18 @@ impl FrameTableBuilderAdapter {
             version,
             builder: FrameTableBuilder::new(version)?,
         })
+    }
+
+    /// For a model that is not one of the released ones (tools and tests, for example one that
+    /// gives the operand stack height itself as the weight). `version` selects the stack effects.
+    pub(crate) fn with_model(
+        version: StackModelVersion,
+        model: crate::executor_interface::StackModel,
+    ) -> Self {
+        FrameTableBuilderAdapter {
+            version,
+            builder: FrameTableBuilder::with_model(model),
+        }
     }
 
     pub(crate) fn add_type(&mut self, params: usize, results: usize) {
@@ -98,6 +112,41 @@ impl FrameTableBuilderAdapter {
     }
 }
 
+/// Reads a whole module and returns its frame table under the model of the adapter.
+pub(crate) fn weigh_module(
+    mut adapter: FrameTableBuilderAdapter,
+    wasm: &[u8],
+) -> Result<ModuleStackModel, String> {
+    for payload in Parser::new(0).parse_all(wasm) {
+        match payload.map_err(|e| e.to_string())? {
+            Payload::TypeSection(mut reader) => {
+                for _ in 0..reader.get_count() {
+                    if let TypeDef::Func(f) = reader.read().map_err(|e| e.to_string())? {
+                        adapter.add_type(f.params.len(), f.returns.len());
+                    }
+                }
+            }
+            Payload::ImportSection(mut reader) => {
+                for _ in 0..reader.get_count() {
+                    if let ImportSectionEntryType::Function(t) =
+                        reader.read().map_err(|e| e.to_string())?.ty
+                    {
+                        adapter.add_imported_function(t);
+                    }
+                }
+            }
+            Payload::FunctionSection(mut reader) => {
+                for _ in 0..reader.get_count() {
+                    adapter.add_defined_function(reader.read().map_err(|e| e.to_string())?);
+                }
+            }
+            Payload::CodeSectionEntry(body) => adapter.add_body(&body)?,
+            _ => {}
+        }
+    }
+    adapter.finish()
+}
+
 /// The number of locals that a body declares (params excluded).
 fn declared_locals(body: &FunctionBody) -> Result<u64, String> {
     let mut reader = body.get_locals_reader().map_err(|e| e.to_string())?;
@@ -121,40 +170,12 @@ fn block_type(ty: &TypeOrFuncType) -> BlockType {
 mod tests {
     use super::*;
     use crate::executor_interface::{FrameTable, StackModel};
-    use wasmparser::{Parser, Payload, TypeDef};
 
-    /// The frame table of a wat module, by the same pass as the module check.
+    /// The frame table of a wat module.
     fn table(wat: &str) -> Result<FrameTable, String> {
         let wasm = wasmer::wat2wasm(wat.as_bytes()).map_err(|e| e.to_string())?;
-        let mut weights = FrameTableBuilderAdapter::new(StackModelVersion::V1_0).unwrap();
-        for payload in Parser::new(0).parse_all(&wasm) {
-            match payload.map_err(|e| e.to_string())? {
-                Payload::TypeSection(mut reader) => {
-                    for _ in 0..reader.get_count() {
-                        if let TypeDef::Func(f) = reader.read().map_err(|e| e.to_string())? {
-                            weights.add_type(f.params.len(), f.returns.len());
-                        }
-                    }
-                }
-                Payload::ImportSection(mut reader) => {
-                    for _ in 0..reader.get_count() {
-                        if let wasmparser::ImportSectionEntryType::Function(t) =
-                            reader.read().map_err(|e| e.to_string())?.ty
-                        {
-                            weights.add_imported_function(t);
-                        }
-                    }
-                }
-                Payload::FunctionSection(mut reader) => {
-                    for _ in 0..reader.get_count() {
-                        weights.add_defined_function(reader.read().map_err(|e| e.to_string())?);
-                    }
-                }
-                Payload::CodeSectionEntry(body) => weights.add_body(&body)?,
-                _ => {}
-            }
-        }
-        weights.finish().map(|module| module.frame_table)
+        let adapter = FrameTableBuilderAdapter::new(StackModelVersion::V1_0).unwrap();
+        weigh_module(adapter, &wasm).map(|module| module.frame_table)
     }
 
     fn weight(params: u64, locals: u64, hmax: u64) -> u64 {
@@ -381,28 +402,6 @@ mod tests {
 
     #[test]
     fn an_operator_without_a_stack_effect_is_an_error() {
-        let wasm = wasmer::wat2wasm(b"(module (func (result i32) f32.const 1.0 i32.trunc_f32_s))")
-            .unwrap();
-        let mut weights = FrameTableBuilderAdapter::new(StackModelVersion::V1_0).unwrap();
-        let mut failed = false;
-        for payload in Parser::new(0).parse_all(&wasm) {
-            match payload.unwrap() {
-                Payload::TypeSection(mut r) => {
-                    for _ in 0..r.get_count() {
-                        if let TypeDef::Func(f) = r.read().unwrap() {
-                            weights.add_type(f.params.len(), f.returns.len());
-                        }
-                    }
-                }
-                Payload::FunctionSection(mut r) => {
-                    for _ in 0..r.get_count() {
-                        weights.add_defined_function(r.read().unwrap());
-                    }
-                }
-                Payload::CodeSectionEntry(body) => failed = weights.add_body(&body).is_err(),
-                _ => {}
-            }
-        }
-        assert!(failed);
+        assert!(table("(module (func (result i32) f32.const 1.0 i32.trunc_f32_s))").is_err());
     }
 }

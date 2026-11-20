@@ -5,6 +5,7 @@ mod wasmer_helpers;
 mod wasmer_imports;
 mod wasmer_instance;
 mod wasmer_metering;
+mod wasmer_module_analysis;
 mod wasmer_module_prepass;
 mod wasmer_opcode_control;
 mod wasmer_opcode_cost;
@@ -19,6 +20,7 @@ mod wasmer_vm_hooks;
 
 pub use wasmer_executor::*;
 pub use wasmer_instance::*;
+pub use wasmer_module_analysis::*;
 pub use wasmer_opcode_cost::*;
 pub use wasmer_opcode_cost_type::Cost;
 pub use wasmer_service::*;

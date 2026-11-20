@@ -7,6 +7,8 @@ members = [
     "vm-executor",
     "vm-executor-experimental",
     "vm-executor-wasmer",
+    "tools/stack-weight-fuzz",
+    "tools/prepass-cost",
 ]
 
 [patch.crates-io]

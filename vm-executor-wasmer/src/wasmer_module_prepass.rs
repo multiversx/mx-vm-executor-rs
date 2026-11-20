@@ -180,11 +180,11 @@ pub(crate) fn prepass_module(
                     parsed_to_the_end = false;
                     break;
                 }
-                if let Some(weights) = frame_weights.as_mut() {
-                    if let Err(message) = weights.add_body(&body) {
-                        trace!("No frame weights for the module: {message}");
-                        frame_weights = None;
-                    }
+                if let Some(weights) = frame_weights.as_mut()
+                    && let Err(message) = weights.add_body(&body)
+                {
+                    trace!("No frame weights for the module: {message}");
+                    frame_weights = None;
                 }
             }
             _ => {}

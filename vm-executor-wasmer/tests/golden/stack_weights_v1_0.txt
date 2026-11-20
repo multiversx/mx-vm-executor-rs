@@ -1,0 +1,24 @@
+# Frame weights of stack model V1_0 for a fixed set of modules (see wasmer_stack_frames_golden.rs).
+# A change here is a change of the consensus rule: a new model version, not an update.
+empty: 80
+params and locals: 168
+binary operators: 128
+deep operand stack: 208
+result stays on the stack: 112
+block with a result: 128
+if else: 144
+loop with a counter: 120
+nested blocks: 112
+multi-value block: 128
+direct calls: 144 128 80
+indirect call: 128
+import call: 112
+memory operators: 120
+select: 128
+div and rotate: 144
+br_table: 112
+code after return: 80
+code after unreachable: 80
+unreachable inner block: 128
+reference types: 96
+many functions: 112 112 152 80
