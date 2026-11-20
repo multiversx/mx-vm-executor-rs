@@ -26,11 +26,12 @@ version = "0.5.2"
 git = "https://github.com/multiversx/wasmer"
 rev = "294849966131e5ae981d731b5212d97def2b95cf"
 default-features = false
+# No "wat": the production library compiles binary modules only. Tests assemble text with the
+# `wat` dev-dependency.
 features = [
     "singlepass",
     "sys",
     "universal",
-    "wat",
 ]
 
 [dependencies.wasmer-vm]
@@ -51,6 +52,10 @@ default-features = false
 log = "0.4"
 loupe = "0.1.3"
 thiserror = "2.0"
+
+[dev-dependencies.wat]
+# The version the wasmer fork's own "wat" feature resolved to, so the test modules are unchanged.
+version = "1.261"
 
 [dev-dependencies.wasmparser-oracle]
 # A recent wasmparser, only for the oracle test of the operand stack heights (its validator

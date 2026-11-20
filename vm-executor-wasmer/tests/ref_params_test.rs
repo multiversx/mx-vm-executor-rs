@@ -9,7 +9,7 @@ use multiversx_chain_vm_executor::{
 };
 use multiversx_chain_vm_executor_wasmer::WasmerExecutor;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use wasmer::wat2wasm;
+use wat::parse_bytes as wat2wasm;
 
 const COMPILATION_OPTIONS: CompilationOptionsLegacy = CompilationOptionsLegacy {
     gas_limit: 1_000_000,
@@ -188,7 +188,7 @@ fn flag_off_does_not_run_the_check() {
 }
 
 #[test]
-fn malformed_bytes_are_left_to_the_compiler() {
+fn malformed_bytes_are_refused_by_the_prepass() {
     let executor = new_executor(true);
     let err = executor
         .new_instance(
@@ -198,7 +198,10 @@ fn malformed_bytes_are_left_to_the_compiler() {
         .err()
         .expect("malformed module must fail")
         .to_string();
-    assert!(!err.contains(REF_NOT_ALLOWED), "unexpected error: {err:?}");
+    assert!(
+        err.contains("malformed contract code"),
+        "unexpected error: {err:?}"
+    );
 }
 
 #[test]

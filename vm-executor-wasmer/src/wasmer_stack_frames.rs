@@ -173,7 +173,7 @@ mod tests {
 
     /// The frame table of a wat module.
     fn table(wat: &str) -> Result<FrameTable, String> {
-        let wasm = wasmer::wat2wasm(wat.as_bytes()).map_err(|e| e.to_string())?;
+        let wasm = wat::parse_bytes(wat.as_bytes()).map_err(|e| e.to_string())?;
         let adapter = FrameTableBuilderAdapter::new(StackModelVersion::V1_0).unwrap();
         weigh_module(adapter, &wasm).map(|module| module.frame_table)
     }

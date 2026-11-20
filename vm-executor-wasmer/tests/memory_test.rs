@@ -22,7 +22,7 @@ use multiversx_chain_vm_executor::{
     VMHooksLegacyDefault,
 };
 use multiversx_chain_vm_executor_wasmer::WasmerExecutor;
-use wasmer::wat2wasm;
+use wat::parse_bytes as wat2wasm;
 
 const PAGE: u64 = 65536;
 const TOO_LARGE: &str = "memory size exceeds maximum allowed";

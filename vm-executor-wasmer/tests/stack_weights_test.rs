@@ -142,7 +142,7 @@ fn weights(wasm: &[u8]) -> Result<Vec<u64>, String> {
 }
 
 fn module(wat: &str) -> Vec<u8> {
-    wasmer::wat2wasm(wat.as_bytes()).unwrap().to_vec()
+    wat::parse_bytes(wat.as_bytes()).unwrap().to_vec()
 }
 
 const GOLDEN_PATH: &str = "tests/golden/stack_weights_v1_0.txt";

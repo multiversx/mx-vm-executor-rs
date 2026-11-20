@@ -7,7 +7,7 @@ use multiversx_chain_vm_executor::{
 };
 use multiversx_chain_vm_executor_wasmer::WasmerExecutor;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use wasmer::wat2wasm;
+use wat::parse_bytes as wat2wasm;
 
 const OPTIONS: CompilationOptionsLegacy = CompilationOptionsLegacy {
     gas_limit: 1_000_000,
@@ -143,21 +143,15 @@ fn allowed_module_is_not_affected() {
 }
 
 #[test]
-fn malformed_bytes_are_left_to_the_compiler() {
+fn malformed_bytes_are_refused_by_the_prepass() {
     let wat = module("", "(drop (i32.add (i32.const 1) (i32.const 2)))");
     let wasm = wat2wasm(wat.as_bytes()).unwrap();
-    // cut in the middle of the code section: the check stops, the compiler reports it
+    // cut in the middle of the code section: refused here, not left to the compiler
     let truncated = &wasm[..wasm.len() - 6];
     let err = compile_bytes(&executor(OpcodeVersion::V1_1, true), truncated).unwrap_err();
-    assert!(
-        !err.contains(UNSUPPORTED) && !err.contains(REF_TYPES),
-        "{err}"
-    );
+    assert!(err.contains("malformed contract code"), "{err}");
     let err = compile_bytes(&executor(OpcodeVersion::V1_1, true), b"not wasm").unwrap_err();
-    assert!(
-        !err.contains(UNSUPPORTED) && !err.contains(REF_TYPES),
-        "{err}"
-    );
+    assert!(err.contains("not a binary WebAssembly module"), "{err}");
 }
 
 const START: &str = "(start $init)";

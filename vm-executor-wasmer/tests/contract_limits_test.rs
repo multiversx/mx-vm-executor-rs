@@ -16,7 +16,7 @@ use multiversx_chain_vm_executor::{
     MAX_FUNCTIONS, MAX_GLOBALS, MAX_NAME_BYTES, MAX_TYPES, VMHooksLegacyDefault,
 };
 use multiversx_chain_vm_executor_wasmer::WasmerExecutor;
-use wasmer::wat2wasm;
+use wat::parse_bytes as wat2wasm;
 
 /// A contract with `items` inserted before its `init` function and its exports.
 fn contract(items: &str) -> String {

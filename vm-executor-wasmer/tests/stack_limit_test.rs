@@ -11,7 +11,7 @@ use multiversx_chain_vm_executor::{
     InstanceLegacy, OpcodeCost, StackModelVersion, VMHooksLegacyDefault,
 };
 use multiversx_chain_vm_executor_wasmer::WasmerExecutor;
-use wasmer::wat2wasm;
+use wat::parse_bytes as wat2wasm;
 
 const MAX_WEIGHT_V1_0: u64 = 262144;
 

@@ -3,6 +3,13 @@
 //!
 //! It reads the module with the wasmparser that the compiler uses, once, and does all of this:
 //!
+//! * the **binary format**: the bytes must start with the wasm magic and version 1. Anything
+//!   else, WebAssembly text in particular, is refused before it is parsed. The compiler is called
+//!   with `Module::from_binary`, which never converts text, and the `wat` feature of wasmer is
+//!   off in production, so the bytes compiled are always the bytes checked here.
+//! * **fail closed**: every section and entry that the checks below read must parse. Bytes that
+//!   cannot be parsed are refused here ("malformed contract code: ..."), never left to a later
+//!   stage, so that no check is skipped because the parser stopped early.
 //! * the **opcode whitelist**: every operator of every function body must have a cost in the
 //!   opcode version of the instance config. The metering middleware applies the same rule while
 //!   compiling, but by then the validator has already run, so the error depended on the
@@ -31,16 +38,16 @@
 //! What it learns is returned as a [`PrepassResult`]: for now the [`StackLimitPlan`], which says
 //! whether the stack limit is off (`StackModelVersion::Unconstrained`), or on with the stack model
 //! and the frame weight of every function of the module (see `wasmer_stack_frames`), computed in
-//! the same pass. When the weights cannot be computed (malformed bytes, an operator without a stack
-//! effect) the plan is `Unavailable`, and the stack limit middleware refuses to compile the module:
-//! a module is never compiled with the limit on and no weights.
+//! the same pass. When the stack model is on and the weights cannot be computed (an operator
+//! without a stack effect, an inconsistent module), the module is refused here, whatever the
+//! number of functions it defines: a module is never compiled with the limit on and no weights.
 //!
 //! Only a cache miss pays for the prepass. Cached modules are not checked again: they have been
 //! through the checks that were active when they were compiled, and the host must drop the cache
 //! when the settings change.
 //!
-//! Malformed bytes are not reported here: parsing stops and the module is left for the compiler's
-//! own validation to reject with its usual error.
+//! Sections the checks do not read (exports, globals, data, ...) are only framed by the parser;
+//! their content is validated by the compiler, which compiles exactly these bytes.
 
 use crate::executor_interface::ModuleStackModel;
 use crate::executor_interface::{
@@ -61,6 +68,17 @@ pub(crate) const REF_TYPES_NOT_ALLOWED: &str =
 pub(crate) const NON_FUNCTION_IMPORT_NOT_ALLOWED: &str =
     "only function imports are allowed in smart contracts";
 
+pub(crate) const NOT_BINARY_WASM: &str =
+    "contract code is not a binary WebAssembly module (magic and version 1 expected)";
+
+pub(crate) const MALFORMED_MODULE: &str = "malformed contract code";
+
+pub(crate) const NO_FRAME_WEIGHTS: &str =
+    "no frame weights for the contract: stack limits cannot be applied";
+
+/// The magic (`\0asm`) and the version (1) that every binary module starts with.
+const WASM_BINARY_HEADER: [u8; 8] = *b"\0asm\x01\0\0\0";
+
 fn is_ref_type(ty: &Type) -> bool {
     matches!(ty, Type::FuncRef | Type::ExternRef | Type::ExnRef)
 }
@@ -68,6 +86,21 @@ fn is_ref_type(ty: &Type) -> bool {
 pub(crate) fn reject_start_function() -> ExecutorError {
     trace!("Smart contract declares a start function, rejecting");
     Box::new(ServiceError::new(START_FUNCTION_NOT_ALLOWED))
+}
+
+fn reject_not_binary() -> ExecutorError {
+    trace!("Smart contract is not a binary wasm module, rejecting");
+    Box::new(ServiceError::new(NOT_BINARY_WASM))
+}
+
+fn reject_malformed(error: impl std::fmt::Display) -> ExecutorError {
+    trace!("Smart contract cannot be parsed ({error}), rejecting");
+    format!("{MALFORMED_MODULE}: {error}").into()
+}
+
+fn reject_no_frame_weights(message: &dyn std::fmt::Display) -> ExecutorError {
+    trace!("No frame weights for the module ({message}), rejecting");
+    format!("{NO_FRAME_WEIGHTS} ({message})").into()
 }
 
 fn reject_ref_types() -> ExecutorError {
@@ -115,10 +148,9 @@ pub(crate) enum StackLimitPlan {
     #[default]
     Unconstrained,
     /// The model of the version, with the frame weight of every function of the module.
+    /// With the stack model on, this is the only plan: a module whose weights cannot be computed
+    /// is refused by the prepass.
     Enforced(ModuleStackModel),
-    /// The stack model is on, but the weights could not be computed (malformed bytes, an operator
-    /// without a stack effect). The module is not compiled with limits on, nor without them.
-    Unavailable,
 }
 
 /// What the check learns about a module that passed it.
@@ -127,55 +159,52 @@ pub(crate) struct PrepassResult {
     pub stack_limit: StackLimitPlan,
 }
 
+/// Reads the next item of a section, or refuses the module.
+fn read_or_reject<T, E: std::fmt::Display>(item: Result<T, E>) -> Result<T, ExecutorError> {
+    item.map_err(reject_malformed)
+}
+
 /// Checks the module, without compiling it.
 pub(crate) fn prepass_module(
     wasm_bytes: &[u8],
     instance_config: &InstanceConfig,
 ) -> Result<PrepassResult, ExecutorError> {
+    // Binary modules only: anything else (WebAssembly text in particular) is refused here,
+    // before the parser, so that it can never reach a compiler that would convert it.
+    if !wasm_bytes.starts_with(&WASM_BINARY_HEADER) {
+        return Err(reject_not_binary());
+    }
+
     // `None` when the stack model is disabled, or after a failure
     let mut frame_weights = FrameTableBuilderAdapter::new(instance_config.stack_model_version);
-    let mut parsed_to_the_end = true;
+    let mut frame_weights_error = None;
 
     for payload in Parser::new(0).parse_all(wasm_bytes) {
-        let Ok(payload) = payload else {
-            parsed_to_the_end = false;
-            break;
-        };
-        match payload {
+        match read_or_reject(payload)? {
             Payload::StartSection { .. } if instance_config.disallow_start_function => {
                 return Err(reject_start_function());
             }
             Payload::TypeSection(mut reader) => {
                 for _ in 0..reader.get_count() {
-                    match reader.read() {
-                        Ok(TypeDef::Func(func_type)) => {
-                            if instance_config.disallow_ref_params
-                                && func_type
-                                    .params
-                                    .iter()
-                                    .chain(func_type.returns.iter())
-                                    .any(is_ref_type)
-                            {
-                                return Err(reject_ref_types());
-                            }
-                            if let Some(weights) = frame_weights.as_mut() {
-                                weights.add_type(func_type.params.len(), func_type.returns.len());
-                            }
+                    if let TypeDef::Func(func_type) = read_or_reject(reader.read())? {
+                        if instance_config.disallow_ref_params
+                            && func_type
+                                .params
+                                .iter()
+                                .chain(func_type.returns.iter())
+                                .any(is_ref_type)
+                        {
+                            return Err(reject_ref_types());
                         }
-                        Ok(_) => {}
-                        Err(_) => {
-                            parsed_to_the_end = false;
-                            break;
+                        if let Some(weights) = frame_weights.as_mut() {
+                            weights.add_type(func_type.params.len(), func_type.returns.len());
                         }
                     }
                 }
             }
             Payload::ImportSection(mut reader) => {
                 for _ in 0..reader.get_count() {
-                    let Ok(import) = reader.read() else {
-                        parsed_to_the_end = false;
-                        break;
-                    };
+                    let import = read_or_reject(reader.read())?;
                     match import.ty {
                         ImportSectionEntryType::Function(type_index) => {
                             if let Some(weights) = frame_weights.as_mut() {
@@ -197,84 +226,71 @@ pub(crate) fn prepass_module(
             }
             Payload::TableSection(mut reader) => {
                 for _ in 0..reader.get_count() {
-                    let Ok(table) = reader.read() else {
-                        parsed_to_the_end = false;
-                        break;
-                    };
-                    check_table(&table)?;
+                    check_table(&read_or_reject(reader.read())?)?;
                 }
             }
             Payload::FunctionSection(mut reader) => {
-                if let Some(weights) = frame_weights.as_mut() {
-                    for _ in 0..reader.get_count() {
-                        match reader.read() {
-                            Ok(type_index) => weights.add_defined_function(type_index),
-                            Err(_) => {
-                                parsed_to_the_end = false;
-                                break;
-                            }
-                        }
+                for _ in 0..reader.get_count() {
+                    let type_index = read_or_reject(reader.read())?;
+                    if let Some(weights) = frame_weights.as_mut() {
+                        weights.add_defined_function(type_index);
                     }
                 }
             }
             Payload::CodeSectionEntry(body) => {
-                if instance_config.disallow_ref_params {
-                    let Ok(mut locals) = body.get_locals_reader() else {
-                        parsed_to_the_end = false;
-                        break;
-                    };
-                    let mut readable = true;
-                    for _ in 0..locals.get_count() {
-                        match locals.read() {
-                            Ok((_, ty)) if is_ref_type(&ty) => return Err(reject_ref_types()),
-                            Ok(_) => {}
-                            Err(_) => {
-                                readable = false;
-                                break;
-                            }
-                        }
-                    }
-                    if !readable {
-                        parsed_to_the_end = false;
-                        break;
+                let mut locals = read_or_reject(body.get_locals_reader())?;
+                for _ in 0..locals.get_count() {
+                    let (_, ty) = read_or_reject(locals.read())?;
+                    if instance_config.disallow_ref_params && is_ref_type(&ty) {
+                        return Err(reject_ref_types());
                     }
                 }
-                let Ok(mut operators) = body.get_operators_reader() else {
-                    parsed_to_the_end = false;
-                    break;
-                };
-                let mut readable = true;
+                let mut operators = read_or_reject(body.get_operators_reader())?;
                 while !operators.eof() {
-                    let Ok(operator) = operators.read() else {
-                        readable = false;
-                        break;
-                    };
+                    let operator = read_or_reject(operators.read())?;
                     if matches!(get_opcode_cost(&operator, instance_config), Cost::Illegal) {
                         return Err(reject_operator(&operator));
                     }
                 }
-                if !readable {
-                    parsed_to_the_end = false;
-                    break;
-                }
                 if let Some(weights) = frame_weights.as_mut()
                     && let Err(message) = weights.add_body(&body)
                 {
-                    trace!("No frame weights for the module: {message}");
+                    frame_weights_error = Some(message.to_string());
                     frame_weights = None;
                 }
+            }
+            // Never valid in a contract: a section id the parser does not know, and the
+            // module-linking payloads, whose nested modules the checks above would not see.
+            Payload::UnknownSection { id, .. } => {
+                return Err(reject_malformed(format!("unknown section id {id}")));
+            }
+            Payload::AliasSection(_)
+            | Payload::InstanceSection(_)
+            | Payload::ModuleSectionStart { .. }
+            | Payload::ModuleSectionEntry { .. } => {
+                return Err(reject_malformed(
+                    "module linking sections are not supported",
+                ));
             }
             _ => {}
         }
     }
 
-    let stack = match (instance_config.stack_model_version, frame_weights) {
-        (StackModelVersion::Unconstrained, _) => StackLimitPlan::Unconstrained,
-        (_, Some(weights)) if parsed_to_the_end => match weights.finish() {
-            Ok(module_stack_model) => StackLimitPlan::Enforced(module_stack_model),
-            Err(_) => StackLimitPlan::Unavailable,
-        },
-        _ => StackLimitPlan::Unavailable,
+    if instance_config.stack_model_version == StackModelVersion::Unconstrained {
+        return Ok(PrepassResult {
+            stack_limit: StackLimitPlan::Unconstrained,
+        });
+    }
+    // The stack model is on: the module is compiled with the weights of all of its functions,
+    // or not at all, however many functions it defines.
+    let module_stack_model = match frame_weights {
+        Some(weights) => weights.finish().map_err(|e| reject_no_frame_weights(&e))?,
+        None => {
+            let message = frame_weights_error.unwrap_or_else(|| "stack model unavailable".into());
+            return Err(reject_no_frame_weights(&message));
+        }
     };
-    Ok(PrepassResult { stack_limit: stack })
+    Ok(PrepassResult {
+        stack_limit: StackLimitPlan::Enforced(module_stack_model),
+    })
 }

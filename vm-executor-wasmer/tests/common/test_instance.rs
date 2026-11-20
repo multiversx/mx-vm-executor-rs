@@ -2,7 +2,7 @@ use multiversx_chain_vm_executor_wasmer::BasicExecutorService;
 use multiversx_chain_vm_executor_wasmer::executor_interface::{
     CompilationOptionsLegacy, ExecutorService, InstanceConfig, InstanceLegacy, VMHooksLegacyDefault,
 };
-use wasmer::wat2wasm;
+use wat::parse_bytes as wat2wasm;
 
 const DUMMY_COMPILATION_OPTIONS: CompilationOptionsLegacy = CompilationOptionsLegacy {
     gas_limit: 0,

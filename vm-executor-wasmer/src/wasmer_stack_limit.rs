@@ -23,9 +23,10 @@
 //! The middleware runs after metering, so the injected operators cost no gas, and before the
 //! breakpoints middleware, which turns the breakpoint value into an `unreachable`.
 //!
-//! Unconstrained (`StackModelVersion::Unconstrained`), it changes nothing. Enabled without a frame table
-//! (the module check could not compute one) it refuses to compile the module: a module is never
-//! compiled with stack limits on and no frame weights.
+//! Unconstrained (`StackModelVersion::Unconstrained`), it changes nothing. With the stack model on,
+//! the prepass refuses any module it cannot compute a frame table for; should a function still
+//! lack a weight here, the middleware refuses to compile it: a module is never compiled with stack
+//! limits on and no frame weights.
 
 use std::{
     mem,
@@ -92,20 +93,19 @@ impl ModuleMiddleware for StackLimit {
         &self,
         local_function_index: LocalFunctionIndex,
     ) -> Box<dyn FunctionMiddleware> {
-        let global_indexes = *self.global_indexes.lock().unwrap();
-        let (StackLimitPlan::Enforced(module), Some(global_indexes)) =
-            (&self.module_stack, global_indexes)
-        else {
-            return Box::new(match self.module_stack {
-                StackLimitPlan::Unavailable => FunctionStackLimit::MissingFrameWeight,
-                _ => FunctionStackLimit::Unconstrained,
-            });
+        let module = match &self.module_stack {
+            StackLimitPlan::Unconstrained => return Box::new(FunctionStackLimit::Unconstrained),
+            StackLimitPlan::Enforced(module) => module,
         };
-        let Some(function_weight) = module
+        // Enforced, so neither may be missing: refuse to compile rather than compile without
+        // the limit.
+        let global_indexes = *self.global_indexes.lock().unwrap();
+        let function_weight = module
             .frame_table
             .weights
             .get(local_function_index.as_u32() as usize)
-            .copied()
+            .copied();
+        let (Some(global_indexes), Some(function_weight)) = (global_indexes, function_weight)
         else {
             return Box::new(FunctionStackLimit::MissingFrameWeight);
         };
@@ -141,7 +141,8 @@ impl MiddlewareWithProtectedGlobals for StackLimit {
 #[derive(Debug)]
 enum FunctionStackLimit {
     Unconstrained,
-    /// Enabled, but the function has no weight in the frame table.
+    /// Enabled, but the function has no weight in the frame table (should not happen: the
+    /// prepass refuses such modules).
     MissingFrameWeight,
     Enabled {
         function_weight: u64,

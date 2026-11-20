@@ -44,8 +44,8 @@ impl WasmerInstance {
         wasm_bytes: &[u8],
         compilation_options: &CompilationOptionsLegacy,
     ) -> Result<Self, ExecutorError> {
-        // Check the opcode whitelist, the start function and the reference types in signatures
-        // on the raw bytes, in one pass: Singlepass can panic compiling some of what they
+        // Check the binary format, the opcode whitelist, the start function and the reference
+        // types in signatures on the raw bytes, in one pass: Singlepass can panic compiling some of what they
         // reject, so this must run before compilation.
         // The same pass computes the frame weights when the stack model is on.
         let config = snapshot_instance_config(&instance_config)?;
@@ -65,8 +65,10 @@ impl WasmerInstance {
         // Create the store
         let store = Store::new(&Universal::new(compiler).engine());
 
+        // `from_binary`, not `new`: no format conversion, the bytes compiled are the bytes the
+        // prepass checked (it refuses anything but a binary module).
         trace!("Compiling module ...");
-        let module = Module::new(&store, wasm_bytes)?;
+        let module = Module::from_binary(&store, wasm_bytes)?;
 
         // Create an empty import object.
         trace!("Generating imports ...");
