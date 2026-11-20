@@ -7,7 +7,8 @@ use crate::{we_imports::generate_import_object, we_vm_hooks::VMHooksWrapper};
 use log::trace;
 use multiversx_chain_vm_executor::{
     BreakpointValue, CompilationOptions, ExecutorError, ExecutorGasSchedule, Instance,
-    InstanceCallResult, MAX_MEMORY_PAGES, ServiceError, VMHooksEarlyExit,
+    InstanceCallResult, MAX_MEMORY_GROW_INSTRUCTIONS, MAX_MEMORY_PAGES, ServiceError,
+    VMHooksEarlyExit,
 };
 use rc_new_cyclic_fallible::rc_new_cyclic_fallible;
 use std::{rc::Rc, rc::Weak, sync::Arc};
@@ -158,7 +159,7 @@ fn push_middlewares(
 
     // Create opcode_control middleware
     let opcode_control_middleware = Arc::new(OpcodeControl::new(
-        100, // TODO: should be compilation_options.max_memory_grow_count,
+        MAX_MEMORY_GROW_INSTRUCTIONS,
         compilation_options.max_memory_grow,
         compilation_options.max_memory_grow_delta,
         breakpoints_middleware.clone(),

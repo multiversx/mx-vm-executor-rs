@@ -6,7 +6,7 @@
 //! the maximum, and the features that are off (shared memory, memory64).
 //!
 //! Growth (`wasmer_opcode_control.rs`, always compiled in):
-//! - at most 100 `memory.grow` instructions in a module (compile time);
+//! - at most `MAX_MEMORY_GROW_INSTRUCTIONS` `memory.grow` instructions in a module (compile time);
 //! - at most `max_memory_grow` executions of `memory.grow` (a counter in the instance), and at most
 //!   `max_memory_grow_delta` pages each: over either, the call stops with breakpoint `MemoryLimit`;
 //! - within them, the wasm rules: past the declared maximum, `memory.grow` returns -1.
@@ -18,7 +18,8 @@ mod common;
 use common::{assert_rejected, compile_under_every_opcode_version as compile};
 use multiversx_chain_vm_executor::{
     BreakpointValueLegacy, CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig,
-    InstanceLegacy, MAX_MEMORIES, MAX_MEMORY_PAGES, VMHooksLegacyDefault,
+    InstanceLegacy, MAX_MEMORIES, MAX_MEMORY_GROW_INSTRUCTIONS, MAX_MEMORY_PAGES,
+    VMHooksLegacyDefault,
 };
 use multiversx_chain_vm_executor_wasmer::WasmerExecutor;
 use wasmer::wat2wasm;
@@ -310,7 +311,7 @@ fn memory_without_maximum_can_grow_past_the_page_limit() {
 }
 
 #[test]
-fn memory_grow_instructions_are_capped_at_100() {
+fn memory_grow_instructions_are_capped() {
     let wat = |grows: usize| {
         format!(
             r#"(module
@@ -322,8 +323,10 @@ fn memory_grow_instructions_are_capped_at_100() {
             "(drop (memory.grow (i32.const 0)))".repeat(grows)
         )
     };
-    try_instance(&wat(100), 10, 10).unwrap();
-    let err = try_instance(&wat(101), 10, 10).err().unwrap();
+    try_instance(&wat(MAX_MEMORY_GROW_INSTRUCTIONS), 10, 10).unwrap();
+    let err = try_instance(&wat(MAX_MEMORY_GROW_INSTRUCTIONS + 1), 10, 10)
+        .err()
+        .unwrap();
     assert!(err.contains("memory.grow limit exceeded"), "{err}");
 }
 

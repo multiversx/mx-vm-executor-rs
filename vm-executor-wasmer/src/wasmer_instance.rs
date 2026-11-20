@@ -1,6 +1,7 @@
 use crate::executor_interface::{
     BreakpointValueLegacy, CompilationOptionsLegacy, ExecutorError, InstanceConfig, InstanceLegacy,
-    MAX_MEMORY_PAGES, MemLength, MemPtr, ServiceError, VMHooksEarlyExit, VMHooksLegacy,
+    MAX_MEMORY_GROW_INSTRUCTIONS, MAX_MEMORY_PAGES, MemLength, MemPtr, ServiceError,
+    VMHooksEarlyExit, VMHooksLegacy,
 };
 use crate::wasmer_instance_cache::{check_cache_header, encode_cache, with_aligned};
 use crate::wasmer_module_prepass::{StackLimitPlan, prepass_module};
@@ -246,7 +247,7 @@ fn push_middlewares(
 
     // Create opcode_control middleware
     let opcode_control_middleware = Arc::new(OpcodeControl::new(
-        100, // TODO: should be compilation_options.max_memory_grow_count,
+        MAX_MEMORY_GROW_INSTRUCTIONS,
         compilation_options.max_memory_grow,
         compilation_options.max_memory_grow_delta,
         breakpoints_middleware.clone(),
