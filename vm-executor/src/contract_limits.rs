@@ -62,7 +62,7 @@ pub const MAX_BR_TABLE_TARGETS: u32 = 128 * 1024;
 
 /// `memory.grow` instructions in a module, counted at compile time by the opcode control
 /// middleware ("memory.grow limit exceeded"). How many may run, and by how many pages each, is set
-/// by the gas schedule (`max_memory_grow`, `max_memory_grow_delta` in the compilation options).
+/// by the gas schedule (`max_memory_grow`, `max_memory_grow_delta` in the instance config).
 pub const MAX_MEMORY_GROW_INSTRUCTIONS: usize = 100;
 
 /// Bytes of a name: import module and field, export, custom section (fork:

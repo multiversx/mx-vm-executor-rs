@@ -149,6 +149,9 @@ fn new_executor(stack_model: bool) -> Result<WasmerExecutor, String> {
             } else {
                 StackModelVersion::Unconstrained
             },
+            unmetered_locals: 100,
+            max_memory_grow: 100,
+            max_memory_grow_delta: 100,
             ..InstanceConfig::default()
         })
         .map_err(|e| e.to_string())?;
@@ -158,9 +161,6 @@ fn new_executor(stack_model: bool) -> Result<WasmerExecutor, String> {
 fn options() -> CompilationOptionsLegacy {
     CompilationOptionsLegacy {
         gas_limit: u64::MAX / 2,
-        unmetered_locals: 100,
-        max_memory_grow: 100,
-        max_memory_grow_delta: 100,
         opcode_trace: false,
         metering: false,
         runtime_breakpoints: false,

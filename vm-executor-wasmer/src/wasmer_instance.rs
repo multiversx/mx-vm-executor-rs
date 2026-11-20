@@ -248,15 +248,15 @@ fn push_middlewares(
     // Create opcode_control middleware
     let opcode_control_middleware = Arc::new(OpcodeControl::new(
         MAX_MEMORY_GROW_INSTRUCTIONS,
-        compilation_options.max_memory_grow,
-        compilation_options.max_memory_grow_delta,
+        instance_config.max_memory_grow as usize,
+        instance_config.max_memory_grow_delta as usize,
         breakpoints_middleware.clone(),
     ));
 
     // Create metering middleware
     let metering_middleware = Arc::new(Metering::new(
         compilation_options.gas_limit,
-        compilation_options.unmetered_locals,
+        instance_config.unmetered_locals as usize,
         instance_config,
         breakpoints_middleware.clone(),
     ));

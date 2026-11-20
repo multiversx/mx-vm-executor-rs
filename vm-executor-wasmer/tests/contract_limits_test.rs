@@ -94,13 +94,13 @@ const MAX_LOCALS: usize = MAX_FUNCTION_LOCALS as usize;
 fn compile_metered(wat: &str, metering: bool) -> Result<(), String> {
     let mut executor = WasmerExecutor::new(Box::new(VMHooksLegacyDefault));
     executor
-        .set_instance_config(InstanceConfig::default())
+        .set_instance_config(InstanceConfig {
+            unmetered_locals: 100,
+            ..InstanceConfig::default()
+        })
         .unwrap();
     let options = CompilationOptionsLegacy {
         gas_limit: 1_000_000_000,
-        unmetered_locals: 100,
-        max_memory_grow: 0,
-        max_memory_grow_delta: 0,
         opcode_trace: false,
         metering,
         runtime_breakpoints: false,

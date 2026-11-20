@@ -26,7 +26,7 @@ impl OpcodeVersion {
     ///
     /// Any other value returns `None`. This is used when decoding the opcode
     /// version received over the C API.
-    pub fn from_i32(value: i32) -> Option<Self> {
+    pub fn from_u32(value: u32) -> Option<Self> {
         match value {
             0 => Some(OpcodeVersion::V1_0),
             1 => Some(OpcodeVersion::V1_1),
@@ -34,8 +34,8 @@ impl OpcodeVersion {
         }
     }
 
-    /// The numeric identifier of the version, the inverse of [`OpcodeVersion::from_i32`].
-    pub fn to_i32(self) -> i32 {
+    /// The numeric identifier of the version, the inverse of [`OpcodeVersion::from_u32`].
+    pub fn to_u32(self) -> u32 {
         match self {
             OpcodeVersion::V1_0 => 0,
             OpcodeVersion::V1_1 => 1,

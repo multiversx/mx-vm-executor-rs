@@ -153,26 +153,27 @@ fn grow_wat(memory: &str, grows: u32, delta: i32) -> String {
 
 fn instance(
     wat: &str,
-    max_memory_grow: usize,
-    max_memory_grow_delta: usize,
+    max_memory_grow: u32,
+    max_memory_grow_delta: u32,
 ) -> Box<dyn InstanceLegacy> {
     try_instance(wat, max_memory_grow, max_memory_grow_delta).unwrap()
 }
 
 fn try_instance(
     wat: &str,
-    max_memory_grow: usize,
-    max_memory_grow_delta: usize,
+    max_memory_grow: u32,
+    max_memory_grow_delta: u32,
 ) -> Result<Box<dyn InstanceLegacy>, String> {
     let mut executor = WasmerExecutor::new(Box::new(VMHooksLegacyDefault));
     executor
-        .set_instance_config(InstanceConfig::default())
+        .set_instance_config(InstanceConfig {
+            max_memory_grow,
+            max_memory_grow_delta,
+            ..InstanceConfig::default()
+        })
         .unwrap();
     let options = CompilationOptionsLegacy {
         gas_limit: 1_000_000,
-        unmetered_locals: 0,
-        max_memory_grow,
-        max_memory_grow_delta,
         opcode_trace: false,
         metering: false,
         runtime_breakpoints: true,
@@ -229,13 +230,13 @@ fn grow_past_the_declared_maximum_returns_minus_one() {
 #[test]
 fn grow_count_is_capped() {
     let max_grows = 10;
-    instance(&grow_wat("1 20", max_grows - 1, 1), max_grows as usize, 10)
+    instance(&grow_wat("1 20", max_grows - 1, 1), max_grows, 10)
         .call("run")
         .unwrap();
-    instance(&grow_wat("1 20", max_grows, 1), max_grows as usize, 10)
+    instance(&grow_wat("1 20", max_grows, 1), max_grows, 10)
         .call("run")
         .unwrap();
-    let over = instance(&grow_wat("1 20", max_grows + 1, 1), max_grows as usize, 10);
+    let over = instance(&grow_wat("1 20", max_grows + 1, 1), max_grows, 10);
     assert_memory_limit(&*over);
     // the grow over the limit did not happen
     assert_eq!(pages(&*over), 1 + max_grows as u64);
@@ -245,11 +246,11 @@ fn grow_count_is_capped() {
 fn grow_delta_is_capped() {
     let max_delta = 10;
     for delta in [max_delta - 1, max_delta] {
-        let instance = instance(&grow_wat("1 20", 1, delta), 10, max_delta as usize);
+        let instance = instance(&grow_wat("1 20", 1, delta), 10, max_delta as u32);
         instance.call("run").unwrap();
         assert_eq!(pages(&*instance), 1 + delta as u64);
     }
-    let over = instance(&grow_wat("1 20", 1, max_delta + 1), 10, max_delta as usize);
+    let over = instance(&grow_wat("1 20", 1, max_delta + 1), 10, max_delta as u32);
     assert_memory_limit(&*over);
     assert_eq!(pages(&*over), 1);
 }

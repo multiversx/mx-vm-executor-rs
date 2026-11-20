@@ -16,9 +16,6 @@ use wasmer::wat2wasm;
 
 const COMPILATION_OPTIONS: CompilationOptionsLegacy = CompilationOptionsLegacy {
     gas_limit: 1_000_000,
-    unmetered_locals: 0,
-    max_memory_grow: 0,
-    max_memory_grow_delta: 0,
     opcode_trace: false,
     metering: false,
     runtime_breakpoints: false,
@@ -70,6 +67,27 @@ fn changed_configs() -> Vec<(&'static str, InstanceConfig)> {
             "stack_model_version",
             InstanceConfig {
                 stack_model_version: StackModelVersion::V1_0,
+                ..base.clone()
+            },
+        ),
+        (
+            "unmetered_locals",
+            InstanceConfig {
+                unmetered_locals: base.unmetered_locals + 1,
+                ..base.clone()
+            },
+        ),
+        (
+            "max_memory_grow",
+            InstanceConfig {
+                max_memory_grow: base.max_memory_grow + 1,
+                ..base.clone()
+            },
+        ),
+        (
+            "max_memory_grow_delta",
+            InstanceConfig {
+                max_memory_grow_delta: base.max_memory_grow_delta + 1,
                 ..base.clone()
             },
         ),

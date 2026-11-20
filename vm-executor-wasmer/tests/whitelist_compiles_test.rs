@@ -149,9 +149,6 @@ fn compile(wat: &str) -> Result<(), String> {
         .unwrap();
     let options = CompilationOptionsLegacy {
         gas_limit: 1_000_000,
-        unmetered_locals: 0,
-        max_memory_grow: 0,
-        max_memory_grow_delta: 0,
         opcode_trace: false,
         metering: true,
         runtime_breakpoints: false,

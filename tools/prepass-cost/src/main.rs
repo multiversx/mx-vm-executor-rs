@@ -45,6 +45,7 @@ fn main() {
     let stack_model_off = InstanceConfig::default();
     let stack_model_on = InstanceConfig {
         stack_model_version: StackModelVersion::V1_0,
+        unmetered_locals: 100,
         ..InstanceConfig::default()
     };
     let mut executor = WasmerExecutor::new(Box::new(VMHooksLegacyDefault));
@@ -53,9 +54,6 @@ fn main() {
         .unwrap();
     let options = CompilationOptionsLegacy {
         gas_limit: u64::MAX / 2,
-        unmetered_locals: 100,
-        max_memory_grow: 0,
-        max_memory_grow_delta: 0,
         opcode_trace: false,
         metering: false,
         runtime_breakpoints: false,

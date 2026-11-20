@@ -21,7 +21,7 @@ impl StackModelVersion {
     ///
     /// Any other value returns `None`. This is used when decoding the version received over the
     /// C API.
-    pub fn from_i32(value: i32) -> Option<Self> {
+    pub fn from_u32(value: u32) -> Option<Self> {
         match value {
             0 => Some(StackModelVersion::Unconstrained),
             1 => Some(StackModelVersion::V1_0),
@@ -29,8 +29,8 @@ impl StackModelVersion {
         }
     }
 
-    /// The numeric identifier of the version, the inverse of [`StackModelVersion::from_i32`].
-    pub fn to_i32(self) -> i32 {
+    /// The numeric identifier of the version, the inverse of [`StackModelVersion::from_u32`].
+    pub fn to_u32(self) -> u32 {
         match self {
             StackModelVersion::Unconstrained => 0,
             StackModelVersion::V1_0 => 1,

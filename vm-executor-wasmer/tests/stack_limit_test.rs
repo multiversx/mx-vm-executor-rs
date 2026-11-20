@@ -20,9 +20,6 @@ const OPCODE_COST: u32 = 5;
 fn options(metering: bool) -> CompilationOptionsLegacy {
     CompilationOptionsLegacy {
         gas_limit: 10_000_000,
-        unmetered_locals: 100,
-        max_memory_grow: 0,
-        max_memory_grow_delta: 0,
         opcode_trace: false,
         metering,
         runtime_breakpoints: false,
@@ -62,6 +59,7 @@ fn new_instance(
         .set_instance_config(InstanceConfig {
             gas_schedule: gas_schedule(),
             stack_model_version: version,
+            unmetered_locals: 100,
             ..InstanceConfig::default()
         })
         .unwrap();
