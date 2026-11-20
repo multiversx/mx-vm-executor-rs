@@ -41,7 +41,6 @@ fn gas_schedule() -> ExecutorGasSchedule {
         opcode_i32ltu: OPCODE_COST,
         opcode_i32store: OPCODE_COST,
         opcode_if: OPCODE_COST,
-        opcode_localallocate: OPCODE_COST,
         opcode_localget: OPCODE_COST,
         ..ExecutorGasSchedule::default()
     }
@@ -52,6 +51,7 @@ fn new_instance(wat: &str, version: StackModelVersion) -> Result<Box<dyn Instanc
     executor
         .set_instance_config(InstanceConfig {
             gas_schedule: gas_schedule(),
+            local_allocate_cost: OPCODE_COST,
             stack_model_version: version,
             unmetered_locals: 100,
             ..InstanceConfig::default()
@@ -264,6 +264,7 @@ fn the_limit_compiled_in_survives_the_cache() {
     executor
         .set_instance_config(InstanceConfig {
             gas_schedule: gas_schedule(),
+            local_allocate_cost: OPCODE_COST,
             stack_model_version: StackModelVersion::V1_0,
             ..InstanceConfig::default()
         })

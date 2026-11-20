@@ -136,7 +136,6 @@ pub struct vm_exec_gas_schedule_t {
     pub opcode_typedselect: u32,
     pub opcode_unreachable: u32,
     pub opcode_unwind: u32,
-    pub opcode_localallocate: u32,
 }
 
 impl vm_exec_gas_schedule_t {
@@ -264,7 +263,6 @@ impl vm_exec_gas_schedule_t {
             opcode_typedselect: self.opcode_typedselect,
             opcode_unreachable: self.opcode_unreachable,
             opcode_unwind: self.opcode_unwind,
-            opcode_localallocate: self.opcode_localallocate,
         }
     }
 }

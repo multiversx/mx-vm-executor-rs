@@ -19,6 +19,7 @@ pub struct vm_exec_instance_config_t {
     pub opcode_version: u32,
     pub gas_schedule: vm_exec_gas_schedule_t,
     pub unmetered_locals: u32,
+    pub local_allocate_cost: u32,
     pub max_memory_grow: u32,
     pub max_memory_grow_delta: u32,
     pub disallow_start_function: bool,
@@ -47,6 +48,7 @@ impl vm_exec_instance_config_t {
             opcode_version,
             gas_schedule: self.gas_schedule.to_gas_schedule(),
             unmetered_locals: self.unmetered_locals,
+            local_allocate_cost: self.local_allocate_cost,
             max_memory_grow: self.max_memory_grow,
             max_memory_grow_delta: self.max_memory_grow_delta,
             disallow_start_function: self.disallow_start_function,
@@ -79,35 +81,40 @@ mod tests {
                 gas_schedule + 4,
             ),
             (
+                "local_allocate_cost",
+                offset_of!(C, local_allocate_cost),
+                gas_schedule + 8,
+            ),
+            (
                 "max_memory_grow",
                 offset_of!(C, max_memory_grow),
-                gas_schedule + 8,
+                gas_schedule + 12,
             ),
             (
                 "max_memory_grow_delta",
                 offset_of!(C, max_memory_grow_delta),
-                gas_schedule + 12,
+                gas_schedule + 16,
             ),
             (
                 "disallow_start_function",
                 offset_of!(C, disallow_start_function),
-                gas_schedule + 16,
+                gas_schedule + 20,
             ),
             (
                 "disallow_ref_params",
                 offset_of!(C, disallow_ref_params),
-                gas_schedule + 17,
+                gas_schedule + 21,
             ),
             (
                 "stack_model_version",
                 offset_of!(C, stack_model_version),
-                gas_schedule + 20,
+                gas_schedule + 24,
             ),
         ];
         for (field, offset, expected) in offsets {
             assert_eq!(offset, expected, "offset of {field}");
         }
-        assert_eq!(size_of::<C>(), gas_schedule + 24);
+        assert_eq!(size_of::<C>(), gas_schedule + 28);
     }
 
     fn c_config() -> vm_exec_instance_config_t {
@@ -119,6 +126,7 @@ mod tests {
             disallow_ref_params: true,
             stack_model_version: 1,
             unmetered_locals: 2,
+            local_allocate_cost: 6,
             max_memory_grow: 3,
             max_memory_grow_delta: 4,
         }
@@ -134,6 +142,7 @@ mod tests {
         assert!(config.disallow_ref_params);
         assert_eq!(config.stack_model_version, StackModelVersion::V1_0);
         assert_eq!(config.unmetered_locals, 2);
+        assert_eq!(config.local_allocate_cost, 6);
         assert_eq!(config.max_memory_grow, 3);
         assert_eq!(config.max_memory_grow_delta, 4);
         assert_eq!(config.gas_schedule.opcode_i32add, 5);

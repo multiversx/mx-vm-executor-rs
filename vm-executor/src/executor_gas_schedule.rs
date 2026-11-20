@@ -253,13 +253,11 @@ pub struct ExecutorGasSchedule {
     pub opcode_unreachable: u32,
     #[serde(rename = "Unwind", default)]
     pub opcode_unwind: u32,
-    #[serde(rename = "LocalAllocate", default)]
-    pub opcode_localallocate: u32,
 }
 
 impl ExecutorGasSchedule {
     /// The number of bytes [`ExecutorGasSchedule::encode_to`] appends.
-    pub const ENCODED_LEN: usize = 123 * size_of::<u32>();
+    pub const ENCODED_LEN: usize = 122 * size_of::<u32>();
 
     /// Appends every cost to `out`, in declaration order, as little-endian `u32`.
     ///
@@ -388,6 +386,5 @@ impl ExecutorGasSchedule {
         out.extend_from_slice(&self.opcode_typedselect.to_le_bytes());
         out.extend_from_slice(&self.opcode_unreachable.to_le_bytes());
         out.extend_from_slice(&self.opcode_unwind.to_le_bytes());
-        out.extend_from_slice(&self.opcode_localallocate.to_le_bytes());
     }
 }

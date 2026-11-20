@@ -11,13 +11,16 @@ pub struct InstanceConfig {
     /// The set of opcodes allowed in contracts.
     pub opcode_version: OpcodeVersion,
 
-    /// The gas cost of each opcode, plus the additional costs not charged per opcode.
+    /// The gas cost of each allowed opcode.
     pub gas_schedule: ExecutorGasSchedule,
 
     /// Number of local variables per function that are not charged for. Each function is
-    /// charged for every declared local beyond this count, at the cost of `LocalAllocate` in the
-    /// gas schedule.
+    /// charged for every declared local beyond this count, at `local_allocate_cost` each.
     pub unmetered_locals: u32,
+
+    /// The gas cost of each declared local beyond `unmetered_locals`, charged once per call of
+    /// the function (gas schedule: `LocalAllocate`).
+    pub local_allocate_cost: u32,
 
     /// Maximum number of `memory.grow` instructions an instance may execute (since it was
     /// created or reset). Exceeding it stops the call with the memory-limit breakpoint.
@@ -66,6 +69,7 @@ impl InstanceConfig {
         out.extend_from_slice(&self.opcode_version.to_u32().to_le_bytes());
         self.gas_schedule.encode_to(&mut out);
         out.extend_from_slice(&self.unmetered_locals.to_le_bytes());
+        out.extend_from_slice(&self.local_allocate_cost.to_le_bytes());
         out.extend_from_slice(&self.max_memory_grow.to_le_bytes());
         out.extend_from_slice(&self.max_memory_grow_delta.to_le_bytes());
         out.push(self.disallow_start_function as u8);
@@ -81,6 +85,7 @@ impl Default for InstanceConfig {
             opcode_version: OpcodeVersion::V1_0,
             gas_schedule: ExecutorGasSchedule::default(),
             unmetered_locals: 0,
+            local_allocate_cost: 0,
             max_memory_grow: 0,
             max_memory_grow_delta: 0,
             disallow_start_function: false,

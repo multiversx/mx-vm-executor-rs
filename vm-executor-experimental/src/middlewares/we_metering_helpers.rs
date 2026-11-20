@@ -7,10 +7,6 @@
 use multiversx_chain_vm_executor::ExecutorGasSchedule;
 use wasmer::wasmparser::Operator;
 
-pub fn get_local_cost(gas_schedule: &ExecutorGasSchedule) -> u32 {
-    gas_schedule.opcode_localallocate
-}
-
 pub fn get_opcode_cost(op: &Operator, gas_schedule: &ExecutorGasSchedule) -> Option<u32> {
     match op {
         Operator::Block { .. } => Some(gas_schedule.opcode_block),
