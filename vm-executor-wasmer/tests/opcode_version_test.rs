@@ -141,12 +141,12 @@ fn v1_1_accepts_common_opcodes() {
 }
 
 #[test]
-fn opcode_version_is_not_rechecked_from_cache() {
+fn cache_from_before_opcode_version_change_is_rejected() {
     // Compile under V1_0, then switch the executor to V1_1: an artifact compiled
     // under the old whitelist must not be accepted from the cache. The cached
     // artifact has already been through the whitelist, so the executor cannot
-    // re-check it; this test documents that the host must drop the cache when
-    // the version changes.
+    // re-check it; instead the cache records the config it was compiled under,
+    // and an entry from another config is refused.
     let (opcode, wat) = removed_in_v1_1().remove(0);
     let mut executor = new_executor(OpcodeVersion::V1_0);
     let wasm_bytes = wat2wasm(wat.as_bytes()).unwrap();
@@ -163,10 +163,15 @@ fn opcode_version_is_not_rechecked_from_cache() {
         })
         .unwrap();
 
-    let from_cache = executor.new_instance_from_cache(&cache_bytes, &COMPILATION_OPTIONS);
+    let err = executor
+        .new_instance_from_cache(&cache_bytes, &COMPILATION_OPTIONS)
+        .err()
+        .unwrap_or_else(|| {
+            panic!("{opcode}: an artifact compiled under V1_0 must not load under V1_1")
+        })
+        .to_string();
     assert!(
-        from_cache.is_ok(),
-        "{opcode}: the whitelist is applied at compile time only, \
-         so an artifact compiled under V1_0 still loads under V1_1"
+        err.contains("different instance config"),
+        "{opcode}: unexpected error {err:?}"
     );
 }

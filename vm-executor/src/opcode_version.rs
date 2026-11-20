@@ -33,4 +33,12 @@ impl OpcodeVersion {
             _ => None,
         }
     }
+
+    /// The numeric identifier of the version, the inverse of [`OpcodeVersion::from_i32`].
+    pub fn to_i32(self) -> i32 {
+        match self {
+            OpcodeVersion::V1_0 => 0,
+            OpcodeVersion::V1_1 => 1,
+        }
+    }
 }

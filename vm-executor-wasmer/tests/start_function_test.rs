@@ -5,9 +5,9 @@
 //! which breaks metering/breakpoint accounting on the host side and makes
 //! results depend on warm-vs-cold instance state (a warm `reset()` does not
 //! re-run the start function). When `InstanceConfig::disallow_start_function`
-//! is set, the executor rejects such modules before instantiation: from the raw
-//! bytes, before compilation, for a module that is compiled; and on the
-//! deserialized module, for one that comes from the cache.
+//! is set, the executor rejects such modules from the raw bytes, before
+//! compilation. A cached module is not checked again; the cache is refused
+//! instead when it was compiled under a different instance config.
 
 use multiversx_chain_vm_executor::{
     CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, InstanceLegacy, VMHooksLegacyDefault,
@@ -113,7 +113,7 @@ fn start_function_is_allowed_when_not_disallowed() {
 }
 
 #[test]
-fn start_function_is_not_rechecked_from_cache() {
+fn cache_from_before_start_function_flag_change_is_rejected() {
     // Compile with the flag off, as a node would have before activation, and
     // keep the serialized artifact.
     let mut executor = new_executor(false);
@@ -121,11 +121,24 @@ fn start_function_is_not_rechecked_from_cache() {
     let cache_bytes = instance.cache().unwrap();
     drop(instance);
 
-    // The cache is not re-checked: the host must drop it when the flag changes
-    // (the same policy as for the opcode version and the reference types).
+    // The module is not checked again, but the cache records the config it was
+    // compiled under, and refuses it under another one (the same as for the
+    // opcode version and the reference types).
     set_disallow_start_function(&mut executor, true);
+    let err = executor
+        .new_instance_from_cache(&cache_bytes, &COMPILATION_OPTIONS)
+        .err()
+        .expect("a module cached before the flag change must be refused")
+        .to_string();
+    assert!(
+        err.contains("different instance config"),
+        "unexpected error: {err:?}"
+    );
+
+    // Under the config it was compiled with, it still loads.
+    set_disallow_start_function(&mut executor, false);
     let instance = executor
         .new_instance_from_cache(&cache_bytes, &COMPILATION_OPTIONS)
-        .expect("a cached module is not checked again");
+        .unwrap();
     assert_eq!(instance.memory_load(0, 1).unwrap(), [42]);
 }

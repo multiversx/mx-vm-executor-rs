@@ -2,6 +2,7 @@ use crate::executor_interface::{
     BreakpointValueLegacy, CompilationOptionsLegacy, ExecutorError, InstanceConfig, InstanceLegacy,
     MemLength, MemPtr, ServiceError, VMHooksEarlyExit, VMHooksLegacy,
 };
+use crate::wasmer_instance_cache::{check_cache_header, encode_cache, with_aligned};
 use crate::wasmer_module_prepass::{StackLimitPlan, prepass_module};
 use crate::wasmer_opcode_trace::OpcodeTracer;
 use crate::wasmer_protected_globals::ProtectedGlobals;
@@ -25,6 +26,14 @@ pub struct WasmerInstance {
     pub(crate) wasmer_instance: wasmer::Instance,
     memory_name: String,
     early_exit_cell: RefCell<Option<VMHooksEarlyExit>>,
+
+    /// The config the instance was compiled under (for a cached module: the one it was compiled
+    /// under, which was checked to be the executor's config at load time).
+    instance_config: Arc<InstanceConfig>,
+
+    /// The executor's config, which may change after the instance is created. A warm instance
+    /// may only be reused while it still equals `instance_config`, see `reset`.
+    executor_instance_config: Arc<Mutex<InstanceConfig>>,
 }
 
 impl WasmerInstance {
@@ -38,10 +47,8 @@ impl WasmerInstance {
         // on the raw bytes, in one pass: Singlepass can panic compiling some of what they
         // reject, so this must run before compilation.
         // The same pass computes the frame weights when the stack model is on.
-        let prepass = {
-            let config = instance_config.lock().map_err(|_| config_lock_error())?;
-            prepass_module(wasm_bytes, &config)?
-        };
+        let config = snapshot_instance_config(&instance_config)?;
+        let prepass = prepass_module(wasm_bytes, &config)?;
 
         // Use Singlepass compiler with the default settings
         let mut compiler = Singlepass::default();
@@ -50,7 +57,7 @@ impl WasmerInstance {
         push_middlewares(
             &mut compiler,
             compilation_options,
-            instance_config,
+            config.clone(),
             prepass.stack_limit,
         );
 
@@ -85,11 +92,14 @@ impl WasmerInstance {
             wasmer_instance,
             memory_name,
             early_exit_cell: RefCell::new(None),
+            instance_config: config,
+            executor_instance_config: instance_config,
         })
     }
 
     pub fn try_new_instance_from_cache(
         vm_hooks: Rc<dyn VMHooksLegacy>,
+        instance_config: Arc<Mutex<InstanceConfig>>,
         cache_bytes: &[u8],
         compilation_options: &CompilationOptionsLegacy,
     ) -> Result<Self, ExecutorError> {
@@ -100,15 +110,16 @@ impl WasmerInstance {
         // Create the store
         let store = Store::new(&Universal::new(compiler).engine());
 
-        trace!("Deserializing module ...");
-        let module;
-        unsafe {
-            module = Module::deserialize(&store, cache_bytes)?;
-        };
+        // The module has been through the checks of the config it was compiled under (see
+        // `wasmer_module_prepass`), and its costs are compiled in. It is only valid under that same
+        // config, which the cache header records: refuse it under any other.
+        let config = snapshot_instance_config(&instance_config)?;
+        let module_bytes = check_cache_header(cache_bytes, &config)?;
 
-        // Nothing is re-checked here: a cached module has been through the checks that were
-        // active when it was compiled (see `wasmer_module_prepass`), and the host drops the cache
-        // when the settings change.
+        trace!("Deserializing module ...");
+        let module = with_aligned(module_bytes, |module_bytes| unsafe {
+            Module::deserialize(&store, module_bytes)
+        })?;
 
         // Create an empty import object.
         trace!("Generating imports ...");
@@ -135,7 +146,21 @@ impl WasmerInstance {
             wasmer_instance,
             memory_name,
             early_exit_cell: RefCell::new(None),
+            instance_config: config,
+            executor_instance_config: instance_config,
         })
+    }
+
+    /// Fails when the executor's config is no longer the one the instance was compiled under.
+    fn check_instance_config_unchanged(&self) -> Result<(), String> {
+        let executor_config = self
+            .executor_instance_config
+            .lock()
+            .map_err(|_| config_lock_error().to_string())?;
+        if *executor_config != *self.instance_config {
+            return Err("instance config changed since the instance was created".to_string());
+        }
+        Ok(())
     }
 
     fn get_memory_ref(&self) -> Result<&wasmer::Memory, String> {
@@ -161,6 +186,15 @@ fn get_memories(wasmer_instance: &wasmer::Instance) -> Vec<(&String, &wasmer::Me
         .iter()
         .memories()
         .collect::<Vec<_>>()
+}
+
+/// Copies the executor's current config. The instance is compiled from, and keeps, this copy, so
+/// that what it records is exactly what it was compiled with.
+fn snapshot_instance_config(
+    instance_config: &Mutex<InstanceConfig>,
+) -> Result<Arc<InstanceConfig>, ExecutorError> {
+    let config = instance_config.lock().map_err(|_| config_lock_error())?;
+    Ok(Arc::new(config.clone()))
 }
 
 fn config_lock_error() -> ExecutorError {
@@ -204,7 +238,7 @@ fn validate_memory(memory: &wasmer::Memory) -> Result<(), ExecutorError> {
 fn push_middlewares(
     compiler: &mut Singlepass,
     compilation_options: &CompilationOptionsLegacy,
-    instance_config: Arc<Mutex<InstanceConfig>>,
+    instance_config: Arc<InstanceConfig>,
     module_stack: StackLimitPlan,
 ) {
     // Create breakpoints middleware
@@ -398,16 +432,23 @@ impl InstanceLegacy for WasmerInstance {
         get_breakpoint_value(&self.wasmer_instance)?.try_into()
     }
 
+    /// Resets the instance for reuse (a warm instance), provided the executor's config is still
+    /// the one the instance was compiled under. Otherwise it fails and the instance must be
+    /// dropped: the host then creates a new one, under the current config.
     fn reset(&self) -> Result<(), String> {
+        self.check_instance_config_unchanged()?;
         self.wasmer_instance.reset()
     }
 
+    /// Serializes the module, prefixed by the config it was compiled under, see
+    /// `wasmer_instance_cache`.
     fn cache(&self) -> Result<Vec<u8>, String> {
-        let module = self.wasmer_instance.module();
-        match module.serialize() {
-            Ok(bytes) => Ok(bytes),
-            Err(err) => Err(err.to_string()),
-        }
+        let module_bytes = self
+            .wasmer_instance
+            .module()
+            .serialize()
+            .map_err(|err| err.to_string())?;
+        Ok(encode_cache(&self.instance_config, &module_bytes))
     }
 }
 

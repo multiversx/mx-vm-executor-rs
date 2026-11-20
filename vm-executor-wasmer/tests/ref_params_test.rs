@@ -144,14 +144,26 @@ fn malformed_bytes_are_left_to_the_compiler() {
 }
 
 #[test]
-fn plain_module_from_cache_is_accepted_when_disallowed() {
+fn cache_from_before_ref_params_flag_change_is_rejected() {
     let mut executor = new_executor(false);
     let instance = try_new_instance(&executor, PLAIN_WAT).unwrap();
     let cache_bytes = instance.cache().unwrap();
     drop(instance);
 
+    // Even a module the flag would accept: it was compiled under another config.
     set_disallow_ref_params(&mut executor, true);
+    let err = executor
+        .new_instance_from_cache(&cache_bytes, &COMPILATION_OPTIONS)
+        .err()
+        .expect("a module cached before the flag change must be refused")
+        .to_string();
+    assert!(
+        err.contains("different instance config"),
+        "unexpected error: {err:?}"
+    );
+
+    set_disallow_ref_params(&mut executor, false);
     executor
         .new_instance_from_cache(&cache_bytes, &COMPILATION_OPTIONS)
-        .expect("plain cached module must instantiate");
+        .expect("plain cached module must instantiate under its own config");
 }

@@ -112,6 +112,7 @@ impl ExecutorLegacy for WasmerExecutor {
         let data = self.data.borrow();
         let instance = WasmerInstance::try_new_instance_from_cache(
             data.vm_hooks.clone(),
+            data.instance_config.clone(),
             cache_bytes,
             compilation_options,
         )?;

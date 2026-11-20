@@ -28,4 +28,12 @@ impl StackModelVersion {
             _ => None,
         }
     }
+
+    /// The numeric identifier of the version, the inverse of [`StackModelVersion::from_i32`].
+    pub fn to_i32(self) -> i32 {
+        match self {
+            StackModelVersion::Unconstrained => 0,
+            StackModelVersion::V1_0 => 1,
+        }
+    }
 }
