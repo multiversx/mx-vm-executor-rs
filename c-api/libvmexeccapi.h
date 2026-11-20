@@ -578,6 +578,17 @@ enum vm_exec_result_t vm_exec_executor_set_vm_hooks_ptr(struct vm_exec_executor_
 void vm_exec_executor_destroy(struct vm_exec_executor_t *executor_ptr);
 
 /**
+ * Returns the hash of the C header (`libvmexeccapi.h`) generated together with this library:
+ * FNV-1a, 64 bits, of the whole file.
+ *
+ * The host compiles against a copy of the header and loads the library separately. A library
+ * built from another version of the header would read the host's structs at other offsets and
+ * call other hooks than the ones meant, without any error. The host compares this value with the
+ * hash of its own copy of the header, and refuses to use a library that does not match.
+ */
+uint64_t vm_exec_header_hash(void);
+
+/**
  * Creates a new VM executor instance.
  *
  * All of the context comes from the provided VM executor.

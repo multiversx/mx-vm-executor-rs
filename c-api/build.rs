@@ -28,6 +28,18 @@ fn main() {
         .expect("Unable to generate C bindings")
         .write_to_file(out_wasmer_header_file.as_path());
 
+    // The hash of the header, compiled into the library (`vm_exec_header_hash`), so that the
+    // host can check that the library it loads was built with the header it was compiled with.
+    let header = fs::read(out_wasmer_header_file.as_path()).expect("Unable to read the header");
+    fs::write(
+        PathBuf::from(&out_dir).join("header_hash.rs"),
+        format!(
+            "pub const HEADER_HASH: u64 = {:#018x};\n",
+            fnv1a_64(&header)
+        ),
+    )
+    .expect("Unable to write the header hash");
+
     // Copy the generated C bindings from `OUT_DIR` to
     // `CARGO_MANIFEST_DIR`.
     crate_wasmer_header_file.set_extension("h");
@@ -37,4 +49,14 @@ fn main() {
         crate_wasmer_header_file.as_path(),
     )
     .expect("Unable to copy the generated C bindings");
+}
+
+/// FNV-1a, 64 bits: the same as Go's `hash/fnv` `New64a`.
+fn fnv1a_64(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for &byte in bytes {
+        hash ^= byte as u64;
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
 }

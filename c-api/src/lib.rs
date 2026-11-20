@@ -7,6 +7,7 @@ pub mod capi_compilation_options;
 pub mod capi_error;
 pub mod capi_executor;
 pub mod capi_gas_schedule;
+pub mod capi_header;
 pub mod capi_instance;
 pub mod capi_instance_cache;
 pub mod capi_instance_config;
