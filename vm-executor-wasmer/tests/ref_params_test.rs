@@ -1,5 +1,6 @@
 //! Singlepass panics (`todo!`) while compiling a function or import whose
-//! signature has a `funcref`/`externref` parameter or result (wasmer #5309).
+//! signature has a `funcref`/`externref` parameter or result (wasmer #5309). Locals of those
+//! types are refused with the same flag.
 //! When `InstanceConfig::disallow_ref_params` is set, the executor rejects such
 //! modules from the raw bytes, before compilation, so the panic is never reached.
 
@@ -95,6 +96,68 @@ fn ref_types_in_function_signatures_are_rejected_when_disallowed() {
 #[test]
 fn ref_types_in_import_signatures_are_rejected_when_disallowed() {
     assert_rejected(REF_IMPORT_WAT);
+}
+
+fn module_with_locals(first_function_locals: &str, second_function_locals: &str) -> String {
+    format!(
+        r#"(module
+  (func $init {first_function_locals})
+  (func $f {second_function_locals})
+  (memory $memory 1)
+  (export "memory" (memory 0))
+  (export "init" (func $init)))"#
+    )
+}
+
+#[test]
+fn ref_typed_locals_are_rejected_when_disallowed() {
+    // locals are declared in the function body, not in the type section: the signatures here
+    // are all plain
+    for locals in [
+        "(local funcref)",
+        "(local externref)",
+        "(local i32 externref)",
+        "(local i64) (local funcref) (local f32)",
+    ] {
+        // in the first function, and in a later one
+        assert_rejected(&module_with_locals(locals, ""));
+        assert_rejected(&module_with_locals("", locals));
+    }
+}
+
+#[test]
+fn unused_ref_typed_local_is_rejected_when_disallowed() {
+    assert_rejected(&module_with_locals("(local externref) nop", ""));
+}
+
+#[test]
+fn plain_locals_are_accepted_when_disallowed() {
+    let executor = new_executor(true);
+    let wat = module_with_locals(
+        "(local i32 i64 f32 f64) (local $a i32)",
+        "(local i32) (local i32)",
+    );
+    try_new_instance(&executor, &wat).expect("plain locals must instantiate");
+}
+
+#[test]
+fn flag_off_does_not_check_locals() {
+    // With the flag off the executor keeps its previous behaviour, whatever the compiler does
+    // with the local (accept it or panic). The check's error must not appear.
+    let executor = new_executor(false);
+    let wat = module_with_locals("(local externref)", "");
+    let wasm_bytes = wat2wasm(wat.as_bytes()).unwrap();
+    let outcome = catch_unwind(AssertUnwindSafe(|| {
+        executor
+            .new_instance(&wasm_bytes, &COMPILATION_OPTIONS)
+            .map(|_| ())
+            .map_err(|err| err.to_string())
+    }));
+    match outcome {
+        Err(_panic) => println!("flag off, local: compiler panicked"),
+        Ok(Ok(())) => println!("flag off, local: module accepted"),
+        Ok(Err(err)) => assert!(!err.contains(REF_NOT_ALLOWED), "unexpected error: {err:?}"),
+    }
 }
 
 #[test]

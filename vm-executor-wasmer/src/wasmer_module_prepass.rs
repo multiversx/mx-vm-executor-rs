@@ -15,7 +15,9 @@
 //!   here, it also saves compiling a module that is refused anyway.
 //! * **reference types in function signatures** (`funcref`, `externref`), when
 //!   `InstanceConfig::disallow_ref_params` is set. Singlepass hits a `todo!` panic compiling a
-//!   function or import with such a signature (wasmer #5309, fixed upstream by #5419).
+//!   function or import with such a signature (wasmer #5309, fixed upstream by #5419). Locals of
+//!   such a type (`(local externref)`) are refused too, with the same flag: they are a feature of
+//!   the same proposal, and a contract has no use for them.
 //! * **imports other than functions** (table, memory, global): always. The import object only
 //!   provides functions, so instantiation would refuse them anyway ("unknown import"); this
 //!   makes the rule explicit and refuses them before compiling.
@@ -216,6 +218,27 @@ pub(crate) fn prepass_module(
                 }
             }
             Payload::CodeSectionEntry(body) => {
+                if instance_config.disallow_ref_params {
+                    let Ok(mut locals) = body.get_locals_reader() else {
+                        parsed_to_the_end = false;
+                        break;
+                    };
+                    let mut readable = true;
+                    for _ in 0..locals.get_count() {
+                        match locals.read() {
+                            Ok((_, ty)) if is_ref_type(&ty) => return Err(reject_ref_types()),
+                            Ok(_) => {}
+                            Err(_) => {
+                                readable = false;
+                                break;
+                            }
+                        }
+                    }
+                    if !readable {
+                        parsed_to_the_end = false;
+                        break;
+                    }
+                }
                 let Ok(mut operators) = body.get_operators_reader() else {
                     parsed_to_the_end = false;
                     break;
