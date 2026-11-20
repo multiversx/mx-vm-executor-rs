@@ -341,12 +341,11 @@ mod tests {
     /// A model with round numbers, so that expectations are easy to read: a weight is
     /// `1000 + 100 * params + 10 * locals + hmax`.
     const MODEL: StackModel = StackModel {
+        max_weight: 0,
         frame_base: 1000,
         frame_per_param: 100,
         frame_per_local: 10,
         frame_per_value: 1,
-        max_weight: 0,
-        host_call_weight: 0,
     };
 
     fn weight(params: u64, locals: u64, hmax: u64) -> u64 {

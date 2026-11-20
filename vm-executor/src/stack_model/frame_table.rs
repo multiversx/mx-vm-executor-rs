@@ -39,12 +39,11 @@ mod tests {
     fn module(max_weight: u64, weights: Vec<u64>) -> ModuleStackModel {
         ModuleStackModel {
             model: StackModel {
+                max_weight,
                 frame_base: 0,
                 frame_per_param: 0,
                 frame_per_local: 0,
                 frame_per_value: 0,
-                max_weight,
-                host_call_weight: 0,
             },
             frame_table: FrameTable { weights },
         }

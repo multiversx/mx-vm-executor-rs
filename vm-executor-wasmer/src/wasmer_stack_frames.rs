@@ -176,12 +176,11 @@ mod tests {
         assert_eq!(
             StackModel::of_version(StackModelVersion::V1_0),
             Some(StackModel {
+                max_weight: 262144,
                 frame_base: 80,
                 frame_per_param: 16,
                 frame_per_local: 8,
                 frame_per_value: 16,
-                max_weight: 262144,
-                host_call_weight: 16384,
             })
         );
     }

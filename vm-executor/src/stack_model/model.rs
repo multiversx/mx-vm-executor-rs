@@ -11,16 +11,14 @@
 /// change to any of them is a new version, never an edit of a released one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StackModel {
+    /// Budget of live frame weight for one instance.
+    pub max_weight: u64,
     /// Weight of a function with no params, locals or operand values.
     pub frame_base: u64,
     pub frame_per_param: u64,
     pub frame_per_local: u64,
     /// Per operand-stack value, at the highest point of the function.
     pub frame_per_value: u64,
-    /// Budget of live frame weight for one instance.
-    pub max_weight: u64,
-    /// Added at every call of an imported function.
-    pub host_call_weight: u64,
 }
 
 /// How an operator changes the operand stack.

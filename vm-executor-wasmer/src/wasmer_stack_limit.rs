@@ -5,8 +5,9 @@
 //! so the reachable depth would depend on the platform and on the thread. This middleware counts
 //! instead. Around every `call` and `call_indirect` of a function `F` it adds the **weight of
 //! `F`** to a **frame weight** counter (a global): the estimated native frame of `F`, from the
-//! frame table of the module (`wasmer_stack_frames`), plus a fixed host call weight when the
-//! callee is an import (a synchronous contract call runs on top of it). It traps when the counter
+//! frame table of the module (`wasmer_stack_frames`). Calls of imports are not counted: they run
+//! host code, and a synchronous contract call made from there runs another instance, with its own
+//! counter (see "No host call weight" in the plan). It traps when the counter
 //! is over the budget of the stack model (breakpoint 6), and subtracts the weight again when the
 //! call returns.
 //!
@@ -201,24 +202,23 @@ impl FunctionMiddleware for FunctionStackLimit {
             ),
         };
 
-        let callee_is_import = match &operator {
-            Operator::Call { function_index } => {
-                (*function_index as usize) < indexes.imported_functions
+        match &operator {
+            // a call of an import runs host code, never this instance's wasm: the caller is the
+            // innermost wasm frame, which the allowance covers (see the module docs)
+            Operator::Call { function_index }
+                if (*function_index as usize) < indexes.imported_functions =>
+            {
+                state.push_operator(operator);
+                return Ok(());
             }
-            Operator::CallIndirect { .. } => false,
+            Operator::Call { .. } | Operator::CallIndirect { .. } => {}
             _ => {
                 state.push_operator(operator);
                 return Ok(());
             }
-        };
+        }
 
-        let weight = function_weight
-            .saturating_add(if callee_is_import {
-                model.host_call_weight
-            } else {
-                0
-            })
-            .min(i64::MAX as u64) as i64;
+        let weight = function_weight.min(i64::MAX as u64) as i64;
 
         add_to_global(state, indexes.weight_global_index, weight, false);
         if model.max_weight != 0 {

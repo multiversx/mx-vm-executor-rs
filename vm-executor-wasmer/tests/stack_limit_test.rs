@@ -112,6 +112,21 @@ fn recursive_wat(locals: usize, indirect: bool) -> String {
     )
 }
 
+/// Like `recursive_wat(0, false)`, with a call of an import (a host function) before every
+/// recursive call: it makes no difference to the frames that the budget lets in.
+fn recursive_with_import_wat() -> String {
+    recursive_wat(0, false)
+        .replace(
+            "(type $t (func))",
+            "(type $t (func))\n  (import \"env\" \"getGasLeft\" (func $gas (result i64)))",
+        )
+        .replace("    {call}", "")
+        .replace(
+            "    call $rec)\n  (func $run",
+            "    call $gas\n    drop\n    call $rec)\n  (func $run",
+        )
+}
+
 /// How many frames of `$rec` the budget lets in. `$rec` weighs `80 + 8 * locals + 16 * 2` (two
 /// operand values at most) and `$run` weighs 80. The limit is the budget minus the heaviest frame
 /// of the module (the innermost frame is not counted). `$rec` number k may call on when run's
@@ -276,6 +291,23 @@ fn the_limit_compiled_in_survives_the_cache() {
     let instance = executor
         .new_instance_from_cache(&cache, &options(false))
         .unwrap();
+    assert!(instance.call("run").is_err());
+    assert_eq!(
+        instance.get_breakpoint_value().unwrap(),
+        BreakpointValueLegacy::StackLimit
+    );
+    assert_eq!(
+        depth_in_memory(instance.as_ref()) as u64,
+        expected_frames(0)
+    );
+}
+
+#[test]
+fn calls_of_imports_are_not_counted() {
+    // the caller of an import is the innermost wasm frame: the host runs next, never this
+    // instance's wasm, so the frames that fit are the same as without the import calls
+    let instance =
+        new_instance(&recursive_with_import_wat(), StackModelVersion::V1_0, false).unwrap();
     assert!(instance.call("run").is_err());
     assert_eq!(
         instance.get_breakpoint_value().unwrap(),
