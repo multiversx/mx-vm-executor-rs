@@ -2,17 +2,22 @@
 //! one above it (rejected), so that a change in the validator of the wasmparser fork, which
 //! enforces most of them, is noticed.
 //!
+//! Function params, results and locals are checked with metering on and off: the metering
+//! middleware limits locals too.
+//!
 //! Elsewhere: tables and element segments in `table_declaration_test.rs`; imports in
-//! `imports_test.rs`; function params, results and locals (with metering on and off) in
-//! `limits_test.rs`.
+//! `imports_test.rs`; memory declarations and `memory.grow` in `memory_test.rs`.
 
 mod common;
 
 use common::{assert_rejected, compile_under_every_opcode_version as compile};
 use multiversx_chain_vm_executor::{
-    MAX_BR_TABLE_TARGETS, MAX_DATA_SEGMENTS, MAX_FUNCTIONS, MAX_GLOBALS, MAX_MEMORIES,
-    MAX_MEMORY_PAGES, MAX_NAME_BYTES, MAX_TYPES,
+    CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, MAX_BR_TABLE_TARGETS,
+    MAX_DATA_SEGMENTS, MAX_FUNCTION_LOCALS, MAX_FUNCTION_PARAMS, MAX_FUNCTION_RESULTS,
+    MAX_FUNCTIONS, MAX_GLOBALS, MAX_NAME_BYTES, MAX_TYPES, VMHooksLegacyDefault,
 };
+use multiversx_chain_vm_executor_wasmer::WasmerExecutor;
+use wasmer::wat2wasm;
 
 /// A contract with `items` inserted before its `init` function and its exports.
 fn contract(items: &str) -> String {
@@ -80,6 +85,125 @@ fn br_table_targets_are_capped() {
     );
 }
 
+// ---- function params, results and locals ----
+
+const MAX_PARAMS: usize = MAX_FUNCTION_PARAMS as usize;
+const MAX_LOCALS: usize = MAX_FUNCTION_LOCALS as usize;
+
+/// Compiles and instantiates with metering on or off (the opcode version does not matter here).
+fn compile_metered(wat: &str, metering: bool) -> Result<(), String> {
+    let mut executor = WasmerExecutor::new(Box::new(VMHooksLegacyDefault));
+    executor
+        .set_instance_config(InstanceConfig::default())
+        .unwrap();
+    let options = CompilationOptionsLegacy {
+        gas_limit: 1_000_000_000,
+        unmetered_locals: 100,
+        max_memory_grow: 0,
+        max_memory_grow_delta: 0,
+        opcode_trace: false,
+        metering,
+        runtime_breakpoints: false,
+    };
+    let wasm = wat2wasm(wat.as_bytes()).unwrap();
+    executor
+        .new_instance(&wasm, &options)
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+fn with_function(signature: &str, body: &str) -> String {
+    contract(&format!("(func $f {signature} {body})"))
+}
+
+fn params_wat(params: usize) -> String {
+    with_function(&format!("(param {})", "i32 ".repeat(params)), "")
+}
+
+fn locals_wat(locals: usize) -> String {
+    with_function(&format!("(local {})", "i32 ".repeat(locals)), "")
+}
+
+#[test]
+fn params_at_the_limit_are_accepted() {
+    for metering in [false, true] {
+        compile_metered(&params_wat(MAX_PARAMS), metering)
+            .unwrap_or_else(|e| panic!("{MAX_PARAMS} params, metering={metering}: {e}"));
+    }
+}
+
+#[test]
+fn params_over_the_limit_are_rejected() {
+    for metering in [false, true] {
+        let err = compile_metered(&params_wat(MAX_PARAMS + 1), metering).unwrap_err();
+        assert!(err.contains("params size is out of bound"), "{err}");
+    }
+}
+
+#[test]
+fn multiple_results_are_rejected() {
+    // the limit is 1 result (Singlepass), not the 100 of wasmparser's multi-value constant
+    assert_eq!(MAX_FUNCTION_RESULTS, 1);
+    compile_metered(&with_function("(result i32)", "(i32.const 0)"), true)
+        .expect("one result is accepted");
+    let err = compile_metered(
+        &with_function("(result i32 i32)", "(i32.const 0) (i32.const 0)"),
+        true,
+    )
+    .unwrap_err();
+    assert!(err.contains("returns multiple values"), "{err}");
+}
+
+#[test]
+fn locals_at_the_limit_are_accepted() {
+    for metering in [false, true] {
+        compile_metered(&locals_wat(MAX_LOCALS), metering)
+            .unwrap_or_else(|e| panic!("{MAX_LOCALS} locals, metering={metering}: {e}"));
+    }
+}
+
+#[test]
+fn locals_over_the_limit_are_rejected() {
+    for metering in [false, true] {
+        let err = compile_metered(&locals_wat(MAX_LOCALS + 1), metering).unwrap_err();
+        assert!(err.to_lowercase().contains("locals"), "{err}");
+    }
+}
+
+#[test]
+fn locals_declared_in_several_groups_count_together() {
+    let half = MAX_LOCALS / 2;
+    let groups = |a: usize, b: usize| {
+        with_function(
+            &format!("(local {}) (local {})", "i32 ".repeat(a), "i64 ".repeat(b)),
+            "",
+        )
+    };
+    compile_metered(&groups(half, half), true).expect("the limit in two groups");
+    assert!(compile_metered(&groups(half + 1, half), true).is_err());
+}
+
+#[test]
+fn params_count_toward_the_locals_limit() {
+    // the validator limits params + declared locals together (wasmparser counts the params as
+    // locals): 100 params + 3900 locals is the largest accepted
+    let wat = |locals: usize| {
+        with_function(
+            &format!(
+                "(param {}) (local {})",
+                "i32 ".repeat(MAX_PARAMS),
+                "i32 ".repeat(locals)
+            ),
+            "",
+        )
+    };
+    for metering in [false, true] {
+        compile_metered(&wat(MAX_LOCALS - MAX_PARAMS), metering).expect("params + locals == max");
+        let err = compile_metered(&wat(MAX_LOCALS - MAX_PARAMS + 1), metering).unwrap_err();
+        assert!(err.to_lowercase().contains("locals"), "{err}");
+    }
+}
+
 // ---- globals and data ----
 
 #[test]
@@ -99,61 +223,6 @@ fn data_segment_count_is_capped() {
     assert_rejected(
         &contract(&repeat(segment, MAX_DATA_SEGMENTS + 1)),
         "segments count is out of bounds",
-    );
-}
-
-// ---- memory ----
-
-fn with_memory(memory: &str) -> String {
-    format!(
-        r#"(module
-  (func $init)
-  {memory}
-  (export "memory" (memory 0))
-  (export "init" (func $init)))"#
-    )
-}
-
-#[test]
-fn memory_size_is_capped() {
-    let max = MAX_MEMORY_PAGES;
-    let over = MAX_MEMORY_PAGES + 1;
-    compile(&with_memory(&format!("(memory {max})"))).unwrap();
-    compile(&with_memory(&format!("(memory 1 {max})"))).unwrap();
-    // without a maximum, the minimum counts; with one, the maximum
-    assert_rejected(
-        &with_memory(&format!("(memory {over})")),
-        "memory size exceeds maximum allowed",
-    );
-    assert_rejected(
-        &with_memory(&format!("(memory 1 {over})")),
-        "memory size exceeds maximum allowed",
-    );
-}
-
-#[test]
-fn memory_count_is_capped() {
-    assert_eq!(MAX_MEMORIES, 1);
-    assert_rejected(&with_memory("(memory 1) (memory 1)"), "multiple memories");
-}
-
-#[test]
-fn memory_must_be_exported_once() {
-    assert_rejected(
-        r#"(module
-  (func $init)
-  (memory 1)
-  (export "init" (func $init)))"#,
-        "no memory declared in smart contract",
-    );
-    assert_rejected(
-        r#"(module
-  (func $init)
-  (memory 1)
-  (export "memory" (memory 0))
-  (export "memory2" (memory 0))
-  (export "init" (func $init)))"#,
-        "more than one memory declared in smart contract",
     );
 }
 

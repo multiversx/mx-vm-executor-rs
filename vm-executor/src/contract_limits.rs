@@ -5,7 +5,7 @@
 //! uses (`multiversx/wasm-tools`, `crates/wasmparser/src/limits.rs`, private there); they are
 //! written down here so that the protocol does not depend on a dependency's constants. The tests
 //! of the wasmer executor (`contract_limits_test.rs`, `table_declaration_test.rs`,
-//! `limits_test.rs`) check each one at the limit and one above it, so they fail if the fork's
+//! `memory_test.rs`) check each one at the limit and one above it, so they fail if the fork's
 //! values ever change.
 //!
 //! Not limited by count: imports and exports. The fork's `MAX_WASM_IMPORTS` / `MAX_WASM_EXPORTS`
