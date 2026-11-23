@@ -1,6 +1,7 @@
 mod breakpoint_value;
 mod compilation_options;
 mod contract_limits;
+pub mod ei;
 mod executor;
 mod instance;
 mod instance_config;
