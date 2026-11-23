@@ -22,6 +22,10 @@
 //! The executor is not at fault, the test lives here because this is the production path (opcode
 //! whitelist, metering, stack model), and it must keep passing after the fork is fixed.
 //!
+//! Ignored for now: the fix is in a private wasmer fork (see `scripts/wasmer-fork-patch.sh`), CI builds the public
+//! pinned rev, which still has the bug. Re-enable (remove the `#[ignore]`s) when the fork fix is public and pinned.
+//! Run it locally with the patched fork: `cargo test --target x86_64-apple-darwin --test clz_ctz_stale_upper_half_test -- --ignored`.
+//!
 //! On arm64 the Singlepass emitters differ and the test passes. On an Apple Silicon machine run the
 //! x86_64 build under Rosetta: `cargo test --target x86_64-apple-darwin --test clz_ctz_stale_upper_half_test`
 //! (needs `rustup target add x86_64-apple-darwin`). Reproduced that way on the fork rev pinned in
@@ -91,11 +95,13 @@ fn run(op: &str, live: usize) -> u32 {
 }
 
 /// With 6 live operands the zero is in a slot, copied through a local into a register.
+#[ignore = "needs the wasmer fork fix, not in the pinned public rev yet"]
 #[test]
 fn clz_of_zero_with_stale_upper_half_is_32() {
     assert_eq!(run("clz", 6), 32);
 }
 
+#[ignore = "needs the wasmer fork fix, not in the pinned public rev yet"]
 #[test]
 fn ctz_of_zero_with_stale_upper_half_is_32() {
     assert_eq!(run("ctz", 6), 32);
