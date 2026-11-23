@@ -16,12 +16,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 ENV CARGO_NET_GIT_FETCH_WITH_CLI=true
 
 # `wasmer-fork` is a named build context (see Makefile: WASMER_FORK_DIR). It
-# defaults to an empty directory, and is only populated when a `path =
-# "../wasmer-fork/..."` override is in use in vm-executor-wasmer/Cargo.toml —
-# the sibling layout here mirrors that of the local checkout so those
-# relative paths resolve the same way on the host and in the container.
+# defaults to an empty directory, and is only populated for a local build with
+# unreleased fork changes (`make ci-local WASMER_FORK_DIR=../wasmer-fork-private`);
+# see the patch step below.
 COPY . /repository/mx-vm-executor-rs
 COPY --from=wasmer-fork . /repository/wasmer-fork
 WORKDIR /repository/mx-vm-executor-rs
+
+# A fork checkout handed over as the `wasmer-fork` context (non-empty) replaces the pinned fork, the same
+# way `.cargo/my-local.toml` does on the host. Any host copy of that file is left out of the context.
+RUN if [ -n "$(ls -A /repository/wasmer-fork)" ]; then \
+      scripts/wasmer-fork-patch.sh /repository/wasmer-fork > .cargo/my-local.toml; \
+    fi
 RUN make ${MAKE_TARGET}
 RUN mkdir /data && cp /repository/mx-vm-executor-rs/target/release/${ARTIFACT_NAME} /data/${ARTIFACT_NAME}
