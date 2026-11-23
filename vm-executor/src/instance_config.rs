@@ -56,6 +56,15 @@ pub struct InstanceConfig {
     /// section of the raw bytes and runs before compilation.
     pub disallow_ref_params: bool,
 
+    /// When set, the executor rejects modules that declare the `v128` (SIMD) type anywhere
+    /// (function and import signatures, globals, locals, block types, typed `select`), and
+    /// turns the SIMD feature off in the engine.
+    ///
+    /// No SIMD opcode is allowed, but a module can declare the type without using one, and
+    /// Singlepass does not handle it: some declarations panic, and an unused `v128` signature
+    /// compiles on x86_64 but panics on arm64.
+    pub disallow_v128: bool,
+
     /// The stack model: how the stack use of each function is estimated, and the budget of live
     /// frame weight for one instance. `Unconstrained` turns stack tracking off.
     ///
@@ -85,6 +94,7 @@ impl InstanceConfig {
         out.extend_from_slice(&self.max_memory_grow_delta.to_le_bytes());
         out.push(self.disallow_start_function as u8);
         out.push(self.disallow_ref_params as u8);
+        out.push(self.disallow_v128 as u8);
         out.extend_from_slice(&self.stack_model_version.to_u32().to_le_bytes());
         out
     }
@@ -102,6 +112,7 @@ impl Default for InstanceConfig {
             max_memory_grow_delta: 0,
             disallow_start_function: false,
             disallow_ref_params: false,
+            disallow_v128: false,
             stack_model_version: StackModelVersion::Unconstrained,
         }
     }

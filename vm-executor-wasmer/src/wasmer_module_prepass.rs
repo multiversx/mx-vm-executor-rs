@@ -25,6 +25,12 @@
 //!   function or import with such a signature (wasmer #5309, fixed upstream by #5419). Locals of
 //!   such a type (`(local externref)`) are refused too, with the same flag: they are a feature of
 //!   the same proposal, and a contract has no use for them.
+//! * **`v128`** (SIMD), when `InstanceConfig::disallow_v128` is set, wherever a value type can appear: function and import signatures,
+//!   globals, locals, block types and typed `select`. No SIMD opcode is on the whitelist, but a
+//!   module can declare the type without using an opcode, and Singlepass does not handle it:
+//!   it panics on some declarations, and on arm64 even compiles differently from x86_64
+//!   (the trampoline of an unused `v128` signature panics only there). SIMD is also turned off in
+//!   the features of the engine, with the same flag. Like the float opcodes, `v128` has no place in a contract.
 //! * **imports other than functions** (table, memory, global): always. The import object only
 //!   provides functions, so instantiation would refuse them anyway ("unknown import"); this
 //!   makes the rule explicit and refuses them before compiling.
@@ -46,7 +52,7 @@
 //! through the checks that were active when they were compiled, and the host must drop the cache
 //! when the settings change.
 //!
-//! Sections the checks do not read (exports, globals, data, ...) are only framed by the parser;
+//! Sections the checks do not read (exports, data, ...) are only framed by the parser;
 //! their content is validated by the compiler, which compiles exactly these bytes.
 
 use crate::executor_interface::ModuleStackModel;
@@ -57,13 +63,17 @@ use crate::wasmer_stack_frames::FrameTableBuilderAdapter;
 use crate::{Cost, get_opcode_cost};
 use log::trace;
 use wasmer::{CompileError, MiddlewareError, WasmError};
-use wasmparser::{ImportSectionEntryType, Parser, Payload, TableType, Type, TypeDef};
+use wasmparser::{
+    ImportSectionEntryType, Operator, Parser, Payload, TableType, Type, TypeDef, TypeOrFuncType,
+};
 
 pub(crate) const START_FUNCTION_NOT_ALLOWED: &str =
     "start function is not allowed in smart contracts";
 
 pub(crate) const REF_TYPES_NOT_ALLOWED: &str =
     "reference types in function signatures are not allowed in smart contracts";
+
+pub(crate) const V128_NOT_ALLOWED: &str = "v128 (SIMD) types are not allowed in smart contracts";
 
 pub(crate) const NON_FUNCTION_IMPORT_NOT_ALLOWED: &str =
     "only function imports are allowed in smart contracts";
@@ -81,6 +91,35 @@ const WASM_BINARY_HEADER: [u8; 8] = *b"\0asm\x01\0\0\0";
 
 fn is_ref_type(ty: &Type) -> bool {
     matches!(ty, Type::FuncRef | Type::ExternRef | Type::ExnRef)
+}
+
+fn reject_v128() -> ExecutorError {
+    trace!("Smart contract uses the v128 type, rejecting");
+    Box::new(ServiceError::new(V128_NOT_ALLOWED))
+}
+
+/// Checks a value type found in a signature, a global, a local, a block or a typed select.
+fn check_value_type(ty: &Type, instance_config: &InstanceConfig) -> Result<(), ExecutorError> {
+    if instance_config.disallow_v128 && *ty == Type::V128 {
+        return Err(reject_v128());
+    }
+    if instance_config.disallow_ref_params && is_ref_type(ty) {
+        return Err(reject_ref_types());
+    }
+    Ok(())
+}
+
+/// The value type that an operator declares, if any: the result of a block, loop or if, or
+/// the type of a typed select.
+fn operator_value_type<'a>(operator: &'a Operator) -> Option<&'a Type> {
+    match operator {
+        Operator::Block { ty } | Operator::Loop { ty } | Operator::If { ty } => match ty {
+            TypeOrFuncType::Type(ty) => Some(ty),
+            _ => None,
+        },
+        Operator::TypedSelect { ty } => Some(ty),
+        _ => None,
+    }
 }
 
 pub(crate) fn reject_start_function() -> ExecutorError {
@@ -187,14 +226,8 @@ pub(crate) fn prepass_module(
             Payload::TypeSection(mut reader) => {
                 for _ in 0..reader.get_count() {
                     if let TypeDef::Func(func_type) = read_or_reject(reader.read())? {
-                        if instance_config.disallow_ref_params
-                            && func_type
-                                .params
-                                .iter()
-                                .chain(func_type.returns.iter())
-                                .any(is_ref_type)
-                        {
-                            return Err(reject_ref_types());
+                        for ty in func_type.params.iter().chain(func_type.returns.iter()) {
+                            check_value_type(ty, instance_config)?;
                         }
                         if let Some(weights) = frame_weights.as_mut() {
                             weights.add_type(func_type.params.len(), func_type.returns.len());
@@ -224,6 +257,12 @@ pub(crate) fn prepass_module(
                     }
                 }
             }
+            Payload::GlobalSection(mut reader) => {
+                for _ in 0..reader.get_count() {
+                    let global = read_or_reject(reader.read())?;
+                    check_value_type(&global.ty.content_type, instance_config)?;
+                }
+            }
             Payload::TableSection(mut reader) => {
                 for _ in 0..reader.get_count() {
                     check_table(&read_or_reject(reader.read())?)?;
@@ -241,13 +280,14 @@ pub(crate) fn prepass_module(
                 let mut locals = read_or_reject(body.get_locals_reader())?;
                 for _ in 0..locals.get_count() {
                     let (_, ty) = read_or_reject(locals.read())?;
-                    if instance_config.disallow_ref_params && is_ref_type(&ty) {
-                        return Err(reject_ref_types());
-                    }
+                    check_value_type(&ty, instance_config)?;
                 }
                 let mut operators = read_or_reject(body.get_operators_reader())?;
                 while !operators.eof() {
                     let operator = read_or_reject(operators.read())?;
+                    if let Some(ty) = operator_value_type(&operator) {
+                        check_value_type(ty, instance_config)?;
+                    }
                     if matches!(get_opcode_cost(&operator, instance_config), Cost::Illegal) {
                         return Err(reject_operator(&operator));
                     }

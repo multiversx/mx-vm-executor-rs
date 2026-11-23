@@ -18,7 +18,7 @@ use std::cell::RefCell;
 use std::sync::Mutex;
 use std::{rc::Rc, sync::Arc};
 use wasmer::{CompilerConfig, Extern, Module, Store};
-use wasmer::{ExternType, Universal};
+use wasmer::{ExternType, Features, Universal};
 use wasmer::{Pages, Singlepass};
 
 const MAX_MEMORY_PAGES_ALLOWED: Pages = Pages(MAX_MEMORY_PAGES);
@@ -35,6 +35,19 @@ pub struct WasmerInstance {
     /// The executor's config, which may change after the instance is created. A warm instance
     /// may only be reused while it still equals `instance_config`, see `reset`.
     executor_instance_config: Arc<Mutex<InstanceConfig>>,
+}
+
+/// The features of the engine: the defaults of Singlepass (which has no multi-value), minus SIMD when `disallow_v128` is set.
+/// Setting features replaces those defaults, so they are rebuilt here instead of using
+/// `Features::default()`. The prepass already refuses `v128` everywhere, this makes the
+/// validator refuse the SIMD opcodes as well.
+fn engine_features(config: &InstanceConfig) -> Features {
+    let mut features = Features::default();
+    features.multi_value(false);
+    if config.disallow_v128 {
+        features.simd(false);
+    }
+    features
 }
 
 impl WasmerInstance {
@@ -63,7 +76,11 @@ impl WasmerInstance {
         );
 
         // Create the store
-        let store = Store::new(&Universal::new(compiler).engine());
+        let store = Store::new(
+            &Universal::new(compiler)
+                .features(engine_features(&config))
+                .engine(),
+        );
 
         // `from_binary`, not `new`: no format conversion, the bytes compiled are the bytes the
         // prepass checked (it refuses anything but a binary module).
@@ -110,13 +127,18 @@ impl WasmerInstance {
         // The engine needs a compiler only to exist.
         let compiler = Singlepass::default();
 
+        let config = snapshot_instance_config(&instance_config)?;
+
         // Create the store
-        let store = Store::new(&Universal::new(compiler).engine());
+        let store = Store::new(
+            &Universal::new(compiler)
+                .features(engine_features(&config))
+                .engine(),
+        );
 
         // The module has been through the checks of the config it was compiled under (see
         // `wasmer_module_prepass`), and its costs are compiled in. It is only valid under that same
         // config, which the cache header records: refuse it under any other.
-        let config = snapshot_instance_config(&instance_config)?;
         let module_bytes = check_cache_header(cache_bytes, &config)?;
 
         trace!("Deserializing module ...");

@@ -25,6 +25,7 @@ pub struct vm_exec_instance_config_t {
     pub max_memory_grow_delta: u32,
     pub disallow_start_function: bool,
     pub disallow_ref_params: bool,
+    pub disallow_v128: bool,
     pub stack_model_version: u32,
 }
 
@@ -55,6 +56,7 @@ impl vm_exec_instance_config_t {
             max_memory_grow_delta: self.max_memory_grow_delta,
             disallow_start_function: self.disallow_start_function,
             disallow_ref_params: self.disallow_ref_params,
+            disallow_v128: self.disallow_v128,
             stack_model_version,
         })
     }
@@ -113,7 +115,12 @@ mod tests {
                 offset_of!(C, disallow_ref_params),
                 opcode_cost + 25,
             ),
-            // 2 bytes of padding
+            (
+                "disallow_v128",
+                offset_of!(C, disallow_v128),
+                opcode_cost + 26,
+            ),
+            // 1 byte of padding
             (
                 "stack_model_version",
                 offset_of!(C, stack_model_version),
@@ -133,6 +140,7 @@ mod tests {
             opcode_version: 1,
             disallow_start_function: true,
             disallow_ref_params: true,
+            disallow_v128: true,
             stack_model_version: 1,
             meter_locals_per_function: true,
             unmetered_locals: 2,
@@ -150,6 +158,7 @@ mod tests {
         assert_eq!(config.opcode_version, OpcodeVersion::V1_1);
         assert!(config.disallow_start_function);
         assert!(config.disallow_ref_params);
+        assert!(config.disallow_v128);
         assert_eq!(config.stack_model_version, StackModelVersion::V1_0);
         assert!(config.meter_locals_per_function);
         assert_eq!(config.unmetered_locals, 2);

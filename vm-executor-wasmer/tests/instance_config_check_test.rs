@@ -62,6 +62,13 @@ fn changed_configs() -> Vec<(&'static str, InstanceConfig)> {
             },
         ),
         (
+            "disallow_v128",
+            InstanceConfig {
+                disallow_v128: true,
+                ..base.clone()
+            },
+        ),
+        (
             "stack_model_version",
             InstanceConfig {
                 stack_model_version: StackModelVersion::V1_0,
