@@ -49,10 +49,31 @@ rev = "90d489e90781320bdb6cffcb0a796138242c5a18"
 default-features = false
 
 [dependencies.wat]
-# Assembles text contracts while `InstanceConfig::disallow_text_format` is off (legacy). Pinned:
-# which text is accepted is part of consensus until the flag is on. This is the version the wasmer
-# fork's own "wat" feature resolved to.
+# Assembles text contracts while `InstanceConfig::disallow_text_format` is off (legacy). Pinned,
+# together with the crates below that parse, encode or render errors for it: which text is
+# accepted, what it assembles to, and the error text for what is refused (which can reach the
+# return message of a contract-initiated deploy) are all part of consensus until the flag is on.
+# These are the versions in the libraries of VM v1.5.53, where the wasmer fork's own "wat" feature
+# resolved them. Earlier releases drifted (v1.5.51 had wast 233, v1.5.52 wast 244), because
+# nothing pinned them. Never change them: the path goes away once the flag is on.
 version = "=1.261.0"
+
+[dependencies.wast]
+version = "=261.0.0"
+default-features = false
+
+[dependencies.wasm-encoder]
+version = "=0.261.0"
+default-features = false
+
+[dependencies.leb128fmt]
+version = "=0.1.0"
+default-features = false
+
+[dependencies.unicode-width]
+# the width of the source line before the error position, for the caret in the error text
+version = "=0.2.2"
+default-features = false
 
 [dependencies]
 log = "0.4"
