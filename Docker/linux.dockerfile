@@ -23,9 +23,10 @@ COPY . /repository/mx-vm-executor-rs
 COPY --from=wasmer-fork . /repository/wasmer-fork
 WORKDIR /repository/mx-vm-executor-rs
 
-# A fork checkout handed over as the `wasmer-fork` context (non-empty) replaces the pinned fork, the same
-# way `.cargo/my-local.toml` does on the host. Any host copy of that file is left out of the context.
-RUN if [ -n "$(ls -A /repository/wasmer-fork)" ]; then \
+# A fork checkout handed over as the `wasmer-fork` context replaces the pinned fork, the same way
+# `.cargo/my-local.toml` does on the host. The default context (Docker/empty-context) is not empty, it holds
+# a .gitkeep, so the test is for the fork's `lib` folder. A host copy of that file is left out of the context.
+RUN if [ -d /repository/wasmer-fork/lib ]; then \
       scripts/wasmer-fork-patch.sh /repository/wasmer-fork > .cargo/my-local.toml; \
     fi
 RUN make ${MAKE_TARGET}
