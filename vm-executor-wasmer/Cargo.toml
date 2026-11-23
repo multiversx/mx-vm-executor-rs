@@ -26,8 +26,8 @@ version = "0.5.2"
 git = "https://github.com/multiversx/wasmer"
 rev = "294849966131e5ae981d731b5212d97def2b95cf"
 default-features = false
-# No "wat": the production library compiles binary modules only. Tests assemble text with the
-# `wat` dev-dependency.
+# No "wat": `Module::new` would assemble text behind the prepass. Text is handled before the
+# prepass instead (see `binary_module`), with the `wat` dependency below.
 features = [
     "singlepass",
     "sys",
@@ -48,14 +48,16 @@ git = "https://github.com/multiversx/wasm-tools"
 rev = "90d489e90781320bdb6cffcb0a796138242c5a18"
 default-features = false
 
+[dependencies.wat]
+# Assembles text contracts while `InstanceConfig::disallow_text_format` is off (legacy). Pinned:
+# which text is accepted is part of consensus until the flag is on. This is the version the wasmer
+# fork's own "wat" feature resolved to.
+version = "=1.261.0"
+
 [dependencies]
 log = "0.4"
 loupe = "0.1.3"
 thiserror = "2.0"
-
-[dev-dependencies.wat]
-# The version the wasmer fork's own "wat" feature resolved to, so the test modules are unchanged.
-version = "1.261"
 
 [dev-dependencies.wasmparser-oracle]
 # A recent wasmparser, only for the oracle test of the operand stack heights (its validator

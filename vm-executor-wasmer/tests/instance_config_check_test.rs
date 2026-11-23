@@ -76,6 +76,13 @@ fn changed_configs() -> Vec<(&'static str, InstanceConfig)> {
             },
         ),
         (
+            "disallow_text_format",
+            InstanceConfig {
+                disallow_text_format: true,
+                ..base.clone()
+            },
+        ),
+        (
             "stack_model_version",
             InstanceConfig {
                 stack_model_version: StackModelVersion::V1_0,

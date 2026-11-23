@@ -6,6 +6,9 @@
 //!
 //! The codes are the largest of the directory (the pool of codes on chain, for example). Only a
 //! cache miss pays the prepass: a module loaded from the cache is not checked again.
+//!
+//! A code given as WebAssembly text is assembled first, outside the measurement, and both the
+//! prepass and the compilation get the binary: the conversion is not part of what is measured.
 
 use multiversx_chain_vm_executor::{
     CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, StackModelVersion,
@@ -61,7 +64,11 @@ fn main() {
         (Duration::ZERO, Duration::ZERO, Duration::ZERO);
     let (mut bytes, mut compiled) = (0u64, 0usize);
     for (size, path) in &files {
-        let wasm = std::fs::read(path).unwrap();
+        let code = std::fs::read(path).unwrap();
+        // binary codes are returned as they are
+        let Ok(wasm) = wat::parse_bytes(&code) else {
+            continue;
+        };
         let passed = timed(&mut checks, || run_prepass(&wasm, &stack_model_off)).is_ok();
         timed(&mut with_weights, || {
             run_prepass(&wasm, &stack_model_on).ok()

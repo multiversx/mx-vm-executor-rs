@@ -4,9 +4,11 @@
 //! It reads the module with the wasmparser that the compiler uses, once, and does all of this:
 //!
 //! * the **binary format**: the bytes must start with the wasm magic and version 1. Anything
-//!   else, WebAssembly text in particular, is refused before it is parsed. The compiler is called
-//!   with `Module::from_binary`, which never converts text, and the `wat` feature of wasmer is
-//!   off in production, so the bytes compiled are always the bytes checked here.
+//!   else is refused before it is parsed. WebAssembly text never gets here: [`binary_module`]
+//!   runs first, and either refuses it (`InstanceConfig::disallow_text_format`) or assembles it,
+//!   as Wasmer's `Module::new` used to. The compiler is called with `Module::from_binary` on the
+//!   same bytes, which never converts anything, so the bytes compiled are always the bytes
+//!   checked here.
 //! * **fail closed**: every section and entry that the checks below read must parse. Bytes that
 //!   cannot be parsed are refused here ("malformed contract code: ..."), never left to a later
 //!   stage, so that no check is skipped because the parser stopped early.
@@ -64,6 +66,7 @@ use crate::executor_interface::{
 use crate::wasmer_stack_frames::FrameTableBuilderAdapter;
 use crate::{Cost, get_opcode_cost};
 use log::trace;
+use std::borrow::Cow;
 use wasmer::{CompileError, MiddlewareError, WasmError};
 use wasmparser::{
     ImportSectionEntryType, Operator, Parser, Payload, TableType, Type, TypeDef, TypeOrFuncType,
@@ -210,6 +213,31 @@ pub(crate) struct PrepassResult {
     pub stack_limit: StackLimitPlan,
 }
 
+/// The binary module that the prepass checks and the compiler compiles.
+///
+/// With `disallow_text_format`, bytes that do not start with the wasm magic and version 1 are
+/// refused. Without it (the legacy behaviour), what does not start with the wasm magic is
+/// assembled as WebAssembly text, exactly as Wasmer's `Module::new` did with its `wat` feature
+/// (same function, same error), and the result is what gets checked and compiled; binary input
+/// is returned as it is.
+pub(crate) fn binary_module<'a>(
+    wasm_bytes: &'a [u8],
+    instance_config: &InstanceConfig,
+) -> Result<Cow<'a, [u8]>, ExecutorError> {
+    if instance_config.disallow_text_format {
+        if !wasm_bytes.starts_with(&WASM_BINARY_HEADER) {
+            return Err(reject_not_binary());
+        }
+        return Ok(Cow::Borrowed(wasm_bytes));
+    }
+    wat::parse_bytes(wasm_bytes).map_err(|e| {
+        trace!("Smart contract is neither binary nor valid text ({e}), rejecting");
+        Box::new(CompileError::Wasm(WasmError::Generic(format!(
+            "Error when converting wat: {e}"
+        )))) as ExecutorError
+    })
+}
+
 /// Reads the next item of a section, or refuses the module.
 fn read_or_reject<T, E: std::fmt::Display>(item: Result<T, E>) -> Result<T, ExecutorError> {
     item.map_err(reject_malformed)
@@ -220,8 +248,8 @@ pub(crate) fn prepass_module(
     wasm_bytes: &[u8],
     instance_config: &InstanceConfig,
 ) -> Result<PrepassResult, ExecutorError> {
-    // Binary modules only: anything else (WebAssembly text in particular) is refused here,
-    // before the parser, so that it can never reach a compiler that would convert it.
+    // Binary modules only (text has been refused or assembled by `binary_module`): anything else
+    // is refused here, before the parser.
     if !wasm_bytes.starts_with(&WASM_BINARY_HEADER) {
         return Err(reject_not_binary());
     }

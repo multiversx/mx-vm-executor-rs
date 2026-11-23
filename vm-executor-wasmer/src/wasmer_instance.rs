@@ -4,7 +4,7 @@ use crate::executor_interface::{
     VMHooksEarlyExit, VMHooksLegacy,
 };
 use crate::wasmer_instance_cache::{check_cache_header, encode_cache, with_aligned};
-use crate::wasmer_module_prepass::{StackLimitPlan, prepass_module};
+use crate::wasmer_module_prepass::{StackLimitPlan, binary_module, prepass_module};
 use crate::wasmer_opcode_trace::OpcodeTracer;
 use crate::wasmer_protected_globals::ProtectedGlobals;
 use crate::wasmer_stack_limit::{StackLimit, reset_stack_counters};
@@ -62,7 +62,10 @@ impl WasmerInstance {
         // reject, so this must run before compilation.
         // The same pass computes the frame weights when the stack model is on.
         let config = snapshot_instance_config(&instance_config)?;
-        let prepass = prepass_module(wasm_bytes, &config)?;
+        // Text is refused or assembled first (`disallow_text_format`): from here on, the bytes are
+        // a binary module, the one that is checked and compiled.
+        let wasm_bytes = binary_module(wasm_bytes, &config)?;
+        let prepass = prepass_module(&wasm_bytes, &config)?;
 
         // Use Singlepass compiler with the default settings
         let mut compiler = Singlepass::default();
@@ -83,9 +86,9 @@ impl WasmerInstance {
         );
 
         // `from_binary`, not `new`: no format conversion, the bytes compiled are the bytes the
-        // prepass checked (it refuses anything but a binary module).
+        // prepass checked.
         trace!("Compiling module ...");
-        let module = Module::from_binary(&store, wasm_bytes)?;
+        let module = Module::from_binary(&store, &wasm_bytes)?;
 
         // Create an empty import object.
         trace!("Generating imports ...");

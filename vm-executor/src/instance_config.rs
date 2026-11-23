@@ -73,6 +73,15 @@ pub struct InstanceConfig {
     /// (floats are also where architectures differ most).
     pub disallow_float_declarations: bool,
 
+    /// When set, the executor only accepts modules in the binary format: bytes that do not start
+    /// with the wasm magic and version 1 are rejected before anything else.
+    ///
+    /// When not set (the legacy behaviour), anything that does not start with the wasm magic is
+    /// assembled as WebAssembly text first, as Wasmer's `Module::new` did, and the result is
+    /// checked and compiled. Text contracts could be deployed that way, and they could do things
+    /// the binary checks of the host refuse (the Go validator only looked at binary modules).
+    pub disallow_text_format: bool,
+
     /// The stack model: how the stack use of each function is estimated, and the budget of live
     /// frame weight for one instance. `Unconstrained` turns stack tracking off.
     ///
@@ -104,6 +113,7 @@ impl InstanceConfig {
         out.push(self.disallow_ref_params as u8);
         out.push(self.disallow_v128_declarations as u8);
         out.push(self.disallow_float_declarations as u8);
+        out.push(self.disallow_text_format as u8);
         out.extend_from_slice(&self.stack_model_version.to_u32().to_le_bytes());
         out
     }
@@ -123,6 +133,7 @@ impl Default for InstanceConfig {
             disallow_ref_params: false,
             disallow_v128_declarations: false,
             disallow_float_declarations: false,
+            disallow_text_format: false,
             stack_model_version: StackModelVersion::Unconstrained,
         }
     }

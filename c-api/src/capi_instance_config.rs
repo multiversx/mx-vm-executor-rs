@@ -27,6 +27,7 @@ pub struct vm_exec_instance_config_t {
     pub disallow_ref_params: bool,
     pub disallow_v128_declarations: bool,
     pub disallow_float_declarations: bool,
+    pub disallow_text_format: bool,
     pub stack_model_version: u32,
 }
 
@@ -59,6 +60,7 @@ impl vm_exec_instance_config_t {
             disallow_ref_params: self.disallow_ref_params,
             disallow_v128_declarations: self.disallow_v128_declarations,
             disallow_float_declarations: self.disallow_float_declarations,
+            disallow_text_format: self.disallow_text_format,
             stack_model_version,
         })
     }
@@ -128,15 +130,21 @@ mod tests {
                 opcode_cost + 27,
             ),
             (
+                "disallow_text_format",
+                offset_of!(C, disallow_text_format),
+                opcode_cost + 28,
+            ),
+            // 3 bytes of padding
+            (
                 "stack_model_version",
                 offset_of!(C, stack_model_version),
-                opcode_cost + 28,
+                opcode_cost + 32,
             ),
         ];
         for (field, offset, expected) in offsets {
             assert_eq!(offset, expected, "offset of {field}");
         }
-        assert_eq!(size_of::<C>(), opcode_cost + 32);
+        assert_eq!(size_of::<C>(), opcode_cost + 36);
     }
 
     fn c_config() -> vm_exec_instance_config_t {
@@ -148,6 +156,7 @@ mod tests {
             disallow_ref_params: true,
             disallow_v128_declarations: true,
             disallow_float_declarations: true,
+            disallow_text_format: true,
             stack_model_version: 1,
             meter_locals_per_function: true,
             unmetered_locals: 2,
@@ -167,6 +176,7 @@ mod tests {
         assert!(config.disallow_ref_params);
         assert!(config.disallow_v128_declarations);
         assert!(config.disallow_float_declarations);
+        assert!(config.disallow_text_format);
         assert_eq!(config.stack_model_version, StackModelVersion::V1_0);
         assert!(config.meter_locals_per_function);
         assert_eq!(config.unmetered_locals, 2);

@@ -150,7 +150,20 @@ fn malformed_bytes_are_refused_by_the_prepass() {
     let truncated = &wasm[..wasm.len() - 6];
     let err = compile_bytes(&executor(OpcodeVersion::V1_1, true), truncated).unwrap_err();
     assert!(err.contains("malformed contract code"), "{err}");
+    // neither binary nor text: refused as not binary with `disallow_text_format`, as text that
+    // cannot be assembled without it (see binary_format_test.rs)
     let err = compile_bytes(&executor(OpcodeVersion::V1_1, true), b"not wasm").unwrap_err();
+    assert!(err.contains("Error when converting wat"), "{err}");
+    let mut executor = executor(OpcodeVersion::V1_1, true);
+    executor
+        .set_instance_config(InstanceConfig {
+            opcode_version: OpcodeVersion::V1_1,
+            disallow_ref_params: true,
+            disallow_text_format: true,
+            ..InstanceConfig::default()
+        })
+        .unwrap();
+    let err = compile_bytes(&executor, b"not wasm").unwrap_err();
     assert!(err.contains("not a binary WebAssembly module"), "{err}");
 }
 
