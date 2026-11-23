@@ -25,7 +25,8 @@ pub struct vm_exec_instance_config_t {
     pub max_memory_grow_delta: u32,
     pub disallow_start_function: bool,
     pub disallow_ref_params: bool,
-    pub disallow_v128: bool,
+    pub disallow_v128_declarations: bool,
+    pub disallow_float_declarations: bool,
     pub stack_model_version: u32,
 }
 
@@ -56,7 +57,8 @@ impl vm_exec_instance_config_t {
             max_memory_grow_delta: self.max_memory_grow_delta,
             disallow_start_function: self.disallow_start_function,
             disallow_ref_params: self.disallow_ref_params,
-            disallow_v128: self.disallow_v128,
+            disallow_v128_declarations: self.disallow_v128_declarations,
+            disallow_float_declarations: self.disallow_float_declarations,
             stack_model_version,
         })
     }
@@ -116,11 +118,15 @@ mod tests {
                 opcode_cost + 25,
             ),
             (
-                "disallow_v128",
-                offset_of!(C, disallow_v128),
+                "disallow_v128_declarations",
+                offset_of!(C, disallow_v128_declarations),
                 opcode_cost + 26,
             ),
-            // 1 byte of padding
+            (
+                "disallow_float_declarations",
+                offset_of!(C, disallow_float_declarations),
+                opcode_cost + 27,
+            ),
             (
                 "stack_model_version",
                 offset_of!(C, stack_model_version),
@@ -140,7 +146,8 @@ mod tests {
             opcode_version: 1,
             disallow_start_function: true,
             disallow_ref_params: true,
-            disallow_v128: true,
+            disallow_v128_declarations: true,
+            disallow_float_declarations: true,
             stack_model_version: 1,
             meter_locals_per_function: true,
             unmetered_locals: 2,
@@ -158,7 +165,8 @@ mod tests {
         assert_eq!(config.opcode_version, OpcodeVersion::V1_1);
         assert!(config.disallow_start_function);
         assert!(config.disallow_ref_params);
-        assert!(config.disallow_v128);
+        assert!(config.disallow_v128_declarations);
+        assert!(config.disallow_float_declarations);
         assert_eq!(config.stack_model_version, StackModelVersion::V1_0);
         assert!(config.meter_locals_per_function);
         assert_eq!(config.unmetered_locals, 2);

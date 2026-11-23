@@ -25,12 +25,14 @@
 //!   function or import with such a signature (wasmer #5309, fixed upstream by #5419). Locals of
 //!   such a type (`(local externref)`) are refused too, with the same flag: they are a feature of
 //!   the same proposal, and a contract has no use for them.
-//! * **`v128`** (SIMD), when `InstanceConfig::disallow_v128` is set, wherever a value type can appear: function and import signatures,
+//! * **`v128`** (SIMD), when `InstanceConfig::disallow_v128_declarations` is set, wherever a value type can appear: function and import signatures,
 //!   globals, locals, block types and typed `select`. No SIMD opcode is on the whitelist, but a
 //!   module can declare the type without using an opcode, and Singlepass does not handle it:
 //!   it panics on some declarations, and on arm64 even compiles differently from x86_64
 //!   (the trampoline of an unused `v128` signature panics only there). SIMD is also turned off in
 //!   the features of the engine, with the same flag. Like the float opcodes, `v128` has no place in a contract.
+//! * **`f32`/`f64`**, when `InstanceConfig::disallow_float_declarations` is set, in the same places as
+//!   `v128`. The float opcodes are not on the whitelist, so a declared float is never used.
 //! * **imports other than functions** (table, memory, global): always. The import object only
 //!   provides functions, so instantiation would refuse them anyway ("unknown import"); this
 //!   makes the rule explicit and refuses them before compiling.
@@ -75,6 +77,8 @@ pub(crate) const REF_TYPES_NOT_ALLOWED: &str =
 
 pub(crate) const V128_NOT_ALLOWED: &str = "v128 (SIMD) types are not allowed in smart contracts";
 
+pub(crate) const FLOAT_NOT_ALLOWED: &str = "float types are not allowed in smart contracts";
+
 pub(crate) const NON_FUNCTION_IMPORT_NOT_ALLOWED: &str =
     "only function imports are allowed in smart contracts";
 
@@ -93,6 +97,11 @@ fn is_ref_type(ty: &Type) -> bool {
     matches!(ty, Type::FuncRef | Type::ExternRef | Type::ExnRef)
 }
 
+fn reject_float() -> ExecutorError {
+    trace!("Smart contract uses a float type, rejecting");
+    Box::new(ServiceError::new(FLOAT_NOT_ALLOWED))
+}
+
 fn reject_v128() -> ExecutorError {
     trace!("Smart contract uses the v128 type, rejecting");
     Box::new(ServiceError::new(V128_NOT_ALLOWED))
@@ -100,8 +109,11 @@ fn reject_v128() -> ExecutorError {
 
 /// Checks a value type found in a signature, a global, a local, a block or a typed select.
 fn check_value_type(ty: &Type, instance_config: &InstanceConfig) -> Result<(), ExecutorError> {
-    if instance_config.disallow_v128 && *ty == Type::V128 {
+    if instance_config.disallow_v128_declarations && *ty == Type::V128 {
         return Err(reject_v128());
+    }
+    if instance_config.disallow_float_declarations && matches!(ty, Type::F32 | Type::F64) {
+        return Err(reject_float());
     }
     if instance_config.disallow_ref_params && is_ref_type(ty) {
         return Err(reject_ref_types());

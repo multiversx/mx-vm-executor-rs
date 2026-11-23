@@ -62,9 +62,16 @@ fn changed_configs() -> Vec<(&'static str, InstanceConfig)> {
             },
         ),
         (
-            "disallow_v128",
+            "disallow_float_declarations",
             InstanceConfig {
-                disallow_v128: true,
+                disallow_float_declarations: true,
+                ..base.clone()
+            },
+        ),
+        (
+            "disallow_v128_declarations",
+            InstanceConfig {
+                disallow_v128_declarations: true,
                 ..base.clone()
             },
         ),

@@ -1,4 +1,4 @@
-//! With `disallow_v128`, `v128` (SIMD) is refused everywhere a value type can be declared: Singlepass
+//! With `disallow_v128_declarations`, `v128` (SIMD) is refused everywhere a value type can be declared: Singlepass
 //! panics on some of these declarations, and an unused `v128` signature compiles on x86_64 but
 //! panics on arm64.
 
@@ -24,12 +24,16 @@ fn module(extra: &str) -> String {
     )
 }
 
-fn compile(wat: &str, disallow_ref_params: bool, disallow_v128: bool) -> Result<(), String> {
+fn compile(
+    wat: &str,
+    disallow_ref_params: bool,
+    disallow_v128_declarations: bool,
+) -> Result<(), String> {
     let mut executor = WasmerExecutor::new(Box::new(VMHooksLegacyDefault));
     executor
         .set_instance_config(InstanceConfig {
             disallow_ref_params,
-            disallow_v128,
+            disallow_v128_declarations,
             ..InstanceConfig::default()
         })
         .unwrap();
