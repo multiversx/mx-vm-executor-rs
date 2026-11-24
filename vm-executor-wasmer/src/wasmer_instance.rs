@@ -340,7 +340,10 @@ impl InstanceLegacy for WasmerInstance {
             .map_err(|_| "function not found".to_string())?;
 
         // a trap does not unwind the stack counters: every entry starts from zero
-        reset_stack_counters(&self.wasmer_instance);
+        reset_stack_counters(
+            &self.wasmer_instance,
+            self.instance_config.stack_model_version,
+        )?;
 
         match func.call(&[]) {
             Ok(_) => {

@@ -41,7 +41,7 @@ use wasmer::{
 use wasmer_types::{GlobalIndex, ModuleInfo};
 
 use crate::{
-    executor_interface::StackModel,
+    executor_interface::{StackModel, StackModelVersion},
     wasmer_breakpoints::{BREAKPOINT_VALUE_STACK_LIMIT, Breakpoints},
     wasmer_helpers::{
         MiddlewareWithProtectedGlobals, create_i64_global_index, set_global_value_u64,
@@ -244,8 +244,22 @@ impl FunctionMiddleware for FunctionStackLimit {
     }
 }
 
-/// Zeroes the counter of the instance, if it has one: a trap does not unwind it, so every entry
-/// into the instance starts from zero.
-pub(crate) fn reset_stack_counters(instance: &Instance) {
-    let _ = set_global_value_u64(instance, STACK_WEIGHT, 0);
+/// Zeroes the counter of an instance compiled with the stack limit: a trap does not unwind it, so
+/// every entry into the instance starts from zero.
+///
+/// `version` is the one the instance was compiled under (for a cached module, the config encoded
+/// in the cache, checked at load). Only with the model on did the middleware inject the counter and
+/// export it as `stack_weight`, replacing any export of that name. With the model off the name may
+/// be a global of the contract itself, so nothing is written: a call changes no global of the
+/// module, as before the stack model existed. With the model on, the counter must be there: an
+/// instance whose counter cannot be reset is not run.
+pub(crate) fn reset_stack_counters(
+    instance: &Instance,
+    version: StackModelVersion,
+) -> Result<(), String> {
+    if version == StackModelVersion::Unconstrained {
+        return Ok(());
+    }
+    set_global_value_u64(instance, STACK_WEIGHT, 0)
+        .map_err(|e| format!("stack counter cannot be reset: {e}"))
 }
