@@ -1,7 +1,7 @@
 use crate::executor_interface::{
-    BreakpointValueLegacy, CompilationOptionsLegacy, ExecutorError, InstanceConfig, InstanceLegacy,
-    MAX_MEMORY_GROW_INSTRUCTIONS, MAX_MEMORY_PAGES, MemLength, MemPtr, ServiceError,
-    VMHooksEarlyExit, VMHooksLegacy,
+    BreakpointValueLegacy, COMPILATION_FAILED, CompilationOptionsLegacy, ExecutorError,
+    InstanceConfig, InstanceLegacy, MAX_MEMORY_GROW_INSTRUCTIONS, MAX_MEMORY_PAGES, MemLength,
+    MemPtr, ServiceError, VMHooksEarlyExit, VMHooksLegacy,
 };
 use crate::wasmer_export_rules::check_exported_function_names;
 use crate::wasmer_instance_cache::{check_cache_header, encode_cache, with_aligned};
@@ -16,6 +16,7 @@ use crate::{
 use log::trace;
 
 use std::cell::RefCell;
+use std::panic::AssertUnwindSafe;
 use std::sync::Mutex;
 use std::{rc::Rc, sync::Arc};
 use wasmer::{CompilerConfig, Extern, Module, Store};
@@ -89,7 +90,7 @@ impl WasmerInstance {
         // `from_binary`, not `new`: no format conversion, the bytes compiled are the bytes the
         // prepass checked.
         trace!("Compiling module ...");
-        let module = Module::from_binary(&store, &wasm_bytes)?;
+        let module = compile_module(&store, &wasm_bytes, &config)?;
 
         // Create an empty import object.
         trace!("Generating imports ...");
@@ -225,6 +226,30 @@ fn get_memories(wasmer_instance: &wasmer::Instance) -> Vec<(&String, &wasmer::Me
 
 /// Copies the executor's current config. The instance is compiled from, and keeps, this copy, so
 /// that what it records is exactly what it was compiled with.
+/// `Module::from_binary`, with the error of `uniform_compile_error`: whatever the compiler says, or
+/// a panic of it (Singlepass compiles the functions in parallel: which error, or which panic, comes
+/// back depends on the threads), the module is refused with [`COMPILATION_FAILED`].
+fn compile_module(
+    store: &Store,
+    wasm_bytes: &[u8],
+    config: &InstanceConfig,
+) -> Result<Module, ExecutorError> {
+    if !config.uniform_compile_error {
+        return Ok(Module::from_binary(store, wasm_bytes)?);
+    }
+    match std::panic::catch_unwind(AssertUnwindSafe(|| Module::from_binary(store, wasm_bytes))) {
+        Ok(Ok(module)) => Ok(module),
+        Ok(Err(error)) => {
+            trace!("Compilation failed ({error}), rejecting");
+            Err(Box::new(ServiceError::new(COMPILATION_FAILED)))
+        }
+        Err(_) => {
+            trace!("Compilation panicked, rejecting");
+            Err(Box::new(ServiceError::new(COMPILATION_FAILED)))
+        }
+    }
+}
+
 fn snapshot_instance_config(
     instance_config: &Mutex<InstanceConfig>,
 ) -> Result<Arc<InstanceConfig>, ExecutorError> {

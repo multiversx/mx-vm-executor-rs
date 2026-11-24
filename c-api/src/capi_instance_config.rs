@@ -29,6 +29,7 @@ pub struct vm_exec_instance_config_t {
     pub disallow_float_declarations: bool,
     pub disallow_text_format: bool,
     pub stack_model_version: u32,
+    pub uniform_compile_error: bool,
 }
 
 impl vm_exec_instance_config_t {
@@ -62,6 +63,7 @@ impl vm_exec_instance_config_t {
             disallow_float_declarations: self.disallow_float_declarations,
             disallow_text_format: self.disallow_text_format,
             stack_model_version,
+            uniform_compile_error: self.uniform_compile_error,
         })
     }
 }
@@ -140,11 +142,17 @@ mod tests {
                 offset_of!(C, stack_model_version),
                 opcode_cost + 32,
             ),
+            (
+                "uniform_compile_error",
+                offset_of!(C, uniform_compile_error),
+                opcode_cost + 36,
+            ),
+            // 3 bytes of padding
         ];
         for (field, offset, expected) in offsets {
             assert_eq!(offset, expected, "offset of {field}");
         }
-        assert_eq!(size_of::<C>(), opcode_cost + 36);
+        assert_eq!(size_of::<C>(), opcode_cost + 40);
     }
 
     fn c_config() -> vm_exec_instance_config_t {
@@ -158,6 +166,7 @@ mod tests {
             disallow_float_declarations: true,
             disallow_text_format: true,
             stack_model_version: 1,
+            uniform_compile_error: true,
             meter_locals_per_function: true,
             unmetered_locals: 2,
             local_allocate_cost: 6,
@@ -178,6 +187,7 @@ mod tests {
         assert!(config.disallow_float_declarations);
         assert!(config.disallow_text_format);
         assert_eq!(config.stack_model_version, StackModelVersion::V1_0);
+        assert!(config.uniform_compile_error);
         assert!(config.meter_locals_per_function);
         assert_eq!(config.unmetered_locals, 2);
         assert_eq!(config.local_allocate_cost, 6);

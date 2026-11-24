@@ -90,7 +90,21 @@ pub struct InstanceConfig {
     /// budget also bounds the depth, since every frame weighs at least the base weight of the model.
     /// The model is generated code, selected by its version.
     pub stack_model_version: StackModelVersion,
+
+    /// When set, a module that fails to compile is refused with one fixed error,
+    /// [`COMPILATION_FAILED`], whatever the reason: a validation error, a refusal of a middleware
+    /// or of the code generator, a panic of the compiler. The details are only logged.
+    ///
+    /// Singlepass compiles the functions of a module in parallel, and when several fail, which
+    /// error it returns depends on the threads; the error text, which the host may pass on to
+    /// contracts, must not. When not set (the legacy behaviour), the compiler's error is returned
+    /// as it is, and a compiler panic is not caught. The checks that run before compiling (the
+    /// prepass) and instantiation are not affected: their errors are deterministic.
+    pub uniform_compile_error: bool,
 }
+
+/// The error of a module that fails to compile, with [`InstanceConfig::uniform_compile_error`].
+pub const COMPILATION_FAILED: &str = "contract compilation failed";
 
 impl InstanceConfig {
     /// A deterministic byte encoding of the whole config.
@@ -115,6 +129,7 @@ impl InstanceConfig {
         out.push(self.disallow_float_declarations as u8);
         out.push(self.disallow_text_format as u8);
         out.extend_from_slice(&self.stack_model_version.to_u32().to_le_bytes());
+        out.push(self.uniform_compile_error as u8);
         out
     }
 }
@@ -135,6 +150,7 @@ impl Default for InstanceConfig {
             disallow_float_declarations: false,
             disallow_text_format: false,
             stack_model_version: StackModelVersion::Unconstrained,
+            uniform_compile_error: false,
         }
     }
 }

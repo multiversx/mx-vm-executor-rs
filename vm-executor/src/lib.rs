@@ -21,7 +21,7 @@ pub use contract_limits::*;
 pub use executor::ExecutorLegacy;
 pub use function_names::*;
 pub use instance::InstanceLegacy;
-pub use instance_config::InstanceConfig;
+pub use instance_config::{COMPILATION_FAILED, InstanceConfig};
 pub use missing_wasm::{MissingWasmError, check_missing_wasm};
 pub use new_traits::*;
 pub use opcode_cost::OpcodeCost;
