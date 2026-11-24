@@ -45,6 +45,14 @@
 //!   of the Go VM validator (`verifyTableSection`, `verifyImportSection`), which applies them on
 //!   deploy and upgrade only.
 //!
+//! * the **function limits** of the stack model (`FunctionLimits`), when the stack model is on:
+//!   every function must be at most `max_frame_weight` heavy (so that no frame that can run,
+//!   the entry function included, is larger than the budget), have at most `max_control_depth`
+//!   blocks open at once, and hold at most `max_open_block_state` in its open blocks (Singlepass
+//!   copies its machine state at every block and keeps the copy until the block ends, so this
+//!   bounds the memory of the compilation). They are checked while the frame weights are computed,
+//!   and the module is refused at the first function over a limit.
+//!
 //! What it learns is returned as a [`PrepassResult`]: for now the [`StackLimitPlan`], which says
 //! whether the stack limit is off (`StackModelVersion::Unconstrained`), or on with the stack model
 //! and the frame weight of every function of the module (see `wasmer_stack_frames`), computed in
@@ -59,10 +67,10 @@
 //! Sections the checks do not read (exports, data, ...) are only framed by the parser;
 //! their content is validated by the compiler, which compiles exactly these bytes.
 
-use crate::executor_interface::ModuleStackModel;
 use crate::executor_interface::{
     ExecutorError, InstanceConfig, MAX_TABLE_ELEMENTS, ServiceError, StackModelVersion,
 };
+use crate::executor_interface::{ModuleStackModel, StackModelError};
 use crate::wasmer_stack_frames::FrameTableBuilderAdapter;
 use crate::{Cost, get_opcode_cost};
 use log::trace;
@@ -89,6 +97,9 @@ pub(crate) const NOT_BINARY_WASM: &str =
     "contract code is not a binary WebAssembly module (magic and version 1 expected)";
 
 pub(crate) const MALFORMED_MODULE: &str = "malformed contract code";
+
+pub(crate) const FUNCTION_OVER_LIMIT: &str =
+    "contract function is over the limits of the stack model";
 
 pub(crate) const NO_FRAME_WEIGHTS: &str =
     "no frame weights for the contract: stack limits cannot be applied";
@@ -155,6 +166,11 @@ fn reject_malformed(error: impl std::fmt::Display) -> ExecutorError {
 fn reject_no_frame_weights(message: &dyn std::fmt::Display) -> ExecutorError {
     trace!("No frame weights for the module ({message}), rejecting");
     format!("{NO_FRAME_WEIGHTS} ({message})").into()
+}
+
+fn reject_function_over_limit(error: &StackModelError) -> ExecutorError {
+    trace!("Smart contract has a function over the limits ({error}), rejecting");
+    format!("{FUNCTION_OVER_LIMIT}: {error}").into()
 }
 
 fn reject_ref_types() -> ExecutorError {
@@ -333,9 +349,13 @@ pub(crate) fn prepass_module(
                     }
                 }
                 if let Some(weights) = frame_weights.as_mut()
-                    && let Err(message) = weights.add_body(&body)
+                    && let Err(error) = weights.add_body(&body)
                 {
-                    frame_weights_error = Some(message.to_string());
+                    // a valid module that the limits refuse: no point reading further
+                    if error.is_limit_exceeded() {
+                        return Err(reject_function_over_limit(&error));
+                    }
+                    frame_weights_error = Some(error.to_string());
                     frame_weights = None;
                 }
             }

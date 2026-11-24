@@ -5,7 +5,8 @@
 //!
 //! Nothing in this module depends on an engine or on a wasm parser:
 //!
-//! * [`StackModel`]: the constants of a version (generated, see `model_versions.rs`).
+//! * [`StackModel`]: the constants of a version (generated, see `model_versions.rs`), with the
+//!   [`FunctionLimits`] that every function of a module must keep to.
 //! * [`StackEffect`]: how an operator changes the operand stack. The table from operators to
 //!   effects is generated too, but it is keyed by the engine's operator type, so it lives with the
 //!   engine.
@@ -21,6 +22,6 @@ mod model_versions;
 mod version;
 
 pub use frame_table::{FrameTable, ModuleStackModel};
-pub use frame_table_builder::{BlockType, FrameTableBuilder, StackModelError};
-pub use model::{StackEffect, StackModel};
+pub use frame_table_builder::{BlockType, FrameTableBuilder, FunctionLimit, StackModelError};
+pub use model::{FunctionLimits, StackEffect, StackModel};
 pub use version::StackModelVersion;

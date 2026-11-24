@@ -4,7 +4,7 @@
 // !!!!!!!!!!!!!!!!!!!!!! AUTO-GENERATED FILE !!!!!!!!!!!!!!!!!!!!!!
 // !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 
-use super::{StackModel, StackModelVersion};
+use super::{FunctionLimits, StackModel, StackModelVersion};
 
 impl StackModel {
     /// The model of a version, or `None` when stack tracking is disabled.
@@ -13,6 +13,11 @@ impl StackModel {
             StackModelVersion::Unconstrained => None,
             StackModelVersion::V1_0 => Some(StackModel {
                 max_weight: 262144,
+                limits: FunctionLimits {
+                    max_frame_weight: 65536,
+                    max_control_depth: 1024,
+                    max_open_block_state: 262144,
+                },
                 frame_base: 80,
                 frame_per_param: 16,
                 frame_per_local: 8,

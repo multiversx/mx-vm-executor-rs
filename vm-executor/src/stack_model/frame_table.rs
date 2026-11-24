@@ -1,3 +1,5 @@
+#[cfg(test)]
+use super::FunctionLimits;
 use super::StackModel;
 
 /// The frame weights of a module, one per defined function, in code section order.
@@ -24,7 +26,9 @@ pub struct ModuleStackModel {
 
 impl ModuleStackModel {
     /// The frame weight over which a call traps: the budget minus the allowance, so that the
-    /// counted frames plus any one running frame stay inside the budget.
+    /// counted frames plus any one running frame stay inside the budget. The prepass refuses a
+    /// function heavier than `max_frame_weight`, which is at most `max_weight`, so this does not
+    /// saturate for a module that passed it.
     pub fn weight_limit(&self) -> u64 {
         self.model
             .max_weight
@@ -40,6 +44,7 @@ mod tests {
         ModuleStackModel {
             model: StackModel {
                 max_weight,
+                limits: FunctionLimits::NONE,
                 frame_base: 0,
                 frame_per_param: 0,
                 frame_per_local: 0,

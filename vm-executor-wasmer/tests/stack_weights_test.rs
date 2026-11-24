@@ -11,7 +11,7 @@
 //!   code pool: `ORACLE_WASM_DIR=<dir with .wasm files> cargo test --release --test stack_weights_test
 //!   oracle_over_a_directory -- --ignored --nocapture` (`ORACLE_LIMIT` caps the number of files).
 
-use multiversx_chain_vm_executor::{StackModel, StackModelVersion};
+use multiversx_chain_vm_executor::{FunctionLimits, StackModel, StackModelVersion};
 use multiversx_chain_vm_executor_wasmer::{frame_weights, frame_weights_with_model};
 use wasmparser_oracle as oracle;
 
@@ -225,6 +225,7 @@ fn oracle_heights(wasm: &[u8]) -> Option<Vec<u64>> {
 fn height_model() -> StackModel {
     StackModel {
         max_weight: 0,
+        limits: FunctionLimits::NONE,
         frame_base: 0,
         frame_per_param: 0,
         frame_per_local: 0,

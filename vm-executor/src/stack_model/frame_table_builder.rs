@@ -1,20 +1,68 @@
 use super::{FrameTable, StackModel, StackModelVersion};
 
-/// A module that the frame weights cannot be computed for: malformed, or not in the order the
-/// builder expects. The engine's own validation rejects such modules; the builder never panics on
-/// them.
+/// One of the [`FunctionLimits`](super::FunctionLimits).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FunctionLimit {
+    FrameWeight,
+    ControlDepth,
+    OpenBlockState,
+}
+
+impl FunctionLimit {
+    fn name(self) -> &'static str {
+        match self {
+            FunctionLimit::FrameWeight => "frame weight",
+            FunctionLimit::ControlDepth => "control depth",
+            FunctionLimit::OpenBlockState => "open block state",
+        }
+    }
+}
+
+/// Why the builder refused a module. The builder never panics on its input.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StackModelError(String);
+pub enum StackModelError {
+    /// The frame weights cannot be computed: the module is malformed, or not fed in the order the
+    /// builder expects. The engine's own validation rejects such modules.
+    Malformed(String),
+    /// A function is over one of the limits of the model: a valid module, refused by consensus.
+    LimitExceeded {
+        /// Index of the function among the defined functions, in code section order.
+        function: usize,
+        limit: FunctionLimit,
+        value: u64,
+        max: u64,
+    },
+}
 
 impl StackModelError {
+    pub fn malformed(message: impl Into<String>) -> Self {
+        StackModelError::Malformed(message.into())
+    }
+
     fn new(message: impl Into<String>) -> Self {
-        StackModelError(message.into())
+        Self::malformed(message)
+    }
+
+    pub fn is_limit_exceeded(&self) -> bool {
+        matches!(self, StackModelError::LimitExceeded { .. })
     }
 }
 
 impl std::fmt::Display for StackModelError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
+        match self {
+            StackModelError::Malformed(message) => f.write_str(message),
+            StackModelError::LimitExceeded {
+                function,
+                limit,
+                value,
+                max,
+            } => write!(
+                f,
+                "function {function}: {} {value} is over the limit of {max}",
+                limit.name()
+            ),
+        }
     }
 }
 
@@ -48,6 +96,9 @@ struct Frame {
     /// Whether the code that opened the block was reachable. When it was not, nothing inside the
     /// block counts either.
     entry_reachable: bool,
+    /// What the block holds while it is open (see [`FunctionLimits::max_open_block_state`](super::FunctionLimits::max_open_block_state)), 0 for
+    /// a block opened in unreachable code.
+    state: u64,
 }
 
 /// A function body being fed.
@@ -60,6 +111,8 @@ struct OpenFunction {
     reachable: bool,
     /// The function body is the outermost block.
     frames: Vec<Frame>,
+    /// The sum of the `state` of the open blocks.
+    open_block_state: u64,
 }
 
 /// Computes the [`FrameTable`] of a module from what the engine reads of it, in order:
@@ -73,6 +126,10 @@ struct OpenFunction {
 ///
 /// Reachable heights only: after `branch` the code up to the end of the block is unreachable, and
 /// the builder ignores it (but keeps track of the blocks opened in it).
+///
+/// It also checks every function against the [`FunctionLimits`](super::FunctionLimits) of the model, as soon as a limit
+/// is crossed (the depth and the open block state at the block that crosses it, the frame weight at
+/// the end of the function), with a [`StackModelError::LimitExceeded`].
 #[derive(Debug)]
 pub struct FrameTableBuilder {
     model: StackModel,
@@ -144,7 +201,9 @@ impl FrameTableBuilder {
                 params: 0,
                 results: signature.results,
                 entry_reachable: true,
+                state: 0,
             }],
+            open_block_state: 0,
         });
         Ok(())
     }
@@ -192,13 +251,14 @@ impl FrameTableBuilder {
             .frames
             .pop()
             .ok_or_else(|| StackModelError::new("`end` outside of a block"))?;
+        function.open_block_state -= frame.state;
         function.reachable = frame.entry_reachable;
         if function.reachable {
             function.height = frame.base + frame.results;
             function.hmax = function.hmax.max(function.height);
         }
         if function.frames.is_empty() {
-            self.finish_function();
+            self.finish_function()?;
         }
         Ok(())
     }
@@ -246,8 +306,14 @@ impl FrameTableBuilder {
 
     fn open_block(&mut self, ty: BlockType, pops_condition: bool) -> Result<(), StackModelError> {
         let arity = self.block_arity(ty)?;
+        let limits = self.model.limits;
+        let function_index = self.weights.len();
         let function = self.function()?;
         if function.reachable {
+            // the state that the compiler copies: what is live before the block operator
+            let state = (function.params as u64)
+                .saturating_add(function.locals)
+                .saturating_add(function.height as u64);
             if pops_condition {
                 function.height = pop(function.height, 1)?;
             }
@@ -257,16 +323,32 @@ impl FrameTableBuilder {
                 params: arity.params,
                 results: arity.results,
                 entry_reachable: true,
+                state,
             });
+            function.open_block_state = function.open_block_state.saturating_add(state);
         } else {
             function.frames.push(Frame {
                 base: 0,
                 params: arity.params,
                 results: arity.results,
                 entry_reachable: false,
+                state: 0,
             });
         }
-        Ok(())
+        // the function body is the outermost frame, and is not counted
+        let depth = function.frames.len() as u64 - 1;
+        check_limit(
+            function_index,
+            FunctionLimit::ControlDepth,
+            depth,
+            limits.max_control_depth,
+        )?;
+        check_limit(
+            function_index,
+            FunctionLimit::OpenBlockState,
+            function.open_block_state,
+            limits.max_open_block_state,
+        )
     }
 
     fn call_arity(&mut self, arity: Arity, extra_pops: u32) -> Result<(), StackModelError> {
@@ -278,7 +360,7 @@ impl FrameTableBuilder {
         Ok(())
     }
 
-    fn finish_function(&mut self) {
+    fn finish_function(&mut self) -> Result<(), StackModelError> {
         if let Some(function) = self.open.take() {
             let model = &self.model;
             let weight = model
@@ -286,8 +368,15 @@ impl FrameTableBuilder {
                 .saturating_add(model.frame_per_param.saturating_mul(function.params as u64))
                 .saturating_add(model.frame_per_local.saturating_mul(function.locals))
                 .saturating_add(model.frame_per_value.saturating_mul(function.hmax as u64));
+            check_limit(
+                self.weights.len(),
+                FunctionLimit::FrameWeight,
+                weight,
+                model.limits.max_frame_weight,
+            )?;
             self.weights.push(weight);
         }
+        Ok(())
     }
 
     fn arity(&self, type_index: u32) -> Result<Arity, StackModelError> {
@@ -327,6 +416,23 @@ impl FrameTableBuilder {
     }
 }
 
+fn check_limit(
+    function: usize,
+    limit: FunctionLimit,
+    value: u64,
+    max: u64,
+) -> Result<(), StackModelError> {
+    if value > max {
+        return Err(StackModelError::LimitExceeded {
+            function,
+            limit,
+            value,
+            max,
+        });
+    }
+    Ok(())
+}
+
 /// `height - count`, as an error instead of an underflow.
 fn pop(height: u32, count: u32) -> Result<u32, StackModelError> {
     height
@@ -337,11 +443,13 @@ fn pop(height: u32, count: u32) -> Result<u32, StackModelError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::FunctionLimits;
 
     /// A model with round numbers, so that expectations are easy to read: a weight is
     /// `1000 + 100 * params + 10 * locals + hmax`.
     const MODEL: StackModel = StackModel {
         max_weight: 0,
+        limits: FunctionLimits::NONE,
         frame_base: 1000,
         frame_per_param: 100,
         frame_per_local: 10,
@@ -620,5 +728,191 @@ mod tests {
     fn huge_counts_do_not_overflow() {
         let w = single(0, 0, u64::MAX, |b| b.end().unwrap());
         assert_eq!(w, u64::MAX);
+    }
+
+    /// A builder of the round-number model with these limits, and one function of no params.
+    fn limited(limits: FunctionLimits, locals: u64) -> FrameTableBuilder {
+        let mut b = FrameTableBuilder::with_model(StackModel { limits, ..MODEL });
+        b.add_type(0, 0);
+        b.add_defined_function(0);
+        b.begin_function(locals).unwrap();
+        b
+    }
+
+    fn exceeded(limit: FunctionLimit, value: u64, max: u64) -> StackModelError {
+        StackModelError::LimitExceeded {
+            function: 0,
+            limit,
+            value,
+            max,
+        }
+    }
+
+    #[test]
+    fn a_function_at_the_frame_weight_limit_passes_and_one_over_is_refused() {
+        let limits = |max_frame_weight| FunctionLimits {
+            max_frame_weight,
+            ..FunctionLimits::NONE
+        };
+        let mut b = limited(limits(weight(0, 2, 0)), 2);
+        b.end().unwrap();
+        assert_eq!(b.finish().unwrap().weights, vec![weight(0, 2, 0)]);
+
+        let mut b = limited(limits(weight(0, 2, 0) - 1), 2);
+        let error = b.end().unwrap_err();
+        assert_eq!(
+            error,
+            exceeded(
+                FunctionLimit::FrameWeight,
+                weight(0, 2, 0),
+                weight(0, 2, 0) - 1
+            )
+        );
+        assert!(error.is_limit_exceeded());
+    }
+
+    #[test]
+    fn the_operand_height_counts_towards_the_frame_weight_limit() {
+        let limits = FunctionLimits {
+            max_frame_weight: weight(0, 0, 3),
+            ..FunctionLimits::NONE
+        };
+        let mut b = limited(limits, 0);
+        b.fixed(0, 4).unwrap();
+        b.fixed(4, 0).unwrap();
+        assert_eq!(
+            b.end().unwrap_err(),
+            exceeded(FunctionLimit::FrameWeight, weight(0, 0, 4), weight(0, 0, 3))
+        );
+    }
+
+    #[test]
+    fn the_control_depth_limit_counts_open_blocks_not_the_body() {
+        let limits = FunctionLimits {
+            max_control_depth: 2,
+            ..FunctionLimits::NONE
+        };
+        // two levels, twice, and an unreachable-free sibling: at the limit
+        let mut b = limited(limits, 0);
+        for _ in 0..2 {
+            b.block(BlockType::Empty).unwrap();
+            b.loop_(BlockType::Empty).unwrap();
+            b.end().unwrap();
+            b.end().unwrap();
+        }
+        b.end().unwrap();
+        b.finish().unwrap();
+
+        // a third level is refused at the block that opens it
+        let mut b = limited(limits, 0);
+        b.block(BlockType::Empty).unwrap();
+        b.fixed(0, 1).unwrap();
+        b.if_(BlockType::Empty).unwrap();
+        b.fixed(0, 1).unwrap();
+        assert_eq!(
+            b.if_(BlockType::Empty).unwrap_err(),
+            exceeded(FunctionLimit::ControlDepth, 3, 2)
+        );
+    }
+
+    #[test]
+    fn blocks_in_unreachable_code_count_towards_the_depth() {
+        let limits = FunctionLimits {
+            max_control_depth: 1,
+            ..FunctionLimits::NONE
+        };
+        let mut b = limited(limits, 0);
+        b.branch().unwrap();
+        b.block(BlockType::Empty).unwrap();
+        assert_eq!(
+            b.block(BlockType::Empty).unwrap_err(),
+            exceeded(FunctionLimit::ControlDepth, 2, 1)
+        );
+    }
+
+    #[test]
+    fn open_block_state_is_held_until_the_matching_end() {
+        // 3 locals; the inner block is opened with 2 values live: 3 + (3 + 2) = 8 at once
+        let limits = |max_open_block_state| FunctionLimits {
+            max_open_block_state,
+            ..FunctionLimits::NONE
+        };
+        let feed = |b: &mut FrameTableBuilder| -> Result<(), StackModelError> {
+            b.block(BlockType::Empty)?;
+            b.fixed(0, 2)?;
+            b.block(BlockType::Empty)?;
+            b.end()?;
+            b.fixed(2, 0)?;
+            b.end()?;
+            // after both ended, a sibling holds 3 again, not 3 + 8
+            b.block(BlockType::Empty)?;
+            b.block(BlockType::Empty)?;
+            b.end()?;
+            b.end()?;
+            b.end()
+        };
+        let mut b = limited(limits(8), 3);
+        feed(&mut b).unwrap();
+        b.finish().unwrap();
+
+        let mut b = limited(limits(7), 3);
+        assert_eq!(
+            feed(&mut b).unwrap_err(),
+            exceeded(FunctionLimit::OpenBlockState, 8, 7)
+        );
+    }
+
+    #[test]
+    fn open_block_state_counts_the_condition_of_an_if_and_skips_unreachable_blocks() {
+        let limits = FunctionLimits {
+            max_open_block_state: 1,
+            ..FunctionLimits::NONE
+        };
+        // the condition is live before the `if`: state 1
+        let mut b = limited(limits, 0);
+        b.fixed(0, 1).unwrap();
+        b.if_(BlockType::Empty).unwrap();
+        // unreachable blocks hold nothing, the compiler does not copy anything for them
+        b.branch().unwrap();
+        for _ in 0..5 {
+            b.block(BlockType::Empty).unwrap();
+        }
+        for _ in 0..6 {
+            b.end().unwrap();
+        }
+        b.end().unwrap();
+        b.finish().unwrap();
+    }
+
+    #[test]
+    fn the_limit_names_the_function() {
+        let mut b = FrameTableBuilder::with_model(StackModel {
+            limits: FunctionLimits {
+                max_frame_weight: weight(0, 0, 0),
+                ..FunctionLimits::NONE
+            },
+            ..MODEL
+        });
+        b.add_type(0, 0);
+        b.add_defined_function(0);
+        b.add_defined_function(0);
+        b.begin_function(0).unwrap();
+        b.end().unwrap();
+        b.begin_function(1).unwrap();
+        let error = b.end().unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "function 1: frame weight {} is over the limit of {}",
+                weight(0, 1, 0),
+                weight(0, 0, 0)
+            )
+        );
+    }
+
+    #[test]
+    fn every_version_fits_its_heaviest_frame_in_the_budget() {
+        let model = StackModel::of_version(StackModelVersion::V1_0).unwrap();
+        assert!(model.limits.max_frame_weight <= model.max_weight);
     }
 }

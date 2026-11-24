@@ -8,7 +8,8 @@
 //! Two measurements, none of which overflows:
 //! * the stack that each level of nested calls adds (a deeper nesting minus a shallower one);
 //! * the peak of compiling a module in the host function (painted stack), for modules of a few
-//!   shapes. `FUZZ_WASM=<path>[,<path>...]` adds real contracts.
+//!   shapes, the largest that the function limits of the model admit (control depth, locals, open
+//!   block state). `FUZZ_WASM=<path>[,<path>...]` adds real contracts.
 //!
 //! `cargo test --release --test host_call_weight -- --nocapture`
 
@@ -17,6 +18,13 @@ use stack_weight_fuzz::engine::{Engine, bytes_per_nested_call};
 use stack_weight_fuzz::engine_wasmer2::Wasmer2;
 
 fn modules() -> Vec<(String, Vec<u8>)> {
+    let limits = StackModel::of_version(StackModelVersion::V1_0)
+        .unwrap()
+        .limits;
+    let depth = limits.max_control_depth as usize;
+    let locals = 3990;
+    // nested blocks that each hold all the locals, as many as the open block state allows
+    let state_depth = limits.max_open_block_state as usize / locals;
     let wat = |name: &str, text: String| {
         (
             name.to_owned(),
@@ -27,36 +35,46 @@ fn modules() -> Vec<(String, Vec<u8>)> {
     let mut modules = vec![
         wat("empty contract", format!("(module {prelude})")),
         wat(
-            "3000 nested blocks",
+            &format!("{depth} nested blocks"),
             format!(
                 "(module {prelude} (func {}nop{}))",
-                "(block ".repeat(3000),
-                ")".repeat(3000)
+                "(block ".repeat(depth),
+                ")".repeat(depth)
             ),
         ),
         wat(
             "4000 locals, long body",
             format!(
                 "(module {prelude} (func (param i64 i64) (local {}) {}))",
-                "i64 ".repeat(3990),
+                "i64 ".repeat(locals),
                 "local.get 0 local.get 1 i64.add drop ".repeat(20000)
             ),
         ),
         // a module of one function is compiled on the calling thread (more functions are compiled
         // by the worker threads of the compiler), so these are the worst cases for the host stack
         wat(
-            "one function, 3000 nested blocks",
+            &format!("one function, {depth} nested blocks"),
             format!(
                 "(module (memory 1) (export \"memory\" (memory 0)) (func (export \"init\") {}nop{}))",
-                "(block ".repeat(3000),
-                ")".repeat(3000)
+                "(block ".repeat(depth),
+                ")".repeat(depth)
+            ),
+        ),
+        wat(
+            &format!("one function, {locals} locals, {state_depth} nested blocks"),
+            format!(
+                "(module (memory 1) (export \"memory\" (memory 0)) (func (export \"init\") (local {}) {}{}{}))",
+                "i64 ".repeat(locals),
+                "(block ".repeat(state_depth),
+                "local.get 0 local.get 1 i64.add drop ".repeat(20000),
+                ")".repeat(state_depth)
             ),
         ),
         wat(
             "one function, 4000 locals, long body",
             format!(
                 "(module (memory 1) (export \"memory\" (memory 0)) (func (export \"init\") (local {}) {}))",
-                "i64 ".repeat(3990),
+                "i64 ".repeat(locals),
                 "local.get 0 local.get 1 i64.add drop ".repeat(20000)
             ),
         ),

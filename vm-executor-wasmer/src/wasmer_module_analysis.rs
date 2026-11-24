@@ -17,20 +17,25 @@ pub fn run_prepass(wasm: &[u8], instance_config: &InstanceConfig) -> Result<(), 
 
 /// The frame weight of every defined function of the module, in the order of the code section,
 /// under the stack model of the version. An error for `Unconstrained` (there is no model), for
-/// malformed bytes, and for an operator without a stack effect.
+/// malformed bytes, for an operator without a stack effect, and for a function over the limits of
+/// the model.
 pub fn frame_weights(wasm: &[u8], version: StackModelVersion) -> Result<Vec<u64>, String> {
     let adapter = FrameTableBuilderAdapter::new(version).ok_or("the stack model is off")?;
-    Ok(weigh_module(adapter, wasm)?.frame_table.weights)
+    weigh_module(adapter, wasm)
+        .map(|module| module.frame_table.weights)
+        .map_err(|e| e.to_string())
 }
 
 /// Like [`frame_weights`], with a model of the caller instead of the released one. `version` selects
 /// the table of stack effects. Used to read the operand stack height itself (a model whose only
-/// non-zero constant is `frame_per_value`).
+/// non-zero constant is `frame_per_value`, and `FunctionLimits::NONE`).
 pub fn frame_weights_with_model(
     wasm: &[u8],
     version: StackModelVersion,
     model: StackModel,
 ) -> Result<Vec<u64>, String> {
     let adapter = FrameTableBuilderAdapter::with_model(version, model);
-    Ok(weigh_module(adapter, wasm)?.frame_table.weights)
+    weigh_module(adapter, wasm)
+        .map(|module| module.frame_table.weights)
+        .map_err(|e| e.to_string())
 }

@@ -8,10 +8,11 @@
 //!
 //! The module is expected to be valid. For anything that is not, the functions return an error
 //! (never panic): the compiler's own validation rejects such modules, and a module without a frame
-//! table is never compiled with stack limits on.
+//! table is never compiled with stack limits on. A valid module with a function over the limits of
+//! the model gets a `StackModelError::LimitExceeded`, as soon as the limit is crossed.
 
 use crate::executor_interface::{
-    BlockType, FrameTableBuilder, ModuleStackModel, StackEffect, StackModelVersion,
+    BlockType, FrameTableBuilder, ModuleStackModel, StackEffect, StackModelError, StackModelVersion,
 };
 use crate::wasmer_stack_effects::stack_effect;
 use wasmparser::{
@@ -62,35 +63,34 @@ impl FrameTableBuilderAdapter {
     }
 
     /// Feeds the next function body of the code section.
-    pub(crate) fn add_body(&mut self, body: &FunctionBody) -> Result<(), String> {
+    pub(crate) fn add_body(&mut self, body: &FunctionBody) -> Result<(), StackModelError> {
         let locals = declared_locals(body)?;
-        self.builder
-            .begin_function(locals)
-            .map_err(|e| e.to_string())?;
+        self.builder.begin_function(locals)?;
         self.feed_operators(body)
     }
 
-    fn feed_operators(&mut self, body: &FunctionBody) -> Result<(), String> {
-        let mut operators = body.get_operators_reader().map_err(|e| e.to_string())?;
+    fn feed_operators(&mut self, body: &FunctionBody) -> Result<(), StackModelError> {
+        let mut operators = body.get_operators_reader().map_err(malformed)?;
         while !operators.eof() {
-            let operator = operators.read().map_err(|e| e.to_string())?;
+            let operator = operators.read().map_err(malformed)?;
             self.feed(&operator)?;
         }
         Ok(())
     }
 
     /// The table, once every body has been added.
-    pub(crate) fn finish(self) -> Result<ModuleStackModel, String> {
+    pub(crate) fn finish(self) -> Result<ModuleStackModel, StackModelError> {
         let model = *self.builder.model();
-        let frame_table = self.builder.finish().map_err(|e| e.to_string())?;
+        let frame_table = self.builder.finish()?;
         Ok(ModuleStackModel { model, frame_table })
     }
 
-    fn feed(&mut self, operator: &Operator) -> Result<(), String> {
-        let effect = stack_effect(self.version, operator)
-            .ok_or_else(|| format!("no stack effect for operator {operator:?}"))?;
+    fn feed(&mut self, operator: &Operator) -> Result<(), StackModelError> {
+        let effect = stack_effect(self.version, operator).ok_or_else(|| {
+            StackModelError::malformed(format!("no stack effect for operator {operator:?}"))
+        })?;
         let builder = &mut self.builder;
-        let result = match (effect, operator) {
+        match (effect, operator) {
             (StackEffect::Fixed { pops, pushes }, _) => builder.fixed(pops, pushes),
             (StackEffect::Block, Operator::Block { ty }) => builder.block(block_type(ty)),
             (StackEffect::Loop, Operator::Loop { ty }) => builder.loop_(block_type(ty)),
@@ -102,13 +102,10 @@ impl FrameTableBuilderAdapter {
             (StackEffect::CallIndirect, Operator::CallIndirect { index, .. }) => {
                 builder.call_indirect(*index)
             }
-            _ => {
-                return Err(format!(
-                    "stack effect {effect:?} does not match {operator:?}"
-                ));
-            }
-        };
-        result.map_err(|e| e.to_string())
+            _ => Err(StackModelError::malformed(format!(
+                "stack effect {effect:?} does not match {operator:?}"
+            ))),
+        }
     }
 }
 
@@ -116,12 +113,12 @@ impl FrameTableBuilderAdapter {
 pub(crate) fn weigh_module(
     mut adapter: FrameTableBuilderAdapter,
     wasm: &[u8],
-) -> Result<ModuleStackModel, String> {
+) -> Result<ModuleStackModel, StackModelError> {
     for payload in Parser::new(0).parse_all(wasm) {
-        match payload.map_err(|e| e.to_string())? {
+        match payload.map_err(malformed)? {
             Payload::TypeSection(mut reader) => {
                 for _ in 0..reader.get_count() {
-                    if let TypeDef::Func(f) = reader.read().map_err(|e| e.to_string())? {
+                    if let TypeDef::Func(f) = reader.read().map_err(malformed)? {
                         adapter.add_type(f.params.len(), f.returns.len());
                     }
                 }
@@ -129,7 +126,7 @@ pub(crate) fn weigh_module(
             Payload::ImportSection(mut reader) => {
                 for _ in 0..reader.get_count() {
                     if let ImportSectionEntryType::Function(t) =
-                        reader.read().map_err(|e| e.to_string())?.ty
+                        reader.read().map_err(malformed)?.ty
                     {
                         adapter.add_imported_function(t);
                     }
@@ -137,7 +134,7 @@ pub(crate) fn weigh_module(
             }
             Payload::FunctionSection(mut reader) => {
                 for _ in 0..reader.get_count() {
-                    adapter.add_defined_function(reader.read().map_err(|e| e.to_string())?);
+                    adapter.add_defined_function(reader.read().map_err(malformed)?);
                 }
             }
             Payload::CodeSectionEntry(body) => adapter.add_body(&body)?,
@@ -147,12 +144,17 @@ pub(crate) fn weigh_module(
     adapter.finish()
 }
 
+/// A parse error of the module.
+fn malformed(error: impl std::fmt::Display) -> StackModelError {
+    StackModelError::malformed(error.to_string())
+}
+
 /// The number of locals that a body declares (params excluded).
-fn declared_locals(body: &FunctionBody) -> Result<u64, String> {
-    let mut reader = body.get_locals_reader().map_err(|e| e.to_string())?;
+fn declared_locals(body: &FunctionBody) -> Result<u64, StackModelError> {
+    let mut reader = body.get_locals_reader().map_err(malformed)?;
     let mut locals: u64 = 0;
     for _ in 0..reader.get_count() {
-        let (count, _) = reader.read().map_err(|e| e.to_string())?;
+        let (count, _) = reader.read().map_err(malformed)?;
         locals = locals.saturating_add(count as u64);
     }
     Ok(locals)
@@ -169,13 +171,15 @@ fn block_type(ty: &TypeOrFuncType) -> BlockType {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::executor_interface::{FrameTable, StackModel};
+    use crate::executor_interface::{FrameTable, FunctionLimits, StackModel};
 
     /// The frame table of a wat module.
     fn table(wat: &str) -> Result<FrameTable, String> {
         let wasm = wat::parse_bytes(wat.as_bytes()).map_err(|e| e.to_string())?;
         let adapter = FrameTableBuilderAdapter::new(StackModelVersion::V1_0).unwrap();
-        weigh_module(adapter, &wasm).map(|module| module.frame_table)
+        weigh_module(adapter, &wasm)
+            .map(|module| module.frame_table)
+            .map_err(|e| e.to_string())
     }
 
     fn weight(params: u64, locals: u64, hmax: u64) -> u64 {
@@ -198,6 +202,11 @@ mod tests {
             StackModel::of_version(StackModelVersion::V1_0),
             Some(StackModel {
                 max_weight: 262144,
+                limits: FunctionLimits {
+                    max_frame_weight: 65536,
+                    max_control_depth: 1024,
+                    max_open_block_state: 262144,
+                },
                 frame_base: 80,
                 frame_per_param: 16,
                 frame_per_local: 8,
