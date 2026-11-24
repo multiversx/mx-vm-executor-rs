@@ -1,6 +1,7 @@
 pub mod new_traits;
 mod wasmer_breakpoints;
 mod wasmer_executor;
+mod wasmer_export_rules;
 mod wasmer_helpers;
 mod wasmer_imports;
 mod wasmer_instance;

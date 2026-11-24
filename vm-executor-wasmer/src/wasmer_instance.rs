@@ -3,6 +3,7 @@ use crate::executor_interface::{
     MAX_MEMORY_GROW_INSTRUCTIONS, MAX_MEMORY_PAGES, MemLength, MemPtr, ServiceError,
     VMHooksEarlyExit, VMHooksLegacy,
 };
+use crate::wasmer_export_rules::check_exported_function_names;
 use crate::wasmer_instance_cache::{check_cache_header, encode_cache, with_aligned};
 use crate::wasmer_module_prepass::{StackLimitPlan, binary_module, prepass_module};
 use crate::wasmer_opcode_trace::OpcodeTracer;
@@ -111,6 +112,9 @@ impl WasmerInstance {
         trace!("WasmerMemory size: {:#?}", memory.size());
         let memory_name = memories[0].0.clone();
 
+        // Last, where the host used to verify the code: see `wasmer_export_rules`.
+        check_exported_function_names(&wasmer_instance)?;
+
         Ok(WasmerInstance {
             wasmer_instance,
             memory_name,
@@ -169,6 +173,9 @@ impl WasmerInstance {
 
         trace!("WasmerMemory size: {:#?}", memory.size());
         let memory_name = memories[0].0.clone();
+
+        // Last, where the host used to verify the code: see `wasmer_export_rules`.
+        check_exported_function_names(&wasmer_instance)?;
 
         Ok(WasmerInstance {
             wasmer_instance,

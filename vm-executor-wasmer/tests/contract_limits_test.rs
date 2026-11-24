@@ -12,8 +12,9 @@ mod common;
 use common::{assert_rejected, compile_under_every_opcode_version as compile};
 use multiversx_chain_vm_executor::{
     CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, MAX_BR_TABLE_TARGETS,
-    MAX_DATA_SEGMENTS, MAX_FUNCTION_LOCALS, MAX_FUNCTION_PARAMS, MAX_FUNCTION_RESULTS,
-    MAX_FUNCTIONS, MAX_GLOBALS, MAX_NAME_BYTES, MAX_TYPES, VMHooksLegacyDefault,
+    MAX_DATA_SEGMENTS, MAX_FUNCTION_LOCALS, MAX_FUNCTION_NAME_LENGTH, MAX_FUNCTION_PARAMS,
+    MAX_FUNCTION_RESULTS, MAX_FUNCTIONS, MAX_GLOBALS, MAX_NAME_BYTES, MAX_TYPES,
+    VMHooksLegacyDefault,
 };
 use multiversx_chain_vm_executor_wasmer::WasmerExecutor;
 use wat::parse_bytes as wat2wasm;
@@ -216,18 +217,41 @@ fn data_segment_count_is_capped() {
 
 #[test]
 fn name_length_is_capped() {
-    let export = |bytes: u32| {
+    // a global is not an endpoint, so only the parser's limit applies to its name
+    let global_export = |bytes: u32| {
+        format!(
+            r#"(module
+  (func $init)
+  (global $g i32 (i32.const 0))
+  (memory 1)
+  (export "memory" (memory 0))
+  (export "init" (func $init))
+  (export "{}" (global $g)))"#,
+            "a".repeat(bytes as usize)
+        )
+    };
+    compile(&global_export(MAX_NAME_BYTES)).unwrap();
+    assert_rejected(
+        &global_export(MAX_NAME_BYTES + 1),
+        "string size out of bounds",
+    );
+
+    // the name of an endpoint is limited much lower, by the prepass (`check_function_name`)
+    let endpoint = |bytes: usize| {
         format!(
             r#"(module
   (func $init)
   (memory 1)
   (export "memory" (memory 0))
   (export "{}" (func $init)))"#,
-            "a".repeat(bytes as usize)
+            "a".repeat(bytes)
         )
     };
-    compile(&export(MAX_NAME_BYTES)).unwrap();
-    assert_rejected(&export(MAX_NAME_BYTES + 1), "string size out of bounds");
+    compile(&endpoint(MAX_FUNCTION_NAME_LENGTH - 1)).unwrap();
+    assert_rejected(
+        &endpoint(MAX_FUNCTION_NAME_LENGTH),
+        "invalid function (invalid name)",
+    );
 }
 
 /// Known gap: exports are not limited by count (the fork's `MAX_WASM_EXPORTS` only applies to

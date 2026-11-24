@@ -70,3 +70,31 @@ fn repeated_imports_count_as_functions() {
         "funcs count is out of bounds",
     );
 }
+
+/// The import object has the module `env` only: an import from any other module name is an unknown
+/// import, even for a name that exists in `env`.
+#[test]
+fn imports_from_other_modules_are_rejected() {
+    for module in ["foo", "", "ENV", "env2", "wasi_snapshot_preview1"] {
+        assert_rejected(
+            &with_imports(&format!(
+                r#"(import "{module}" "getGasLeft" (func (result i64)))"#
+            )),
+            "unknown import",
+        );
+    }
+}
+
+/// Exports and imports are separate namespaces in WebAssembly: an export may have the name of an
+/// import, also of an `env` hook, and it is the contract's own function that gets called.
+#[test]
+fn export_named_like_an_import_is_accepted() {
+    let wat = r#"(module
+  (import "env" "checkNoPayment" (func $checkNoPayment))
+  (func $own)
+  (memory 1)
+  (export "memory" (memory 0))
+  (export "init" (func $own))
+  (export "checkNoPayment" (func $own)))"#;
+    compile(wat).unwrap();
+}
