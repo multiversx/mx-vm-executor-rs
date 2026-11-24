@@ -53,6 +53,12 @@
 //!   bounds the memory of the compilation). They are checked while the frame weights are computed,
 //!   and the module is refused at the first function over a limit.
 //!
+//! * the **`memory.grow` count**: at most [`MAX_MEMORY_GROW_INSTRUCTIONS`] in the module, reachable
+//!   or not. The opcode control middleware counts them too, but its counter is shared by the
+//!   functions that Singlepass compiles in parallel, so which function crossed the limit, and so
+//!   which error came back when another function failed too, depended on the threads. The error
+//!   is the one the middleware raises ("memory.grow limit exceeded").
+//!
 //! What it learns is returned as a [`PrepassResult`]: for now the [`StackLimitPlan`], which says
 //! whether the stack limit is off (`StackModelVersion::Unconstrained`), or on with the stack model
 //! and the frame weight of every function of the module (see `wasmer_stack_frames`), computed in
@@ -68,9 +74,11 @@
 //! their content is validated by the compiler, which compiles exactly these bytes.
 
 use crate::executor_interface::{
-    ExecutorError, InstanceConfig, MAX_TABLE_ELEMENTS, ServiceError, StackModelVersion,
+    ExecutorError, InstanceConfig, MAX_MEMORY_GROW_INSTRUCTIONS, MAX_TABLE_ELEMENTS, ServiceError,
+    StackModelVersion,
 };
 use crate::executor_interface::{ModuleStackModel, StackModelError};
+use crate::wasmer_opcode_control::{MEMORY_GROW_LIMIT_EXCEEDED, MEMORY_GROW_LIMIT_MIDDLEWARE};
 use crate::wasmer_stack_frames::FrameTableBuilderAdapter;
 use crate::{Cost, get_opcode_cost};
 use log::trace;
@@ -229,6 +237,15 @@ pub(crate) struct PrepassResult {
     pub stack_limit: StackLimitPlan,
 }
 
+/// The error of the opcode control middleware for one `memory.grow` too many, so that the check
+/// reports the same text as before it existed.
+fn reject_memory_grow() -> ExecutorError {
+    trace!("Smart contract has too many memory.grow instructions, rejecting");
+    Box::new(CompileError::Wasm(WasmError::Middleware(
+        MiddlewareError::new(MEMORY_GROW_LIMIT_MIDDLEWARE, MEMORY_GROW_LIMIT_EXCEEDED),
+    )))
+}
+
 /// The binary module that the prepass checks and the compiler compiles.
 ///
 /// With `disallow_text_format`, bytes that do not start with the wasm magic and version 1 are
@@ -273,6 +290,7 @@ pub(crate) fn prepass_module(
     // `None` when the stack model is disabled, or after a failure
     let mut frame_weights = FrameTableBuilderAdapter::new(instance_config.stack_model_version);
     let mut frame_weights_error = None;
+    let mut memory_grow_count = 0usize;
 
     for payload in Parser::new(0).parse_all(wasm_bytes) {
         match read_or_reject(payload)? {
@@ -346,6 +364,12 @@ pub(crate) fn prepass_module(
                     }
                     if matches!(get_opcode_cost(&operator, instance_config), Cost::Illegal) {
                         return Err(reject_operator(&operator));
+                    }
+                    if matches!(operator, Operator::MemoryGrow { .. }) {
+                        memory_grow_count += 1;
+                        if memory_grow_count > MAX_MEMORY_GROW_INSTRUCTIONS {
+                            return Err(reject_memory_grow());
+                        }
                     }
                 }
                 if let Some(weights) = frame_weights.as_mut()
