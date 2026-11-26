@@ -1,5 +1,5 @@
 use crate::executor_interface::{
-    ExecutorLastError, ExecutorLegacy, ExecutorService, VMExecutorError, VMHooksLegacy,
+    ExecutorInitError, ExecutorLastError, ExecutorLegacy, ExecutorService, VMHooksLegacy,
 };
 use log::trace;
 
@@ -32,7 +32,7 @@ impl ExecutorService for BasicExecutorService {
     fn new_executor(
         &self,
         vm_hooks_builder: Box<dyn VMHooksLegacy>,
-    ) -> Result<Box<dyn ExecutorLegacy>, VMExecutorError> {
+    ) -> Result<Box<dyn ExecutorLegacy>, ExecutorInitError> {
         trace!("Initializing WasmerExecutor ...");
         Ok(Box::new(WasmerExecutor::new(vm_hooks_builder)))
     }

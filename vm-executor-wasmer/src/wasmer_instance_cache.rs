@@ -21,7 +21,7 @@
 
 use std::slice;
 
-use crate::executor_interface::{InstanceConfig, VMExecutorError};
+use crate::executor_interface::{InstanceConfig, InstanceCreationError};
 
 /// Identifies the format. The last byte is the format version: change it whenever the layout
 /// changes, so that entries in the old layout are rejected rather than misread.
@@ -57,26 +57,26 @@ pub(crate) fn encode_cache(instance_config: &InstanceConfig, module_bytes: &[u8]
 pub(crate) fn check_cache_header<'a>(
     cache_bytes: &'a [u8],
     instance_config: &InstanceConfig,
-) -> Result<&'a [u8], VMExecutorError> {
+) -> Result<&'a [u8], InstanceCreationError> {
     let Some(rest) = cache_bytes.strip_prefix(CACHE_MAGIC.as_slice()) else {
-        return Err(VMExecutorError::CacheHeaderMissing);
+        return Err(InstanceCreationError::CacheHeaderMissing);
     };
     let Some((length_bytes, rest)) = rest.split_at_checked(LENGTH_SIZE) else {
-        return Err(VMExecutorError::CacheHeaderTruncated);
+        return Err(InstanceCreationError::CacheHeaderTruncated);
     };
     let config_len = u32::from_le_bytes(length_bytes.try_into().unwrap()) as usize;
     let Some((config_bytes, rest)) = rest.split_at_checked(config_len) else {
-        return Err(VMExecutorError::CacheHeaderTruncated);
+        return Err(InstanceCreationError::CacheHeaderTruncated);
     };
     let Some((padding, module_bytes)) = rest.split_at_checked(padding_len(config_len)) else {
-        return Err(VMExecutorError::CacheHeaderTruncated);
+        return Err(InstanceCreationError::CacheHeaderTruncated);
     };
     if padding.iter().any(|&byte| byte != 0) {
-        return Err(VMExecutorError::CacheHeaderCorrupted);
+        return Err(InstanceCreationError::CacheHeaderCorrupted);
     }
 
     if config_bytes != instance_config.encode().as_slice() {
-        return Err(VMExecutorError::CacheConfigMismatch);
+        return Err(InstanceCreationError::CacheConfigMismatch);
     }
 
     Ok(module_bytes)

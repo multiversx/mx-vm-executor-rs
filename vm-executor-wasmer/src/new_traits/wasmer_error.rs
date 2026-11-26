@@ -1,4 +1,4 @@
-use crate::executor_interface::VMExecutorError;
+use crate::executor_interface::InstanceRuntimeError;
 use thiserror::Error;
 
 #[derive(Error, Debug)]
@@ -7,17 +7,17 @@ pub enum WasmerExecutorError {
     BadInstancePointer,
 
     #[error("get points used error: {0}")]
-    GetPointsUsed(VMExecutorError),
+    GetPointsUsed(InstanceRuntimeError),
 
     #[error("set points used error: {0}")]
-    SetPointsUsed(VMExecutorError),
+    SetPointsUsed(InstanceRuntimeError),
 
     #[error("set points limit error: {0}")]
-    SetPointsLimit(VMExecutorError),
+    SetPointsLimit(InstanceRuntimeError),
 
     #[error("instance call error: {0}")]
-    InstanceCall(VMExecutorError),
+    InstanceCall(InstanceRuntimeError),
 
     #[error("instance call error: {0}")]
-    WrappedInstance(VMExecutorError),
+    WrappedInstance(InstanceRuntimeError),
 }

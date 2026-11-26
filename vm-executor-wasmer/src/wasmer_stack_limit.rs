@@ -256,10 +256,10 @@ impl FunctionMiddleware for FunctionStackLimit {
 pub(crate) fn reset_stack_counters(
     instance: &Instance,
     version: StackModelVersion,
-) -> Result<(), crate::executor_interface::VMExecutorError> {
+) -> Result<(), crate::executor_interface::InstanceRuntimeError> {
     if version == StackModelVersion::Unconstrained {
         return Ok(());
     }
     set_global_value_u64(instance, STACK_WEIGHT, 0)
-        .map_err(crate::executor_interface::VMExecutorError::StackCounterReset)
+        .map_err(crate::executor_interface::InstanceRuntimeError::StackCounterReset)
 }

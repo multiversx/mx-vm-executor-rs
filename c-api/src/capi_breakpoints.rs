@@ -1,5 +1,5 @@
 use meta::capi_safe_unwind;
-use multiversx_chain_vm_executor::{InstanceLegacy, VMExecutorError};
+use multiversx_chain_vm_executor::{InstanceLegacy, InstanceRuntimeError};
 
 use crate::capi_instance::{CapiInstance, vm_exec_instance_t};
 use crate::service_singleton::with_service;
@@ -58,6 +58,6 @@ pub unsafe extern "C" fn vm_exec_instance_get_breakpoint_value(
 fn set_breakpoint_value_u64(
     instance: &dyn InstanceLegacy,
     value: u64,
-) -> Result<(), VMExecutorError> {
+) -> Result<(), InstanceRuntimeError> {
     instance.set_breakpoint_value(value.try_into()?)
 }

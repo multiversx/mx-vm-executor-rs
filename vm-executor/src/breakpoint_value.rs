@@ -36,7 +36,7 @@ impl BreakpointValueLegacy {
 }
 
 impl TryFrom<u64> for BreakpointValueLegacy {
-    type Error = crate::VMExecutorError;
+    type Error = crate::InstanceRuntimeError;
 
     fn try_from(value: u64) -> Result<Self, Self::Error> {
         match value {
@@ -47,7 +47,7 @@ impl TryFrom<u64> for BreakpointValueLegacy {
             4 => Ok(BreakpointValueLegacy::OutOfGas),
             5 => Ok(BreakpointValueLegacy::MemoryLimit),
             6 => Ok(BreakpointValueLegacy::StackLimit),
-            _ => Err(crate::VMExecutorError::UnknownBreakpointValue),
+            _ => Err(crate::InstanceRuntimeError::UnknownBreakpointValue),
         }
     }
 }

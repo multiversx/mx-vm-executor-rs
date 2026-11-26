@@ -2,6 +2,7 @@ mod breakpoint_value;
 mod compilation_options;
 mod contract_limits;
 pub mod ei;
+mod error;
 mod executor;
 mod function_names;
 mod instance;
@@ -13,12 +14,12 @@ mod opcode_version;
 mod service_error;
 mod service_trait;
 mod stack_model;
-mod vm_executor_error;
 mod vm_hooks;
 
 pub use breakpoint_value::*;
 pub use compilation_options::CompilationOptionsLegacy;
 pub use contract_limits::*;
+pub use error::*;
 pub use executor::ExecutorLegacy;
 pub use function_names::*;
 pub use instance::InstanceLegacy;
@@ -30,7 +31,6 @@ pub use opcode_version::OpcodeVersion;
 pub use service_error::ServiceError;
 pub use service_trait::*;
 pub use stack_model::*;
-pub use vm_executor_error::*;
 pub use vm_hooks::{VMHooksLegacy, VMHooksLegacyDefault};
 
 /// The argument type for dealing with executor memory pointers.

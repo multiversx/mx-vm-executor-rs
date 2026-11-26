@@ -1,6 +1,6 @@
 use crate::executor_interface::{
     BreakpointValue, BreakpointValueLegacy, ExecutorError, Instance, InstanceCallResult,
-    InstanceLegacy, VMExecutorError,
+    InstanceLegacy, InstanceRuntimeError,
 };
 use crate::{WasmerInstance, wasmer_metering::set_points_limit};
 
@@ -19,7 +19,7 @@ impl WasmerProdInstance {
     }
 }
 
-fn wrap_runtime_error(err: VMExecutorError) -> InstanceCallResult {
+fn wrap_runtime_error(err: InstanceRuntimeError) -> InstanceCallResult {
     InstanceCallResult::RuntimeError(WasmerExecutorError::InstanceCall(err).into())
 }
 

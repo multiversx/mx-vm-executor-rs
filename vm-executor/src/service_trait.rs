@@ -1,4 +1,4 @@
-use crate::{ExecutorLegacy, VMExecutorError, VMHooksLegacy};
+use crate::{ExecutorInitError, ExecutorLegacy, VMHooksLegacy};
 
 pub type ExecutorError = Box<dyn std::error::Error>;
 
@@ -15,5 +15,5 @@ pub trait ExecutorService: ExecutorLastError {
     fn new_executor(
         &self,
         vm_hooks_builder: Box<dyn VMHooksLegacy>,
-    ) -> Result<Box<dyn ExecutorLegacy>, VMExecutorError>;
+    ) -> Result<Box<dyn ExecutorLegacy>, ExecutorInitError>;
 }
