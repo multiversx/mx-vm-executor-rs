@@ -31,7 +31,12 @@ mod instance_reset_error;
 mod instance_runtime_error;
 mod instance_setup_error;
 
-pub use error_code::{CodedError, ErrorCode};
+pub use error_code::{
+    CodedError, ErrorCode, MAX_SHORT_MESSAGE_LEN, PREFIX_EXECUTOR_INIT, PREFIX_INSTANCE_CACHE,
+    PREFIX_INSTANCE_CREATION, PREFIX_INSTANCE_FROM_CACHE, PREFIX_INSTANCE_RESET,
+    PREFIX_INSTANCE_RUNTIME, ShortMessage,
+};
+use error_code::{format_with, write_long};
 pub use executor_init_error::ExecutorInitError;
 pub use foreign_message::ForeignMessage;
 pub use global_access_error::GlobalAccessError;

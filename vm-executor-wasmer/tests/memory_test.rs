@@ -16,6 +16,7 @@
 mod common;
 
 use common::{assert_rejected, compile_under_every_opcode_version as compile};
+use multiversx_chain_vm_executor::CodedError;
 use multiversx_chain_vm_executor::{
     BreakpointValueLegacy, CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig,
     InstanceLegacy, MAX_MEMORIES, MAX_MEMORY_GROW_INSTRUCTIONS, MAX_MEMORY_PAGES,
@@ -178,7 +179,7 @@ fn try_instance(
     };
     executor
         .new_instance(&wat2wasm(wat.as_bytes()).unwrap(), &options)
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.legacy_message())
 }
 
 fn pages(instance: &dyn InstanceLegacy) -> u64 {

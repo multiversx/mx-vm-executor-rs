@@ -6,7 +6,93 @@ callback's argument and its gas), or the `internalVMErrors` log. So the text is 
 specification. A message must not change unless the VM has a flag that switches to the new text.
 
 The definitions are in this directory, one file per operation. In each file, a test named
-`messages_are_the_specified_ones` checks the exact text of every variant.
+`messages_are_the_specified_ones` checks the exact legacy text of every variant.
+
+## Messages
+
+Every error has three texts (see `CodedError`, in `error_code.rs`):
+
+| Message | Method | For | Rules |
+|---|---|---|---|
+| short | `short_message` | the VM, with `InstanceConfig::centralized_errors` | `<prefix>: <reason>`: the prefix names the operation (one per type), the reason the error (one per code). Fixed, lowercase ASCII, nothing from the contract or the libraries, at most `MAX_SHORT_MESSAGE_LEN` (127) bytes, so that it crosses the C API in a buffer of 128 bytes (`VM_EXEC_SHORT_MESSAGE_BUFFER_LEN`). The test `codes_are_the_specified_ones` pins every one |
+| long | `Display` | tooling (the framework, logs) | the short message, then the details: names, ids, the text of Wasmer or wasmparser. Free to change |
+| legacy | `legacy_message` | the VM, without `centralized_errors` | the text of the released VM, frozen: a node replaying the blocks from before the flag needs it as it was. The column "Message" in the tables below |
+
+The prefixes:
+
+| Type | Prefix |
+|---|---|
+| `ExecutorInitError` | `could not init executor` |
+| `InstanceCreationError`, and the `InstanceSetupError` in it | `could not create wasmer instance` |
+| `InstanceFromCacheError`, and the `InstanceSetupError` in it | `could not load cached wasmer instance` |
+| `InstanceRuntimeError` | `wasmer instance runtime error` |
+| `InstanceResetError` | `could not reset wasmer instance` |
+| `InstanceCacheError` | `could not cache wasmer instance` |
+
+The C API records the legacy and the short message of the last error, the host picks one
+(`vm_exec_last_error_message`, `vm_exec_last_error_short_message`).
+
+Every short message (a setup error, 3xx, has one per operation it is part of):
+
+| Code | Short message |
+|---|---|
+| 101 | `could not init executor: vm hooks already set` |
+| 102 | `could not init executor: config lock poisoned` |
+| 201 | `could not create wasmer instance: not a wasm binary` |
+| 219 | `could not create wasmer instance: empty code` |
+| 202 | `could not create wasmer instance: invalid text format` |
+| 203 | `could not create wasmer instance: malformed code` |
+| 204 | `could not create wasmer instance: unknown section` |
+| 205 | `could not create wasmer instance: module linking not allowed` |
+| 206 | `could not create wasmer instance: start function not allowed` |
+| 207 | `could not create wasmer instance: reference types not allowed` |
+| 208 | `could not create wasmer instance: simd types not allowed` |
+| 209 | `could not create wasmer instance: float types not allowed` |
+| 210 | `could not create wasmer instance: non-function import not allowed` |
+| 211 | `could not create wasmer instance: invalid table element type` |
+| 212 | `could not create wasmer instance: table maximum missing` |
+| 213 | `could not create wasmer instance: table minimum over maximum` |
+| 214 | `could not create wasmer instance: table maximum over limit` |
+| 215 | `could not create wasmer instance: opcode not allowed` |
+| 216 | `could not create wasmer instance: too many memory grow instructions` |
+| 217 | `could not create wasmer instance: function over stack limits` |
+| 218 | `could not create wasmer instance: stack model not applicable` |
+| 230 | `could not create wasmer instance: compilation failed` |
+| 231 | `could not create wasmer instance: compiler error` |
+| 303 | `could not create wasmer instance: no memory` |
+| 301 | `could not create wasmer instance: config lock poisoned` |
+| 302 | `could not create wasmer instance: instantiation failed` |
+| 307 | `could not create wasmer instance: unknown import` |
+| 308 | `could not create wasmer instance: import signature mismatch` |
+| 304 | `could not create wasmer instance: multiple memories` |
+| 305 | `could not create wasmer instance: memory too large` |
+| 306 | `could not create wasmer instance: invalid export name` |
+| 311 | `could not create wasmer instance: missing export` |
+| 312 | `could not create wasmer instance: incompatible export type` |
+| 313 | `could not create wasmer instance: export value not i64` |
+| 314 | `could not create wasmer instance: global set failed` |
+| 401 | `could not load cached wasmer instance: cache header missing` |
+| 402 | `could not load cached wasmer instance: cache header truncated` |
+| 403 | `could not load cached wasmer instance: cache header corrupted` |
+| 404 | `could not load cached wasmer instance: cache config mismatch` |
+| 405 | `could not load cached wasmer instance: deserialization failed` |
+| 302 | `could not load cached wasmer instance: instantiation failed` |
+| 501 | `wasmer instance runtime error: function not found` |
+| 502 | `wasmer instance runtime error: call failed` |
+| 503 | `wasmer instance runtime error: unknown breakpoint` |
+| 504 | `wasmer instance runtime error: memory grow failed` |
+| 511 | `wasmer instance runtime error: missing export` |
+| 512 | `wasmer instance runtime error: incompatible export type` |
+| 513 | `wasmer instance runtime error: export value not i64` |
+| 514 | `wasmer instance runtime error: global set failed` |
+| 521 | `wasmer instance runtime error: stack counter missing` |
+| 522 | `wasmer instance runtime error: stack counter type mismatch` |
+| 523 | `wasmer instance runtime error: stack counter not i64` |
+| 524 | `wasmer instance runtime error: stack counter set failed` |
+| 601 | `could not reset wasmer instance: config lock poisoned` |
+| 602 | `could not reset wasmer instance: config changed` |
+| 603 | `could not reset wasmer instance: reset failed` |
+| 701 | `could not cache wasmer instance: serialization failed` |
 
 | Type | File | Returned by |
 |---|---|---|
@@ -65,6 +151,7 @@ text. "Contract text" means that the contract's author chooses part of the messa
 
 | Variant | Code | Message | Kind | Same on every node |
 |---|---|---|---|---|
+| `EmptyCode` | 219 | `contract code is empty` | closed. Only with `centralized_errors`, before any other check | yes |
 | `NotBinaryWasm` | 201 | `contract code is not a binary WebAssembly module (magic and version 1 expected)` | closed | yes |
 | `WatConversion` | 202 | `WebAssembly translation error: Error when converting wat: {message}` | **open**: text from the `wat` crate; contract text. Only possible when `disallow_text_format` is off | yes |
 | `Malformed` | 203 | `malformed contract code: {message}` | **open**: wasmparser's `BinaryReaderError` (a description and a byte offset) | yes, for a given wasmparser version |
@@ -115,12 +202,14 @@ even for the closed ones.
 
 The steps that `new_instance` and `new_instance_from_cache` share. The config is read first, before
 anything else. The other steps run after the module is compiled or deserialized, in the order of
-the table. The text is reported as is, with no prefix.
+the table. The legacy text is reported as is, with no prefix.
 
 | Variant | Code | Message | Kind | Same on every node |
 |---|---|---|---|---|
 | `InstanceConfigReadLock` | 301 | `failed to acquire lock for reading instance config` | closed (the lock is poisoned) | yes |
-| `Instantiation` | 302 | Wasmer's `InstantiationError` | **open**; contract text: a link error names the import's module and field (`Error while importing "{module}"."{name}": ...`) | yes |
+| `Instantiation` | 302 | Wasmer's `InstantiationError`, except the link errors of imports below | **open** | yes |
+| `UnknownImport` | 307 | Wasmer's link error: `Error while importing "{module}"."{name}": unknown import. Expected {type}` | **open**; contract text: the import's module and field | yes |
+| `IncompatibleImport` | 308 | Wasmer's link error: `Error while importing "{module}"."{name}": incompatible import type. Expected {type} but received {type}` | **open**; contract text: the import's module and field | yes |
 | `Global` | 311-314 | `{error}` (a `GlobalAccessError`), when setting the initial points limit | as the inner error | yes |
 | `NoMemory` | 303 | `no memory declared in smart contract` | closed | yes |
 | `MultipleMemories` | 304 | `more than one memory declared in smart contract` | closed | yes |

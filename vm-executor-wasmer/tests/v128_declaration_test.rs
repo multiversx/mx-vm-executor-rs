@@ -2,6 +2,7 @@
 //! panics on some of these declarations, and an unused `v128` signature compiles on x86_64 but
 //! panics on arm64.
 
+use multiversx_chain_vm_executor::CodedError;
 use multiversx_chain_vm_executor::{
     CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, VMHooksLegacyDefault,
 };
@@ -45,7 +46,7 @@ fn compile(
     executor
         .new_instance(&bytes, &COMPILATION_OPTIONS)
         .map(|_| ())
-        .map_err(|err| err.to_string())
+        .map_err(|err| err.legacy_message())
 }
 
 const V128_NOT_ALLOWED: &str = "v128 (SIMD) types are not allowed";

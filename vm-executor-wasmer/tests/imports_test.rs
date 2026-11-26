@@ -9,6 +9,7 @@
 mod common;
 
 use common::{assert_rejected, compile_under_every_opcode_version as compile};
+use multiversx_chain_vm_executor::CodedError;
 use multiversx_chain_vm_executor::{
     CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, MAX_FUNCTIONS, VMHooksLegacyDefault,
 };
@@ -38,7 +39,7 @@ fn assert_non_function_import_rejected(wat: &str, expected_legacy: &str) {
             .new_instance(&wasm, &options)
             .err()
             .unwrap()
-            .to_string();
+            .legacy_message();
         assert_eq!(
             err, expected,
             "disallow_non_function_imports: {disallow_non_function_imports}"
@@ -134,4 +135,36 @@ fn export_named_like_an_import_is_accepted() {
   (export "init" (func $own))
   (export "checkNoPayment" (func $own)))"#;
     compile(wat).unwrap();
+}
+
+/// The link errors of imports have codes of their own; their legacy message is Wasmer's.
+#[test]
+fn link_errors_of_imports_have_their_codes() {
+    let mut executor = WasmerExecutor::new(Box::new(VMHooksLegacyDefault));
+    executor
+        .set_instance_config(InstanceConfig::default())
+        .unwrap();
+    let options = CompilationOptionsLegacy {
+        gas_limit: 1_000_000,
+        opcode_trace: false,
+    };
+    for (import, code, short) in [
+        (
+            r#"(import "env" "noSuchHook" (func))"#,
+            307,
+            "could not create wasmer instance: unknown import",
+        ),
+        (
+            r#"(import "env" "getGasLeft" (func (param i32)))"#,
+            308,
+            "could not create wasmer instance: import signature mismatch",
+        ),
+    ] {
+        let wat = with_imports(import);
+        let wasm = wat::parse_bytes(wat.as_bytes()).unwrap();
+        let err = executor.new_instance(&wasm, &options).err().unwrap();
+        assert_eq!(err.code(), code);
+        assert_eq!(err.short_message().to_string(), short);
+        assert!(err.legacy_message().starts_with("Error while importing"));
+    }
 }

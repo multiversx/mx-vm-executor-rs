@@ -1,6 +1,9 @@
 use std::fmt::{self, Display, Formatter};
 
-use super::{CodedError, ErrorCode, ForeignMessage, GlobalAccessError};
+use super::{
+    CodedError, ErrorCode, ForeignMessage, GlobalAccessError, PREFIX_INSTANCE_RUNTIME,
+    ShortMessage, format_with, write_long,
+};
 
 /// Everything done with an instance once it exists (the methods of `InstanceLegacy`): calls, gas,
 /// breakpoints and memory. Reset and caching have their own
@@ -53,8 +56,9 @@ impl InstanceRuntimeError {
     }
 }
 
-impl Display for InstanceRuntimeError {
-    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+impl InstanceRuntimeError {
+    /// Writes the legacy message (see [`CodedError::legacy_message`]): frozen.
+    pub(crate) fn fmt_legacy(&self, f: &mut Formatter) -> fmt::Result {
         use InstanceRuntimeError::*;
         match self {
             FunctionNotFound => f.write_str("function not found"),
@@ -65,6 +69,18 @@ impl Display for InstanceRuntimeError {
             UnknownBreakpointValue => f.write_str("unknown breakpoint"),
             MemoryGrow(message) => message.fmt(f),
         }
+    }
+}
+
+impl Display for InstanceRuntimeError {
+    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+        use InstanceRuntimeError::*;
+        let details = match self {
+            CallFailed(message) | MemoryGrow(message) => Some(message.0.clone()),
+            Global(error) | StackCounterReset(error) => error.details(),
+            FunctionNotFound | UnknownBreakpointValue => None,
+        };
+        write_long(f, self.short_message(), details)
     }
 }
 
@@ -81,6 +97,26 @@ impl CodedError for InstanceRuntimeError {
             Global(error) => 510 + error.code_offset(),
             StackCounterReset(error) => 520 + error.code_offset(),
         }
+    }
+
+    fn short_message(&self) -> ShortMessage {
+        use InstanceRuntimeError::*;
+        let reason = match self {
+            FunctionNotFound => "function not found",
+            CallFailed(_) => "call failed",
+            UnknownBreakpointValue => "unknown breakpoint",
+            MemoryGrow(_) => "memory grow failed",
+            Global(error) => error.reason(),
+            StackCounterReset(error) => error.stack_counter_reason(),
+        };
+        ShortMessage {
+            prefix: PREFIX_INSTANCE_RUNTIME,
+            reason,
+        }
+    }
+
+    fn legacy_message(&self) -> String {
+        format_with(|f| self.fmt_legacy(f))
     }
 }
 
@@ -122,7 +158,7 @@ mod tests {
             (MemoryGrow(foreign("m")), "m"),
         ];
         for (error, expected) in cases {
-            assert_eq!(error.to_string(), expected, "{error:?}");
+            assert_eq!(error.legacy_message(), expected, "{error:?}");
         }
     }
 }

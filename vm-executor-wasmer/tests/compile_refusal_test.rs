@@ -4,6 +4,7 @@
 //! included, is the one error `COMPILATION_FAILED`. Without it, the compiler's own error comes
 //! back, as it always did. The errors of the prepass are deterministic and are kept either way.
 
+use multiversx_chain_vm_executor::CodedError;
 use multiversx_chain_vm_executor::{
     COMPILATION_FAILED, CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig,
     MAX_MEMORY_GROW_INSTRUCTIONS, VMHooksLegacyDefault,
@@ -25,7 +26,7 @@ fn compile_with(wat: &str, config: InstanceConfig) -> Result<(), String> {
     executor
         .new_instance(&wasm, &OPTIONS)
         .map(|_| ())
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.legacy_message())
 }
 
 fn compile(wat: &str, centralized_errors: bool) -> Result<(), String> {

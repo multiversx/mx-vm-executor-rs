@@ -66,6 +66,12 @@ impl WasmerInstance {
         // reject, so this must run before compilation.
         // The same pass computes the frame weights when the stack model is on.
         let config = snapshot_instance_config(&instance_config)?;
+        // Empty code is refused first: no check below has anything to say about it. Without
+        // `centralized_errors`, the host refuses it before calling the executor.
+        if config.centralized_errors && wasm_bytes.is_empty() {
+            trace!("Smart contract code is empty, rejecting");
+            return Err(InstanceCreationError::EmptyCode);
+        }
         // Text is refused or assembled first (`disallow_text_format`): from here on, the bytes are
         // a binary module, the one that is checked and compiled.
         let wasm_bytes = binary_module(wasm_bytes, &config)?;
@@ -163,8 +169,8 @@ impl WasmerInstance {
         let import_object = generate_import_object(store, &vm_hooks_wrapper);
 
         trace!("Instantiating WasmerInstance ...");
-        let wasmer_instance = wasmer::Instance::new(module, &import_object)
-            .map_err(|err| InstanceSetupError::Instantiation(ForeignMessage::new(err)))?;
+        let wasmer_instance =
+            wasmer::Instance::new(module, &import_object).map_err(instantiation_error)?;
         set_points_limit(&wasmer_instance, compilation_options.gas_limit)?;
 
         // Check that there is exactly one memory in the smart contract, no more, no less
@@ -272,6 +278,23 @@ fn validate_before_prepass(
         trace!("Smart contract does not validate ({err}), rejecting");
         InstanceCreationError::Compilation(ForeignMessage::new(err))
     })
+}
+
+/// The error of a failed instantiation: the link errors of imports are told apart, the message
+/// is Wasmer's in every case.
+fn instantiation_error(error: wasmer::InstantiationError) -> InstanceSetupError {
+    use wasmer::{InstantiationError, LinkError};
+    use wasmer_engine::ImportError;
+    let message = ForeignMessage::new(&error);
+    match error {
+        InstantiationError::Link(LinkError::Import(_, _, ImportError::UnknownImport(_))) => {
+            InstanceSetupError::UnknownImport(message)
+        }
+        InstantiationError::Link(LinkError::Import(_, _, ImportError::IncompatibleType(..))) => {
+            InstanceSetupError::IncompatibleImport(message)
+        }
+        _ => InstanceSetupError::Instantiation(message),
+    }
 }
 
 fn snapshot_instance_config(

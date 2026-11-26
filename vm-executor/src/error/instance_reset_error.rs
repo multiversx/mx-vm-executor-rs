@@ -1,6 +1,9 @@
 use std::fmt::{self, Display, Formatter};
 
-use super::{CodedError, ErrorCode, ForeignMessage};
+use super::{
+    CodedError, ErrorCode, ForeignMessage, PREFIX_INSTANCE_RESET, ShortMessage, format_with,
+    write_long,
+};
 
 /// Resetting an instance for reuse, a warm instance (`InstanceLegacy::reset`).
 ///
@@ -26,8 +29,9 @@ impl InstanceResetError {
     }
 }
 
-impl Display for InstanceResetError {
-    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+impl InstanceResetError {
+    /// Writes the legacy message (see [`CodedError::legacy_message`]): frozen.
+    pub(crate) fn fmt_legacy(&self, f: &mut Formatter) -> fmt::Result {
         use InstanceResetError::*;
         match self {
             InstanceConfigReadLock => {
@@ -41,6 +45,16 @@ impl Display for InstanceResetError {
     }
 }
 
+impl Display for InstanceResetError {
+    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+        let details = match self {
+            InstanceResetError::Failed(message) => Some(message.0.clone()),
+            _ => None,
+        };
+        write_long(f, self.short_message(), details)
+    }
+}
+
 impl std::error::Error for InstanceResetError {}
 
 impl CodedError for InstanceResetError {
@@ -50,6 +64,22 @@ impl CodedError for InstanceResetError {
             InstanceResetError::InstanceConfigChanged => 602,
             InstanceResetError::Failed(_) => 603,
         }
+    }
+
+    fn short_message(&self) -> ShortMessage {
+        let reason = match self {
+            InstanceResetError::InstanceConfigReadLock => "config lock poisoned",
+            InstanceResetError::InstanceConfigChanged => "config changed",
+            InstanceResetError::Failed(_) => "reset failed",
+        };
+        ShortMessage {
+            prefix: PREFIX_INSTANCE_RESET,
+            reason,
+        }
+    }
+
+    fn legacy_message(&self) -> String {
+        format_with(|f| self.fmt_legacy(f))
     }
 }
 
@@ -73,7 +103,7 @@ mod tests {
             (Failed(ForeignMessage("r".to_string())), "r"),
         ];
         for (error, expected) in cases {
-            assert_eq!(error.to_string(), expected, "{error:?}");
+            assert_eq!(error.legacy_message(), expected, "{error:?}");
         }
     }
 }

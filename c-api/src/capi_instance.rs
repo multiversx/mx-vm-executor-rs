@@ -43,15 +43,20 @@ pub unsafe extern "C" fn vm_exec_new_instance(
 ) -> vm_exec_result_t {
     let capi_executor = cast_input_ptr!(executor_ptr, CapiExecutor, "executor ptr is null");
 
-    if wasm_bytes_ptr.is_null() {
-        with_service(|service| service.update_last_error_str("wasm bytes ptr is null".to_string()));
-        return crate::VM_EXEC_ERROR;
-    }
-
     return_if_ptr_null!(options_ptr, "compilation options ptr is null");
 
-    let wasm_bytes: &[u8] =
-        unsafe { slice::from_raw_parts(wasm_bytes_ptr, wasm_bytes_len as usize) };
+    let wasm_bytes: &[u8] = if wasm_bytes_len == 0 {
+        &[]
+    } else {
+        if wasm_bytes_ptr.is_null() {
+            with_service(|service| {
+                service.update_last_error_str("wasm bytes ptr is null".to_string())
+            });
+            return crate::VM_EXEC_ERROR;
+        }
+
+        unsafe { slice::from_raw_parts(wasm_bytes_ptr, wasm_bytes_len as usize) }
+    };
     let compilation_options = unsafe { (*options_ptr).to_legacy() };
     let instance_result = capi_executor
         .content
@@ -266,5 +271,66 @@ pub unsafe extern "C" fn vm_exec_instance_reset(
     match result {
         Ok(()) => crate::VM_EXEC_OK,
         Err(message) => crate::capi_error::report_error(message),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::capi_instance_cache::vm_exec_instance_from_cache;
+    use multiversx_chain_vm_executor::{ExecutorLegacy, InstanceConfig, VMHooksLegacyDefault};
+    use multiversx_chain_vm_executor_wasmer::WasmerExecutor;
+
+    fn executor(centralized_errors: bool) -> CapiExecutor {
+        let mut executor = WasmerExecutor::new(Box::new(VMHooksLegacyDefault));
+        executor
+            .set_instance_config(InstanceConfig {
+                centralized_errors,
+                ..InstanceConfig::default()
+            })
+            .unwrap();
+        CapiExecutor {
+            content: Box::new(executor),
+        }
+    }
+
+    const OPTIONS: vm_exec_compilation_options_t = vm_exec_compilation_options_t {
+        gas_limit: 1_000_000,
+        opcode_trace: false,
+    };
+
+    /// Empty code may come as a null pointer (Go has no pointer to give for an empty slice): it
+    /// gets to the executor, which refuses it with its own error. A null pointer with a length is
+    /// still refused by the C API.
+    #[test]
+    fn empty_code_may_come_without_a_pointer() {
+        let mut executor = executor(true);
+        let executor_ptr = &mut executor as *mut CapiExecutor as *mut vm_exec_executor_t;
+        let mut instance_ptr: *mut vm_exec_instance_t = std::ptr::null_mut();
+        let new_instance = |len, instance_ptr: &mut *mut vm_exec_instance_t| unsafe {
+            vm_exec_new_instance(
+                executor_ptr,
+                instance_ptr,
+                std::ptr::null_mut(),
+                len,
+                &OPTIONS,
+            )
+        };
+        assert_eq!(new_instance(0, &mut instance_ptr), 219);
+        assert_eq!(new_instance(5, &mut instance_ptr), crate::VM_EXEC_ERROR);
+        assert!(instance_ptr.is_null());
+
+        // the same for the cache: an empty cached module has no header
+        let result = unsafe {
+            vm_exec_instance_from_cache(
+                executor_ptr,
+                &mut instance_ptr,
+                std::ptr::null_mut(),
+                0,
+                &OPTIONS,
+            )
+        };
+        assert_eq!(result, 401);
+        assert!(instance_ptr.is_null());
     }
 }

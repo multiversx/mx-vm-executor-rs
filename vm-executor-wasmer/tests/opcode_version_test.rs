@@ -4,6 +4,7 @@
 //! ones are already rejected earlier, by the validator, under both versions (see
 //! `tail_calls_are_rejected_under_every_version`).
 
+use multiversx_chain_vm_executor::CodedError;
 use multiversx_chain_vm_executor::{
     CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, OpcodeVersion, VMHooksLegacyDefault,
 };
@@ -68,7 +69,7 @@ fn compile(executor: &WasmerExecutor, wat: &str) -> Result<(), String> {
     executor
         .new_instance(&wasm_bytes, &COMPILATION_OPTIONS)
         .map(|_| ())
-        .map_err(|err| err.to_string())
+        .map_err(|err| err.legacy_message())
 }
 
 #[test]
@@ -184,7 +185,7 @@ fn cache_from_before_opcode_version_change_is_rejected() {
         .unwrap_or_else(|| {
             panic!("{opcode}: an artifact compiled under V1_0 must not load under V1_1")
         })
-        .to_string();
+        .legacy_message();
     assert!(
         err.contains("different instance config"),
         "{opcode}: unexpected error {err:?}"

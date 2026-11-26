@@ -8,6 +8,7 @@
 mod common;
 
 use common::{assert_rejected, compile_under_every_opcode_version as compile};
+use multiversx_chain_vm_executor::CodedError;
 use multiversx_chain_vm_executor::{
     CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, MAX_ELEMENT_SEGMENT_ITEMS,
     MAX_TABLE_ELEMENTS, MAX_TABLES, VMHooksLegacyDefault,
@@ -91,7 +92,7 @@ fn table_minimum_over_its_maximum_is_rejected() {
         .new_instance(&wat::parse_bytes(wat.as_bytes()).unwrap(), &options)
         .err()
         .unwrap()
-        .to_string();
+        .legacy_message();
     assert_eq!(err, "table minimum exceeds its maximum");
 }
 

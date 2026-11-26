@@ -1,6 +1,7 @@
 //! With `disallow_float_declarations`, `f32` and `f64` are refused everywhere a value type can be
 //! declared. The float opcodes are not on the whitelist, so a declared float is never used.
 
+use multiversx_chain_vm_executor::CodedError;
 use multiversx_chain_vm_executor::{
     CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, VMHooksLegacyDefault,
 };
@@ -37,7 +38,7 @@ fn compile(wat: &str, disallow_float_declarations: bool) -> Result<(), String> {
     executor
         .new_instance(&bytes, &COMPILATION_OPTIONS)
         .map(|_| ())
-        .map_err(|err| err.to_string())
+        .map_err(|err| err.legacy_message())
 }
 
 /// Every place where a float can be declared, as a module with that single occurrence, for each

@@ -7,6 +7,9 @@ use super::ForeignMessage;
 ///
 /// These globals are created by the executor's own middlewares, so in practice these errors do
 /// not happen.
+///
+/// Only found inside other errors: its `Display` is its legacy message, and its short reason and
+/// details are those of the error containing it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GlobalAccessError {
     /// `Missing export {name}` (Wasmer's `ExportError::Missing`).
@@ -36,6 +39,36 @@ impl GlobalAccessError {
 
     /// The code of the error, within the range of 10 that the error containing it gives it (see
     /// `error_code`).
+    /// The reason of the short message of the error containing it (an access to a global or to
+    /// the memory).
+    pub fn reason(&self) -> &'static str {
+        match self {
+            GlobalAccessError::Missing { .. } => "missing export",
+            GlobalAccessError::IncompatibleType => "incompatible export type",
+            GlobalAccessError::NotI64 => "export value not i64",
+            GlobalAccessError::Set(_) => "global set failed",
+        }
+    }
+
+    /// The reason of the short message, when resetting the stack counter.
+    pub fn stack_counter_reason(&self) -> &'static str {
+        match self {
+            GlobalAccessError::Missing { .. } => "stack counter missing",
+            GlobalAccessError::IncompatibleType => "stack counter type mismatch",
+            GlobalAccessError::NotI64 => "stack counter not i64",
+            GlobalAccessError::Set(_) => "stack counter set failed",
+        }
+    }
+
+    /// The details of the long message of the error containing it.
+    pub fn details(&self) -> Option<String> {
+        match self {
+            GlobalAccessError::Missing { name } => Some(name.clone()),
+            GlobalAccessError::Set(message) => Some(message.0.clone()),
+            GlobalAccessError::IncompatibleType | GlobalAccessError::NotI64 => None,
+        }
+    }
+
     pub fn code_offset(&self) -> super::ErrorCode {
         match self {
             GlobalAccessError::Missing { .. } => 1,

@@ -1,3 +1,4 @@
+use multiversx_chain_vm_executor::CodedError;
 use multiversx_chain_vm_executor::{
     CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, OpcodeVersion, VMHooksLegacyDefault,
 };
@@ -29,7 +30,7 @@ pub fn compile_under_every_opcode_version(wat: &str) -> Result<(), String> {
             executor(version)
                 .new_instance(&wasm, &COMPILE_OPTIONS)
                 .map(|_| ())
-                .map_err(|e| e.to_string())
+                .map_err(|e| e.legacy_message())
         })
         .collect();
     assert_eq!(outcomes[0], outcomes[1], "the opcode versions disagree");

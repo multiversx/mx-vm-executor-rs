@@ -58,17 +58,22 @@ pub unsafe extern "C" fn vm_exec_instance_from_cache(
 ) -> vm_exec_result_t {
     let capi_executor = cast_input_ptr!(executor_ptr, CapiExecutor, "executor ptr is null");
 
-    if cache_bytes_ptr.is_null() {
-        with_service(|service| {
-            service.update_last_error_str("cache bytes ptr is null".to_string())
-        });
-        return crate::VM_EXEC_ERROR;
-    }
-
     return_if_ptr_null!(options_ptr, "compilation options ptr is null");
 
-    let cache_bytes: &[u8] =
-        unsafe { slice::from_raw_parts(cache_bytes_ptr, cache_bytes_len as usize) };
+    // as in `vm_exec_new_instance`: empty bytes may come without a pointer, and the executor
+    // refuses them itself
+    let cache_bytes: &[u8] = if cache_bytes_len == 0 {
+        &[]
+    } else {
+        if cache_bytes_ptr.is_null() {
+            with_service(|service| {
+                service.update_last_error_str("cache bytes ptr is null".to_string())
+            });
+            return crate::VM_EXEC_ERROR;
+        }
+
+        unsafe { slice::from_raw_parts(cache_bytes_ptr, cache_bytes_len as usize) }
+    };
     let compilation_options = unsafe { (*options_ptr).to_legacy() };
     let instance_result = capi_executor
         .content

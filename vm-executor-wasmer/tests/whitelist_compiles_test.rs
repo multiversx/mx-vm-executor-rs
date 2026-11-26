@@ -13,6 +13,7 @@
 //! The names are the ones of `wasm_allowed_opcodes_v1_1.txt` in the Go VM
 //! (`vmhost/vmhooks/generate/cmd/input`).
 
+use multiversx_chain_vm_executor::CodedError;
 use multiversx_chain_vm_executor::{
     CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, OpcodeVersion, VMHooksLegacyDefault,
 };
@@ -155,7 +156,7 @@ fn compile(wat: &str) -> Result<(), String> {
     executor
         .new_instance(&wasm, &options)
         .map(|_| ())
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.legacy_message())
 }
 
 fn failures(operand: Operand) -> Vec<String> {

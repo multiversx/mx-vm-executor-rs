@@ -21,6 +21,7 @@
 //! Each case is checked under every combination of `centralized_errors`, `disallow_text_format`,
 //! `disallow_start_function`, `disallow_ref_params`, opcode version and stack model version.
 
+use multiversx_chain_vm_executor::CodedError;
 use multiversx_chain_vm_executor::{
     CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, InstanceLegacy, OpcodeVersion,
     StackModelVersion, VMHooksLegacyDefault,
@@ -144,7 +145,7 @@ fn executor(config: &InstanceConfig) -> WasmerExecutor {
 fn instantiate(config: &InstanceConfig, bytes: &[u8]) -> Result<Box<dyn InstanceLegacy>, String> {
     executor(config)
         .new_instance(bytes, &OPTIONS)
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.legacy_message())
 }
 
 fn compile(config: &InstanceConfig, bytes: &[u8]) -> Result<(), String> {
@@ -291,7 +292,8 @@ fn import_only_start_and_ref_modules_are_refused_in_binary() {
 fn wrong_magic_or_version_is_refused() {
     let wasm = wat2wasm(PLAIN_WAT.as_bytes()).unwrap().to_vec();
     // not even the magic: refused as not binary with the flag, as invalid text without it
-    let mut no_magic: Vec<Vec<u8>> = vec![vec![], b"\0as".to_vec()];
+    // (empty code: `empty_code_is_refused`)
+    let mut no_magic: Vec<Vec<u8>> = vec![b"\0as".to_vec()];
     // the magic, but not version 1: refused either way (text assembly leaves anything that
     // starts with the magic as it is)
     let mut wrong_version: Vec<Vec<u8>> = vec![b"\0asm".to_vec()];
@@ -446,4 +448,16 @@ fn without_centralized_errors_the_validator_error_comes_first() {
             .unwrap_err()
             .contains("Unsupported operator: F32Const"),
     );
+}
+
+/// Empty code is refused before any other check with `centralized_errors`. Without it, the host
+/// refuses empty code before calling the executor, which only checks that it is refused.
+#[test]
+fn empty_code_is_refused() {
+    for config in all_configs() {
+        let err = compile(&config, &[]).unwrap_err();
+        if config.centralized_errors {
+            assert_eq!(err, "contract code is empty");
+        }
+    }
 }

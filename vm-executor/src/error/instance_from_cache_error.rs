@@ -1,6 +1,9 @@
 use std::fmt::{self, Display, Formatter};
 
-use super::{CodedError, ErrorCode, ForeignMessage, InstanceSetupError};
+use super::{
+    CodedError, ErrorCode, ForeignMessage, InstanceSetupError, PREFIX_INSTANCE_FROM_CACHE,
+    ShortMessage, format_with, write_long,
+};
 
 /// Creating an instance from the cache (`ExecutorLegacy::new_instance_from_cache`): the cache
 /// header, deserialization, then the steps shared with creation from wasm.
@@ -41,8 +44,9 @@ impl InstanceFromCacheError {
     }
 }
 
-impl Display for InstanceFromCacheError {
-    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+impl InstanceFromCacheError {
+    /// Writes the legacy message (see [`CodedError::legacy_message`]): frozen.
+    pub(crate) fn fmt_legacy(&self, f: &mut Formatter) -> fmt::Result {
         use InstanceFromCacheError::*;
         match self {
             CacheHeaderMissing => f.write_str("cached module has no instance config header"),
@@ -52,8 +56,21 @@ impl Display for InstanceFromCacheError {
                 f.write_str("cached module was compiled under a different instance config")
             }
             CacheDeserialize(message) => message.fmt(f),
-            Setup(error) => error.fmt(f),
+            Setup(error) => error.fmt_legacy(f),
         }
+    }
+}
+
+impl Display for InstanceFromCacheError {
+    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+        use InstanceFromCacheError::*;
+        let details = match self {
+            CacheDeserialize(message) => Some(message.0.clone()),
+            Setup(error) => error.details(),
+            CacheHeaderMissing | CacheHeaderTruncated | CacheHeaderCorrupted
+            | CacheConfigMismatch => None,
+        };
+        write_long(f, self.short_message(), details)
     }
 }
 
@@ -70,6 +87,26 @@ impl CodedError for InstanceFromCacheError {
             CacheDeserialize(_) => 405,
             Setup(error) => error.code(),
         }
+    }
+
+    fn short_message(&self) -> ShortMessage {
+        use InstanceFromCacheError::*;
+        let reason = match self {
+            CacheHeaderMissing => "cache header missing",
+            CacheHeaderTruncated => "cache header truncated",
+            CacheHeaderCorrupted => "cache header corrupted",
+            CacheConfigMismatch => "cache config mismatch",
+            CacheDeserialize(_) => "deserialization failed",
+            Setup(error) => error.reason(),
+        };
+        ShortMessage {
+            prefix: PREFIX_INSTANCE_FROM_CACHE,
+            reason,
+        }
+    }
+
+    fn legacy_message(&self) -> String {
+        format_with(|f| self.fmt_legacy(f))
     }
 }
 
@@ -105,7 +142,7 @@ mod tests {
             ),
         ];
         for (error, expected) in cases {
-            assert_eq!(error.to_string(), expected, "{error:?}");
+            assert_eq!(error.legacy_message(), expected, "{error:?}");
         }
     }
 }

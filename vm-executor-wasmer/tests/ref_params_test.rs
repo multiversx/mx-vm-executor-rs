@@ -4,6 +4,7 @@
 //! When `InstanceConfig::disallow_ref_params` is set, the executor rejects such
 //! modules from the raw bytes, before compilation, so the panic is never reached.
 
+use multiversx_chain_vm_executor::CodedError;
 use multiversx_chain_vm_executor::{
     CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, InstanceLegacy, VMHooksLegacyDefault,
 };
@@ -70,7 +71,7 @@ fn try_new_instance(
     let wasm_bytes = wat2wasm(wat.as_bytes()).unwrap();
     executor
         .new_instance(&wasm_bytes, &COMPILATION_OPTIONS)
-        .map_err(|err| err.to_string())
+        .map_err(|err| err.legacy_message())
 }
 
 fn assert_rejected(wat: &str) {
@@ -151,7 +152,7 @@ fn flag_off_does_not_check_locals() {
         executor
             .new_instance(&wasm_bytes, &COMPILATION_OPTIONS)
             .map(|_| ())
-            .map_err(|err| err.to_string())
+            .map_err(|err| err.legacy_message())
     }));
     match outcome {
         Err(_panic) => println!("flag off, local: compiler panicked"),
@@ -178,7 +179,7 @@ fn flag_off_does_not_run_the_check() {
         executor
             .new_instance(&wasm_bytes, &COMPILATION_OPTIONS)
             .map(|_| ())
-            .map_err(|err| err.to_string())
+            .map_err(|err| err.legacy_message())
     }));
     match outcome {
         Err(_panic) => println!("flag off: compiler panicked"),
@@ -205,7 +206,7 @@ fn malformed_bytes_are_refused_by_the_prepass() {
         )
         .err()
         .expect("malformed module must fail")
-        .to_string();
+        .legacy_message();
     assert!(
         err.contains("malformed contract code"),
         "unexpected error: {err:?}"
@@ -225,7 +226,7 @@ fn cache_from_before_ref_params_flag_change_is_rejected() {
         .new_instance_from_cache(&cache_bytes, &COMPILATION_OPTIONS)
         .err()
         .expect("a module cached before the flag change must be refused")
-        .to_string();
+        .legacy_message();
     assert!(
         err.contains("different instance config"),
         "unexpected error: {err:?}"

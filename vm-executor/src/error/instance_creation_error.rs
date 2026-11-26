@@ -2,7 +2,10 @@ use std::fmt::{self, Display, Formatter};
 
 use crate::{COMPILATION_FAILED, FunctionLimit, StackModelError};
 
-use super::{CodedError, ErrorCode, ForeignMessage, InstanceSetupError};
+use super::{
+    CodedError, ErrorCode, ForeignMessage, InstanceSetupError, PREFIX_INSTANCE_CREATION,
+    ShortMessage, format_with, write_long,
+};
 
 const COMPILE_ERROR_PREFIX: &str = "WebAssembly translation error";
 pub const METERING_MIDDLEWARE: &str = "metering_middleware";
@@ -19,6 +22,9 @@ pub enum InstanceCreationError {
     // ---------------------------------------------------------------------------------------------
     // Module checks, before compilation (the prepass)
     // ---------------------------------------------------------------------------------------------
+    /// `contract code is empty`: with `centralized_errors`, before anything else.
+    EmptyCode,
+
     /// `contract code is not a binary WebAssembly module (magic and version 1 expected)`
     NotBinaryWasm,
 
@@ -140,10 +146,12 @@ impl InstanceCreationError {
     }
 }
 
-impl Display for InstanceCreationError {
-    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+impl InstanceCreationError {
+    /// Writes the legacy message (see [`CodedError::legacy_message`]): frozen.
+    pub(crate) fn fmt_legacy(&self, f: &mut Formatter) -> fmt::Result {
         use InstanceCreationError::*;
         match self {
+            EmptyCode => f.write_str("contract code is empty"),
             NotBinaryWasm => f.write_str(
                 "contract code is not a binary WebAssembly module (magic and version 1 expected)",
             ),
@@ -197,8 +205,38 @@ impl Display for InstanceCreationError {
             CompilationFailed => f.write_str(COMPILATION_FAILED),
             Compilation(message) => message.fmt(f),
 
-            Setup(error) => error.fmt(f),
+            Setup(error) => error.fmt_legacy(f),
         }
+    }
+
+    /// The details of the long message.
+    fn details(&self) -> Option<String> {
+        use InstanceCreationError::*;
+        match self {
+            WatConversion(message)
+            | Malformed(message)
+            | NoFrameWeights(message)
+            | Compilation(message) => Some(message.0.clone()),
+            UnknownSection { id } => Some(format!("id {id}")),
+            OperatorNotAllowed { operator } => Some(operator.0.clone()),
+            FunctionOverLimit {
+                function,
+                limit,
+                value,
+                max,
+            } => Some(format!(
+                "function {function}: {} {value} is over the limit of {max}",
+                limit.name()
+            )),
+            Setup(error) => error.details(),
+            _ => None,
+        }
+    }
+}
+
+impl Display for InstanceCreationError {
+    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+        write_long(f, self.short_message(), self.details())
     }
 }
 
@@ -209,6 +247,7 @@ impl CodedError for InstanceCreationError {
         use InstanceCreationError::*;
         match self {
             NotBinaryWasm => 201,
+            EmptyCode => 219,
             WatConversion(_) => 202,
             Malformed(_) => 203,
             UnknownSection { .. } => 204,
@@ -231,6 +270,42 @@ impl CodedError for InstanceCreationError {
             Setup(error) => error.code(),
         }
     }
+
+    fn short_message(&self) -> ShortMessage {
+        use InstanceCreationError::*;
+        let reason = match self {
+            EmptyCode => "empty code",
+            NotBinaryWasm => "not a wasm binary",
+            WatConversion(_) => "invalid text format",
+            Malformed(_) => "malformed code",
+            UnknownSection { .. } => "unknown section",
+            ModuleLinkingSection => "module linking not allowed",
+            StartFunctionNotAllowed => "start function not allowed",
+            RefTypesNotAllowed => "reference types not allowed",
+            V128NotAllowed => "simd types not allowed",
+            FloatNotAllowed => "float types not allowed",
+            NonFunctionImportNotAllowed => "non-function import not allowed",
+            TableElementTypeNotFuncref => "invalid table element type",
+            TableMaximumMissing => "table maximum missing",
+            TableMinimumOverMaximum => "table minimum over maximum",
+            TableMaximumOverLimit => "table maximum over limit",
+            OperatorNotAllowed { .. } => "opcode not allowed",
+            MemoryGrowLimitExceeded => "too many memory grow instructions",
+            FunctionOverLimit { .. } => "function over stack limits",
+            NoFrameWeights(_) => "stack model not applicable",
+            CompilationFailed => "compilation failed",
+            Compilation(_) => "compiler error",
+            Setup(error) => error.reason(),
+        };
+        ShortMessage {
+            prefix: PREFIX_INSTANCE_CREATION,
+            reason,
+        }
+    }
+
+    fn legacy_message(&self) -> String {
+        format_with(|f| self.fmt_legacy(f))
+    }
 }
 
 impl From<InstanceSetupError> for InstanceCreationError {
@@ -252,6 +327,7 @@ mod tests {
     fn messages_are_the_specified_ones() {
         use InstanceCreationError::*;
         let cases: Vec<(InstanceCreationError, &str)> = vec![
+            (EmptyCode, "contract code is empty"),
             (
                 NotBinaryWasm,
                 "contract code is not a binary WebAssembly module (magic and version 1 expected)",
@@ -336,7 +412,38 @@ mod tests {
             ),
         ];
         for (error, expected) in cases {
-            assert_eq!(error.to_string(), expected, "{error:?}");
+            assert_eq!(error.legacy_message(), expected, "{error:?}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod long_message_tests {
+    use super::*;
+
+    /// The long message, for tooling: the short message, then the details.
+    #[test]
+    fn long_messages() {
+        let cases: Vec<(InstanceCreationError, &str)> = vec![
+            (
+                InstanceCreationError::EmptyCode,
+                "could not create wasmer instance: empty code",
+            ),
+            (
+                InstanceCreationError::Malformed(ForeignMessage(
+                    "Unexpected EOF (at offset 10)".into(),
+                )),
+                "could not create wasmer instance: malformed code: Unexpected EOF (at offset 10)",
+            ),
+            (
+                InstanceCreationError::Setup(InstanceSetupError::InvalidExportName {
+                    name: "bad-name".into(),
+                }),
+                "could not create wasmer instance: invalid export name: bad-name",
+            ),
+        ];
+        for (error, expected) in cases {
+            assert_eq!(error.to_string(), expected);
         }
     }
 }

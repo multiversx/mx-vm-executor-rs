@@ -5,6 +5,7 @@
 //! Under `centralized_errors`: without it (legacy), the validator of the compiler reads the module
 //! first, and its errors come first (see `binary_format_test.rs`).
 
+use multiversx_chain_vm_executor::CodedError;
 use multiversx_chain_vm_executor::{
     CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, OpcodeVersion, VMHooksLegacyDefault,
 };
@@ -47,7 +48,7 @@ fn compile_bytes(executor: &WasmerExecutor, wasm: &[u8]) -> Result<(), String> {
     executor
         .new_instance(wasm, &OPTIONS)
         .map(|_| ())
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.legacy_message())
 }
 
 fn compile(executor: &WasmerExecutor, wat: &str) -> Result<(), String> {

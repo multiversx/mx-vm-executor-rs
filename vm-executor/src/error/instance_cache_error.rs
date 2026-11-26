@@ -1,6 +1,9 @@
 use std::fmt::{self, Display, Formatter};
 
-use super::{CodedError, ErrorCode, ForeignMessage};
+use super::{
+    CodedError, ErrorCode, ForeignMessage, PREFIX_INSTANCE_CACHE, ShortMessage, format_with,
+    write_long,
+};
 
 /// Serializing an instance's module for the cache (`InstanceLegacy::cache`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,11 +21,21 @@ impl InstanceCacheError {
     }
 }
 
-impl Display for InstanceCacheError {
-    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+impl InstanceCacheError {
+    /// Writes the legacy message (see [`CodedError::legacy_message`]): frozen.
+    pub(crate) fn fmt_legacy(&self, f: &mut Formatter) -> fmt::Result {
         match self {
             InstanceCacheError::Serialize(message) => message.fmt(f),
         }
+    }
+}
+
+impl Display for InstanceCacheError {
+    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+        let details = match self {
+            InstanceCacheError::Serialize(message) => Some(message.0.clone()),
+        };
+        write_long(f, self.short_message(), details)
     }
 }
 
@@ -33,6 +46,20 @@ impl CodedError for InstanceCacheError {
         match self {
             InstanceCacheError::Serialize(_) => 701,
         }
+    }
+
+    fn short_message(&self) -> ShortMessage {
+        let reason = match self {
+            InstanceCacheError::Serialize(_) => "serialization failed",
+        };
+        ShortMessage {
+            prefix: PREFIX_INSTANCE_CACHE,
+            reason,
+        }
+    }
+
+    fn legacy_message(&self) -> String {
+        format_with(|f| self.fmt_legacy(f))
     }
 }
 
@@ -48,7 +75,7 @@ mod tests {
             "s",
         )];
         for (error, expected) in cases {
-            assert_eq!(error.to_string(), expected, "{error:?}");
+            assert_eq!(error.legacy_message(), expected, "{error:?}");
         }
     }
 }

@@ -1,6 +1,6 @@
 use std::fmt::{self, Display, Formatter};
 
-use super::{CodedError, ErrorCode};
+use super::{CodedError, ErrorCode, PREFIX_EXECUTOR_INIT, ShortMessage, format_with};
 
 /// Creating and configuring an executor (`ExecutorService::new_executor`,
 /// `ExecutorLegacy::set_vm_hooks_ptr`, `ExecutorLegacy::set_instance_config`).
@@ -22,8 +22,9 @@ impl ExecutorInitError {
     }
 }
 
-impl Display for ExecutorInitError {
-    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+impl ExecutorInitError {
+    /// Writes the legacy message (see [`CodedError::legacy_message`]): frozen.
+    pub(crate) fn fmt_legacy(&self, f: &mut Formatter) -> fmt::Result {
         match self {
             ExecutorInitError::VMHooksAlreadySet => {
                 f.write_str("WasmerExecutor already set vmhooks, further configuration not allowed")
@@ -35,6 +36,12 @@ impl Display for ExecutorInitError {
     }
 }
 
+impl Display for ExecutorInitError {
+    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+        write!(f, "{}", self.short_message())
+    }
+}
+
 impl std::error::Error for ExecutorInitError {}
 
 impl CodedError for ExecutorInitError {
@@ -43,6 +50,21 @@ impl CodedError for ExecutorInitError {
             ExecutorInitError::VMHooksAlreadySet => 101,
             ExecutorInitError::InstanceConfigWriteLock => 102,
         }
+    }
+
+    fn short_message(&self) -> ShortMessage {
+        let reason = match self {
+            ExecutorInitError::VMHooksAlreadySet => "vm hooks already set",
+            ExecutorInitError::InstanceConfigWriteLock => "config lock poisoned",
+        };
+        ShortMessage {
+            prefix: PREFIX_EXECUTOR_INIT,
+            reason,
+        }
+    }
+
+    fn legacy_message(&self) -> String {
+        format_with(|f| self.fmt_legacy(f))
     }
 }
 
@@ -65,7 +87,7 @@ mod tests {
             ),
         ];
         for (error, expected) in cases {
-            assert_eq!(error.to_string(), expected, "{error:?}");
+            assert_eq!(error.legacy_message(), expected, "{error:?}");
         }
     }
 }

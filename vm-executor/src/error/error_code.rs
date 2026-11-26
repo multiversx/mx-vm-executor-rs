@@ -18,13 +18,94 @@
 //! A [`GlobalAccessError`](super::GlobalAccessError) inside another error takes a range of 10 in
 //! the range of that error, at [`GlobalAccessError::code_offset`](super::GlobalAccessError::code_offset).
 
+//!
+//! # Messages
+//!
+//! Every error has two texts:
+//!
+//! * the **short message**, for the VM, which may pass it on to contracts:
+//!   `<prefix>: <reason>`, see [`ShortMessage`]. It depends on the code only: the same on every
+//!   node, and at most [`MAX_SHORT_MESSAGE_LEN`] bytes, so it can cross the C API in a fixed
+//!   buffer;
+//! * the **long message**, its `Display`, for tooling and logs (and for the VM before
+//!   `InstanceConfig::centralized_errors`, which gives the texts of the released VM): it holds the
+//!   details, such as the names, the offsets, and the text of Wasmer or wasmparser.
+
+use std::fmt::{self, Display, Formatter};
+
 /// The numeric code of an error.
 pub type ErrorCode = u32;
 
-/// An error of the executor, with its numeric code.
+/// The maximum length of a short message, in bytes: it fits a buffer of 128 bytes with its NUL.
+pub const MAX_SHORT_MESSAGE_LEN: usize = 127;
+
+/// The prefix of the short messages of [`ExecutorInitError`](super::ExecutorInitError).
+pub const PREFIX_EXECUTOR_INIT: &str = "could not init executor";
+/// The prefix of the short messages of [`InstanceCreationError`](super::InstanceCreationError),
+/// and of the [`InstanceSetupError`](super::InstanceSetupError) it contains.
+pub const PREFIX_INSTANCE_CREATION: &str = "could not create wasmer instance";
+/// The prefix of the short messages of [`InstanceFromCacheError`](super::InstanceFromCacheError),
+/// and of the [`InstanceSetupError`](super::InstanceSetupError) it contains.
+pub const PREFIX_INSTANCE_FROM_CACHE: &str = "could not load cached wasmer instance";
+/// The prefix of the short messages of [`InstanceRuntimeError`](super::InstanceRuntimeError).
+pub const PREFIX_INSTANCE_RUNTIME: &str = "wasmer instance runtime error";
+/// The prefix of the short messages of [`InstanceResetError`](super::InstanceResetError).
+pub const PREFIX_INSTANCE_RESET: &str = "could not reset wasmer instance";
+/// The prefix of the short messages of [`InstanceCacheError`](super::InstanceCacheError).
+pub const PREFIX_INSTANCE_CACHE: &str = "could not cache wasmer instance";
+
+/// The short message of an error: `<prefix>: <reason>`.
+///
+/// The prefix names the operation that failed (one per error type), the reason the error (one
+/// per code): short, lowercase, and fixed, with nothing from the contract or from the libraries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShortMessage {
+    pub prefix: &'static str,
+    pub reason: &'static str,
+}
+
+impl Display for ShortMessage {
+    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+        write!(f, "{}: {}", self.prefix, self.reason)
+    }
+}
+
+/// An error of the executor, with its numeric code and its short message. Its long message is
+/// its `Display`.
 pub trait CodedError: std::error::Error {
     /// The code of the error: see the module documentation.
     fn code(&self) -> ErrorCode;
+
+    /// The short message of the error, for the VM: see the module documentation.
+    fn short_message(&self) -> ShortMessage;
+
+    /// The message of the released VM, frozen: what the VM gives without
+    /// `InstanceConfig::centralized_errors`. A node replaying the blocks from before that flag
+    /// needs these texts as they were, so they never change.
+    fn legacy_message(&self) -> String;
+}
+
+/// Writes a formatting function to a string: the legacy messages are written by such functions.
+pub(crate) fn format_with(write: impl Fn(&mut Formatter) -> fmt::Result) -> String {
+    struct FormatWith<W>(W);
+    impl<W: Fn(&mut Formatter) -> fmt::Result> Display for FormatWith<W> {
+        fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+            (self.0)(f)
+        }
+    }
+    FormatWith(write).to_string()
+}
+
+/// Writes a long message: the short message, then the details, if any.
+pub(crate) fn write_long(
+    f: &mut Formatter,
+    short: ShortMessage,
+    details: Option<String>,
+) -> fmt::Result {
+    match details {
+        Some(details) => write!(f, "{short}: {details}"),
+        None => write!(f, "{short}"),
+    }
 }
 
 #[cfg(test)]
@@ -59,6 +140,7 @@ mod tests {
             (Box::new(ExecutorInitError::VMHooksAlreadySet), 101),
             (Box::new(ExecutorInitError::InstanceConfigWriteLock), 102),
             (Box::new(C::NotBinaryWasm), 201),
+            (Box::new(C::EmptyCode), 219),
             (Box::new(C::WatConversion(foreign())), 202),
             (Box::new(C::Malformed(foreign())), 203),
             (Box::new(C::UnknownSection { id: 1 }), 204),
@@ -94,6 +176,8 @@ mod tests {
             (Box::new(C::Setup(S::NoMemory)), 303),
             (Box::new(S::InstanceConfigReadLock), 301),
             (Box::new(S::Instantiation(foreign())), 302),
+            (Box::new(S::UnknownImport(foreign())), 307),
+            (Box::new(S::IncompatibleImport(foreign())), 308),
             (Box::new(S::NoMemory), 303),
             (Box::new(S::MultipleMemories), 304),
             (Box::new(S::MemoryTooLarge), 305),
@@ -151,6 +235,83 @@ mod tests {
             (Box::new(InstanceResetError::Failed(foreign())), 603),
             (Box::new(InstanceCacheError::Serialize(foreign())), 701),
         ];
+
+        // the short messages: pinned, at most MAX_SHORT_MESSAGE_LEN bytes, and no two codes share
+        // one (a setup error has one per operation it is part of)
+        let shorts: Vec<String> = cases
+            .iter()
+            .map(|(error, code)| format!("{code} {}", error.short_message()))
+            .collect();
+        let expected = [
+            "101 could not init executor: vm hooks already set",
+            "102 could not init executor: config lock poisoned",
+            "201 could not create wasmer instance: not a wasm binary",
+            "219 could not create wasmer instance: empty code",
+            "202 could not create wasmer instance: invalid text format",
+            "203 could not create wasmer instance: malformed code",
+            "204 could not create wasmer instance: unknown section",
+            "205 could not create wasmer instance: module linking not allowed",
+            "206 could not create wasmer instance: start function not allowed",
+            "207 could not create wasmer instance: reference types not allowed",
+            "208 could not create wasmer instance: simd types not allowed",
+            "209 could not create wasmer instance: float types not allowed",
+            "210 could not create wasmer instance: non-function import not allowed",
+            "211 could not create wasmer instance: invalid table element type",
+            "212 could not create wasmer instance: table maximum missing",
+            "213 could not create wasmer instance: table minimum over maximum",
+            "214 could not create wasmer instance: table maximum over limit",
+            "215 could not create wasmer instance: opcode not allowed",
+            "216 could not create wasmer instance: too many memory grow instructions",
+            "217 could not create wasmer instance: function over stack limits",
+            "218 could not create wasmer instance: stack model not applicable",
+            "230 could not create wasmer instance: compilation failed",
+            "231 could not create wasmer instance: compiler error",
+            "303 could not create wasmer instance: no memory",
+            "301 could not create wasmer instance: config lock poisoned",
+            "302 could not create wasmer instance: instantiation failed",
+            "307 could not create wasmer instance: unknown import",
+            "308 could not create wasmer instance: import signature mismatch",
+            "303 could not create wasmer instance: no memory",
+            "304 could not create wasmer instance: multiple memories",
+            "305 could not create wasmer instance: memory too large",
+            "306 could not create wasmer instance: invalid export name",
+            "311 could not create wasmer instance: missing export",
+            "312 could not create wasmer instance: incompatible export type",
+            "313 could not create wasmer instance: export value not i64",
+            "314 could not create wasmer instance: global set failed",
+            "401 could not load cached wasmer instance: cache header missing",
+            "402 could not load cached wasmer instance: cache header truncated",
+            "403 could not load cached wasmer instance: cache header corrupted",
+            "404 could not load cached wasmer instance: cache config mismatch",
+            "405 could not load cached wasmer instance: deserialization failed",
+            "302 could not load cached wasmer instance: instantiation failed",
+            "501 wasmer instance runtime error: function not found",
+            "502 wasmer instance runtime error: call failed",
+            "503 wasmer instance runtime error: unknown breakpoint",
+            "504 wasmer instance runtime error: memory grow failed",
+            "511 wasmer instance runtime error: missing export",
+            "512 wasmer instance runtime error: incompatible export type",
+            "513 wasmer instance runtime error: export value not i64",
+            "514 wasmer instance runtime error: global set failed",
+            "521 wasmer instance runtime error: stack counter missing",
+            "522 wasmer instance runtime error: stack counter type mismatch",
+            "523 wasmer instance runtime error: stack counter not i64",
+            "524 wasmer instance runtime error: stack counter set failed",
+            "601 could not reset wasmer instance: config lock poisoned",
+            "602 could not reset wasmer instance: config changed",
+            "603 could not reset wasmer instance: reset failed",
+            "701 could not cache wasmer instance: serialization failed",
+        ];
+        assert_eq!(shorts, expected);
+        let mut by_message: BTreeMap<String, ErrorCode> = BTreeMap::new();
+        for (error, code) in &cases {
+            let short = error.short_message().to_string();
+            assert!(short.len() <= MAX_SHORT_MESSAGE_LEN, "{short}");
+            assert!(short.is_ascii(), "{short}");
+            if let Some(previous) = by_message.insert(short.clone(), *code) {
+                assert_eq!(previous, *code, "{short} is used by two codes");
+            }
+        }
 
         // no code stands for two different errors (a nested setup error has its setup code)
         let mut by_code: BTreeMap<ErrorCode, String> = BTreeMap::new();

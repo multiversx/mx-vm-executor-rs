@@ -1,13 +1,17 @@
 use std::fmt::{self, Display, Formatter};
 
-use super::{CodedError, ErrorCode, ForeignMessage, GlobalAccessError};
+use super::{
+    CodedError, ErrorCode, ForeignMessage, GlobalAccessError, PREFIX_INSTANCE_CREATION,
+    ShortMessage, format_with, write_long,
+};
 
 /// The steps that both ways of creating an instance share, from wasm bytes
 /// ([`InstanceCreationError`](super::InstanceCreationError)) and from the cache
 /// ([`InstanceFromCacheError`](super::InstanceFromCacheError)): reading the executor's config,
 /// instantiating the module, and checking the instance.
 ///
-/// Its text is reported as is, with no prefix.
+/// Its legacy text is reported as is, with no prefix. Its short message takes the prefix of the
+/// operation it is part of (creation from wasm, or from the cache).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InstanceSetupError {
     /// `failed to acquire lock for reading instance config` (a poisoned lock).
@@ -17,6 +21,15 @@ pub enum InstanceSetupError {
     /// field names, from the contract (`Error while importing "{module}"."{name}": ...`).
     /// Deterministic.
     Instantiation(ForeignMessage),
+
+    /// OPEN: Wasmer's link error for an import that the import object does not have:
+    /// `Error while importing "{module}"."{name}": unknown import. Expected {type}`. Deterministic.
+    UnknownImport(ForeignMessage),
+
+    /// OPEN: Wasmer's link error for an import of the import object, with another type:
+    /// `Error while importing "{module}"."{name}": incompatible import type. Expected {type} but
+    /// received {type}`. Deterministic.
+    IncompatibleImport(ForeignMessage),
 
     /// `{error}`: setting the initial points limit (the gas limit of the compilation options).
     Global(GlobalAccessError),
@@ -40,21 +53,27 @@ impl InstanceSetupError {
     pub fn is_closed(&self) -> bool {
         use InstanceSetupError::*;
         match self {
-            Instantiation(_) | InvalidExportName { .. } => false,
+            Instantiation(_)
+            | UnknownImport(_)
+            | IncompatibleImport(_)
+            | InvalidExportName { .. } => false,
             Global(error) => error.is_closed(),
             InstanceConfigReadLock | NoMemory | MultipleMemories | MemoryTooLarge => true,
         }
     }
 }
 
-impl Display for InstanceSetupError {
-    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+impl InstanceSetupError {
+    /// Writes the legacy message (see [`CodedError::legacy_message`]): frozen.
+    pub(crate) fn fmt_legacy(&self, f: &mut Formatter) -> fmt::Result {
         use InstanceSetupError::*;
         match self {
             InstanceConfigReadLock => {
                 f.write_str("failed to acquire lock for reading instance config")
             }
-            Instantiation(message) => message.fmt(f),
+            Instantiation(message) | UnknownImport(message) | IncompatibleImport(message) => {
+                message.fmt(f)
+            }
             Global(error) => error.fmt(f),
             NoMemory => f.write_str("no memory declared in smart contract"),
             MultipleMemories => f.write_str("more than one memory declared in smart contract"),
@@ -68,6 +87,44 @@ impl Display for InstanceSetupError {
     }
 }
 
+impl InstanceSetupError {
+    /// The reason of the short message of the error containing it.
+    pub fn reason(&self) -> &'static str {
+        use InstanceSetupError::*;
+        match self {
+            InstanceConfigReadLock => "config lock poisoned",
+            Instantiation(_) => "instantiation failed",
+            UnknownImport(_) => "unknown import",
+            IncompatibleImport(_) => "import signature mismatch",
+            Global(error) => error.reason(),
+            NoMemory => "no memory",
+            MultipleMemories => "multiple memories",
+            MemoryTooLarge => "memory too large",
+            InvalidExportName { .. } => "invalid export name",
+        }
+    }
+
+    /// The details of the long message of the error containing it.
+    pub fn details(&self) -> Option<String> {
+        use InstanceSetupError::*;
+        match self {
+            Instantiation(message) | UnknownImport(message) | IncompatibleImport(message) => {
+                Some(message.0.clone())
+            }
+            Global(error) => error.details(),
+            InvalidExportName { name } => Some(name.replace('\0', "\\0")),
+            InstanceConfigReadLock | NoMemory | MultipleMemories | MemoryTooLarge => None,
+        }
+    }
+}
+
+/// On its own (it is always reported inside another error), with the prefix of the creation.
+impl Display for InstanceSetupError {
+    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+        write_long(f, self.short_message(), self.details())
+    }
+}
+
 impl std::error::Error for InstanceSetupError {}
 
 impl CodedError for InstanceSetupError {
@@ -76,12 +133,25 @@ impl CodedError for InstanceSetupError {
         match self {
             InstanceConfigReadLock => 301,
             Instantiation(_) => 302,
+            UnknownImport(_) => 307,
+            IncompatibleImport(_) => 308,
             NoMemory => 303,
             MultipleMemories => 304,
             MemoryTooLarge => 305,
             InvalidExportName { .. } => 306,
             Global(error) => 310 + error.code_offset(),
         }
+    }
+
+    fn short_message(&self) -> ShortMessage {
+        ShortMessage {
+            prefix: PREFIX_INSTANCE_CREATION,
+            reason: self.reason(),
+        }
+    }
+
+    fn legacy_message(&self) -> String {
+        format_with(|f| self.fmt_legacy(f))
     }
 }
 
@@ -128,7 +198,7 @@ mod tests {
             ),
         ];
         for (error, expected) in cases {
-            assert_eq!(error.to_string(), expected, "{error:?}");
+            assert_eq!(error.legacy_message(), expected, "{error:?}");
         }
     }
 }
