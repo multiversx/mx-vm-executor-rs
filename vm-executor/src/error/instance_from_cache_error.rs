@@ -1,6 +1,6 @@
 use std::fmt::{self, Display, Formatter};
 
-use super::{ForeignMessage, InstanceSetupError};
+use super::{CodedError, ErrorCode, ForeignMessage, InstanceSetupError};
 
 /// Creating an instance from the cache (`ExecutorLegacy::new_instance_from_cache`): the cache
 /// header, deserialization, then the steps shared with creation from wasm.
@@ -58,6 +58,20 @@ impl Display for InstanceFromCacheError {
 }
 
 impl std::error::Error for InstanceFromCacheError {}
+
+impl CodedError for InstanceFromCacheError {
+    fn code(&self) -> ErrorCode {
+        use InstanceFromCacheError::*;
+        match self {
+            CacheHeaderMissing => 401,
+            CacheHeaderTruncated => 402,
+            CacheHeaderCorrupted => 403,
+            CacheConfigMismatch => 404,
+            CacheDeserialize(_) => 405,
+            Setup(error) => error.code(),
+        }
+    }
+}
 
 impl From<InstanceSetupError> for InstanceFromCacheError {
     fn from(error: InstanceSetupError) -> Self {

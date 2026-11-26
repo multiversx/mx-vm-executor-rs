@@ -9,6 +9,8 @@
 //!
 //! [`InstanceSetupError`] holds the steps that both ways of creating an instance share.
 //!
+//! Every error has a numeric code ([`CodedError`]), which the C API returns: see `error_code`.
+//!
 //! The VM can put the text of these errors in consensus-visible output (a return message, a log),
 //! so the text is part of the specification: every variant documents its exact message, and the
 //! messages must not change without a flag on the VM side. The full list is in `error/README.md`.
@@ -18,6 +20,7 @@
 //! errors. Each says where its text comes from and what can make it differ between two nodes that
 //! run the same transaction.
 
+mod error_code;
 mod executor_init_error;
 mod foreign_message;
 mod global_access_error;
@@ -28,6 +31,7 @@ mod instance_reset_error;
 mod instance_runtime_error;
 mod instance_setup_error;
 
+pub use error_code::{CodedError, ErrorCode};
 pub use executor_init_error::ExecutorInitError;
 pub use foreign_message::ForeignMessage;
 pub use global_access_error::GlobalAccessError;

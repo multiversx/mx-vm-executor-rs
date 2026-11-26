@@ -1,6 +1,6 @@
 use std::fmt::{self, Display, Formatter};
 
-use super::ForeignMessage;
+use super::{CodedError, ErrorCode, ForeignMessage};
 
 /// Resetting an instance for reuse, a warm instance (`InstanceLegacy::reset`).
 ///
@@ -42,6 +42,16 @@ impl Display for InstanceResetError {
 }
 
 impl std::error::Error for InstanceResetError {}
+
+impl CodedError for InstanceResetError {
+    fn code(&self) -> ErrorCode {
+        match self {
+            InstanceResetError::InstanceConfigReadLock => 601,
+            InstanceResetError::InstanceConfigChanged => 602,
+            InstanceResetError::Failed(_) => 603,
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {

@@ -33,6 +33,17 @@ impl GlobalAccessError {
     pub fn is_closed(&self) -> bool {
         !matches!(self, GlobalAccessError::Set(_))
     }
+
+    /// The code of the error, within the range of 10 that the error containing it gives it (see
+    /// `error_code`).
+    pub fn code_offset(&self) -> super::ErrorCode {
+        match self {
+            GlobalAccessError::Missing { .. } => 1,
+            GlobalAccessError::IncompatibleType => 2,
+            GlobalAccessError::NotI64 => 3,
+            GlobalAccessError::Set(_) => 4,
+        }
+    }
 }
 
 impl Display for GlobalAccessError {

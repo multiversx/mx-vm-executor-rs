@@ -7,16 +7,15 @@ use crate::vm_exec_result_t;
 
 /// Sets the runtime breakpoint value for the given instance.
 ///
-/// This function returns `vm_exec_result_t::WASMER_OK` upon success,
-/// `vm_exec_result_t::WASMER_ERROR` otherwise. You can use
-/// `wasmer_last_error_message()` to get the generated error message.
+/// This function returns `VM_EXEC_OK` upon success, the code of the error otherwise. You can
+/// use `vm_exec_last_error_message()` to get the error message.
 ///
 /// # Safety
 ///
 /// C API function, works with raw object pointers.
 #[allow(clippy::cast_ptr_alignment)]
 #[unsafe(no_mangle)]
-#[capi_safe_unwind(vm_exec_result_t::VM_EXEC_ERROR)]
+#[capi_safe_unwind(crate::VM_EXEC_PANIC)]
 pub unsafe extern "C" fn vm_exec_instance_set_breakpoint_value(
     instance_ptr: *const vm_exec_instance_t,
     value: u64,
@@ -24,11 +23,8 @@ pub unsafe extern "C" fn vm_exec_instance_set_breakpoint_value(
     let capi_instance = cast_input_const_ptr!(instance_ptr, CapiInstance, "instance ptr is null");
     let result = set_breakpoint_value_u64(capi_instance.content.as_ref(), value);
     match result {
-        Ok(()) => vm_exec_result_t::VM_EXEC_OK,
-        Err(message) => {
-            with_service(|service| service.update_last_error_str(message.to_string()));
-            vm_exec_result_t::VM_EXEC_ERROR
-        }
+        Ok(()) => crate::VM_EXEC_OK,
+        Err(message) => crate::capi_error::report_error(message),
     }
 }
 

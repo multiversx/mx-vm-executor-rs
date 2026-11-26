@@ -1,5 +1,7 @@
 use std::fmt::{self, Display, Formatter};
 
+use super::{CodedError, ErrorCode};
+
 /// Creating and configuring an executor (`ExecutorService::new_executor`,
 /// `ExecutorLegacy::set_vm_hooks_ptr`, `ExecutorLegacy::set_instance_config`).
 ///
@@ -34,6 +36,15 @@ impl Display for ExecutorInitError {
 }
 
 impl std::error::Error for ExecutorInitError {}
+
+impl CodedError for ExecutorInitError {
+    fn code(&self) -> ErrorCode {
+        match self {
+            ExecutorInitError::VMHooksAlreadySet => 101,
+            ExecutorInitError::InstanceConfigWriteLock => 102,
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {

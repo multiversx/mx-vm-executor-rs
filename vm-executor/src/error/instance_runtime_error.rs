@@ -1,6 +1,6 @@
 use std::fmt::{self, Display, Formatter};
 
-use super::{ForeignMessage, GlobalAccessError};
+use super::{CodedError, ErrorCode, ForeignMessage, GlobalAccessError};
 
 /// Everything done with an instance once it exists (the methods of `InstanceLegacy`): calls, gas,
 /// breakpoints and memory. Reset and caching have their own
@@ -69,6 +69,20 @@ impl Display for InstanceRuntimeError {
 }
 
 impl std::error::Error for InstanceRuntimeError {}
+
+impl CodedError for InstanceRuntimeError {
+    fn code(&self) -> ErrorCode {
+        use InstanceRuntimeError::*;
+        match self {
+            FunctionNotFound => 501,
+            CallFailed(_) => 502,
+            UnknownBreakpointValue => 503,
+            MemoryGrow(_) => 504,
+            Global(error) => 510 + error.code_offset(),
+            StackCounterReset(error) => 520 + error.code_offset(),
+        }
+    }
+}
 
 impl From<GlobalAccessError> for InstanceRuntimeError {
     fn from(error: GlobalAccessError) -> Self {

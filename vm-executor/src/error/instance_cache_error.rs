@@ -1,6 +1,6 @@
 use std::fmt::{self, Display, Formatter};
 
-use super::ForeignMessage;
+use super::{CodedError, ErrorCode, ForeignMessage};
 
 /// Serializing an instance's module for the cache (`InstanceLegacy::cache`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,6 +27,14 @@ impl Display for InstanceCacheError {
 }
 
 impl std::error::Error for InstanceCacheError {}
+
+impl CodedError for InstanceCacheError {
+    fn code(&self) -> ErrorCode {
+        match self {
+            InstanceCacheError::Serialize(_) => 701,
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {

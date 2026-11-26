@@ -4,7 +4,15 @@
 use libc::{c_char, c_int};
 use meta::capi_safe_unwind;
 
-use crate::{service_singleton::with_service, string_copy, string_length};
+use multiversx_chain_vm_executor::CodedError;
+
+use crate::{service_singleton::with_service, string_copy, string_length, vm_exec_result_t};
+
+/// Reports an error of the executor: saves its message as the last error, and returns its code.
+pub(crate) fn report_error(error: impl CodedError) -> vm_exec_result_t {
+    with_service(|service| service.update_last_error_str(error.to_string()));
+    error.code()
+}
 
 /// Gets the length in bytes of the last error if any.
 ///

@@ -1,6 +1,6 @@
 use std::fmt::{self, Display, Formatter};
 
-use super::{ForeignMessage, GlobalAccessError};
+use super::{CodedError, ErrorCode, ForeignMessage, GlobalAccessError};
 
 /// The steps that both ways of creating an instance share, from wasm bytes
 /// ([`InstanceCreationError`](super::InstanceCreationError)) and from the cache
@@ -69,6 +69,21 @@ impl Display for InstanceSetupError {
 }
 
 impl std::error::Error for InstanceSetupError {}
+
+impl CodedError for InstanceSetupError {
+    fn code(&self) -> ErrorCode {
+        use InstanceSetupError::*;
+        match self {
+            InstanceConfigReadLock => 301,
+            Instantiation(_) => 302,
+            NoMemory => 303,
+            MultipleMemories => 304,
+            MemoryTooLarge => 305,
+            InvalidExportName { .. } => 306,
+            Global(error) => 310 + error.code_offset(),
+        }
+    }
+}
 
 impl From<GlobalAccessError> for InstanceSetupError {
     fn from(error: GlobalAccessError) -> Self {

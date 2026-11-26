@@ -9,16 +9,15 @@ use meta::capi_safe_unwind;
 /// function policy) for the given executor. It applies to every instance
 /// created afterwards, from bytecode or from cache.
 ///
-/// This function returns `vm_exec_result_t::WASMER_OK` upon success,
-/// `vm_exec_result_t::WASMER_ERROR` otherwise. You can use
-/// `wasmer_last_error_message()` to get the generated error message.
+/// This function returns `VM_EXEC_OK` upon success, the code of the error otherwise. You can
+/// use `vm_exec_last_error_message()` to get the error message.
 ///
 /// # Safety
 ///
 /// C API function, works with raw object pointers.
 #[allow(clippy::cast_ptr_alignment)]
 #[unsafe(no_mangle)]
-#[capi_safe_unwind(vm_exec_result_t::VM_EXEC_ERROR)]
+#[capi_safe_unwind(crate::VM_EXEC_PANIC)]
 pub unsafe extern "C" fn vm_exec_set_instance_config(
     executor_ptr: *mut vm_exec_executor_t,
     instance_config_ptr: *const vm_exec_instance_config_t,
@@ -30,32 +29,28 @@ pub unsafe extern "C" fn vm_exec_set_instance_config(
         Ok(instance_config) => instance_config,
         Err(message) => {
             with_service(|service| service.update_last_error_str(message));
-            return vm_exec_result_t::VM_EXEC_ERROR;
+            return crate::VM_EXEC_ERROR;
         }
     };
 
     let result = capi_executor.content.set_instance_config(instance_config);
     match result {
-        Ok(()) => vm_exec_result_t::VM_EXEC_OK,
-        Err(message) => {
-            with_service(|service| service.update_last_error_str(message.to_string()));
-            vm_exec_result_t::VM_EXEC_ERROR
-        }
+        Ok(()) => crate::VM_EXEC_OK,
+        Err(message) => crate::capi_error::report_error(message),
     }
 }
 
 /// Sets the number of points(gas) limit for the given instance.
 ///
-/// This function returns `vm_exec_result_t::WASMER_OK` upon success,
-/// `vm_exec_result_t::WASMER_ERROR` otherwise. You can use
-/// `wasmer_last_error_message()` to get the generated error message.
+/// This function returns `VM_EXEC_OK` upon success, the code of the error otherwise. You can
+/// use `vm_exec_last_error_message()` to get the error message.
 ///
 /// # Safety
 ///
 /// C API function, works with raw object pointers.
 #[allow(clippy::cast_ptr_alignment)]
 #[unsafe(no_mangle)]
-#[capi_safe_unwind(vm_exec_result_t::VM_EXEC_ERROR)]
+#[capi_safe_unwind(crate::VM_EXEC_PANIC)]
 pub unsafe extern "C" fn vm_exec_instance_set_points_limit(
     instance_ptr: *const vm_exec_instance_t,
     limit: u64,
@@ -63,26 +58,22 @@ pub unsafe extern "C" fn vm_exec_instance_set_points_limit(
     let capi_instance = cast_input_const_ptr!(instance_ptr, CapiInstance, "instance ptr is null");
     let result = capi_instance.content.set_points_limit(limit);
     match result {
-        Ok(()) => vm_exec_result_t::VM_EXEC_OK,
-        Err(message) => {
-            with_service(|service| service.update_last_error_str(message.to_string()));
-            vm_exec_result_t::VM_EXEC_ERROR
-        }
+        Ok(()) => crate::VM_EXEC_OK,
+        Err(message) => crate::capi_error::report_error(message),
     }
 }
 
 /// Sets the number of points(gas) for the given instance.
 ///
-/// This function returns `vm_exec_result_t::WASMER_OK` upon success,
-/// `vm_exec_result_t::WASMER_ERROR` otherwise. You can use
-/// `wasmer_last_error_message()` to get the generated error message.
+/// This function returns `VM_EXEC_OK` upon success, the code of the error otherwise. You can
+/// use `vm_exec_last_error_message()` to get the error message.
 ///
 /// # Safety
 ///
 /// C API function, works with raw object pointers.
 #[allow(clippy::cast_ptr_alignment)]
 #[unsafe(no_mangle)]
-#[capi_safe_unwind(vm_exec_result_t::VM_EXEC_ERROR)]
+#[capi_safe_unwind(crate::VM_EXEC_PANIC)]
 pub unsafe extern "C" fn vm_exec_instance_set_points_used(
     instance_ptr: *const vm_exec_instance_t,
     points: u64,
@@ -90,11 +81,8 @@ pub unsafe extern "C" fn vm_exec_instance_set_points_used(
     let capi_instance = cast_input_const_ptr!(instance_ptr, CapiInstance, "instance ptr is null");
     let result = capi_instance.content.set_points_used(points);
     match result {
-        Ok(()) => vm_exec_result_t::VM_EXEC_OK,
-        Err(message) => {
-            with_service(|service| service.update_last_error_str(message.to_string()));
-            vm_exec_result_t::VM_EXEC_ERROR
-        }
+        Ok(()) => crate::VM_EXEC_OK,
+        Err(message) => crate::capi_error::report_error(message),
     }
 }
 

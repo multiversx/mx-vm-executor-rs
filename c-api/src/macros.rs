@@ -6,7 +6,7 @@ macro_rules! return_if_ptr_null {
         }
     };
     ($ptr_var:ident, $err_msg:expr) => {
-        return_if_ptr_null!($ptr_var, $err_msg, vm_exec_result_t::VM_EXEC_ERROR)
+        return_if_ptr_null!($ptr_var, $err_msg, crate::VM_EXEC_ERROR)
     };
 }
 
@@ -20,12 +20,7 @@ macro_rules! cast_input_ptr {
         }
     };
     ($ptr_var:ident, $expected_ty:ty, $err_msg:expr) => {
-        cast_input_ptr!(
-            $ptr_var,
-            $expected_ty,
-            $err_msg,
-            vm_exec_result_t::VM_EXEC_ERROR
-        )
+        cast_input_ptr!($ptr_var, $expected_ty, $err_msg, crate::VM_EXEC_ERROR)
     };
 }
 
@@ -39,11 +34,6 @@ macro_rules! cast_input_const_ptr {
         }
     };
     ($ptr_var:ident, $expected_ty:ty, $err_msg:expr) => {
-        cast_input_const_ptr!(
-            $ptr_var,
-            $expected_ty,
-            $err_msg,
-            vm_exec_result_t::VM_EXEC_ERROR
-        )
+        cast_input_const_ptr!($ptr_var, $expected_ty, $err_msg, crate::VM_EXEC_ERROR)
     };
 }

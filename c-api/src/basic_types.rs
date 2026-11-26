@@ -1,17 +1,22 @@
 use libc::{c_char, c_int};
 use std::{ptr, slice};
 
-/// The `wasmer_result_t` enum is a type that represents either a
-/// success, or a failure.
+/// The result of a C API function: [`VM_EXEC_OK`], or the code of the error.
+///
+/// The codes of the errors of the executor are those of `multiversx_chain_vm_executor::ErrorCode`
+/// (see the `error_code` module of `vm-executor`): one per error, grouped by operation (1xx to
+/// 7xx). The message of the error is the last error (`vm_exec_last_error_message`).
 #[allow(non_camel_case_types)]
-#[repr(C)]
-pub enum vm_exec_result_t {
-    /// Represents a success.
-    VM_EXEC_OK = 1,
+pub type vm_exec_result_t = u32;
 
-    /// Represents a failure.
-    VM_EXEC_ERROR = 2,
-}
+/// Success.
+pub const VM_EXEC_OK: vm_exec_result_t = 1;
+
+/// An error of the C API itself: a null pointer, an argument that cannot be converted.
+pub const VM_EXEC_ERROR: vm_exec_result_t = 2;
+
+/// A panic, contained at the C API boundary.
+pub const VM_EXEC_PANIC: vm_exec_result_t = 3;
 
 #[allow(non_camel_case_types)]
 #[repr(C)]

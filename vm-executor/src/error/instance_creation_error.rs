@@ -2,7 +2,7 @@ use std::fmt::{self, Display, Formatter};
 
 use crate::{COMPILATION_FAILED, FunctionLimit, StackModelError};
 
-use super::{ForeignMessage, InstanceSetupError};
+use super::{CodedError, ErrorCode, ForeignMessage, InstanceSetupError};
 
 const COMPILE_ERROR_PREFIX: &str = "WebAssembly translation error";
 pub const METERING_MIDDLEWARE: &str = "metering_middleware";
@@ -203,6 +203,35 @@ impl Display for InstanceCreationError {
 }
 
 impl std::error::Error for InstanceCreationError {}
+
+impl CodedError for InstanceCreationError {
+    fn code(&self) -> ErrorCode {
+        use InstanceCreationError::*;
+        match self {
+            NotBinaryWasm => 201,
+            WatConversion(_) => 202,
+            Malformed(_) => 203,
+            UnknownSection { .. } => 204,
+            ModuleLinkingSection => 205,
+            StartFunctionNotAllowed => 206,
+            RefTypesNotAllowed => 207,
+            V128NotAllowed => 208,
+            FloatNotAllowed => 209,
+            NonFunctionImportNotAllowed => 210,
+            TableElementTypeNotFuncref => 211,
+            TableMaximumMissing => 212,
+            TableMinimumOverMaximum => 213,
+            TableMaximumOverLimit => 214,
+            OperatorNotAllowed { .. } => 215,
+            MemoryGrowLimitExceeded => 216,
+            FunctionOverLimit { .. } => 217,
+            NoFrameWeights(_) => 218,
+            CompilationFailed => 230,
+            Compilation(_) => 231,
+            Setup(error) => error.code(),
+        }
+    }
+}
 
 impl From<InstanceSetupError> for InstanceCreationError {
     fn from(error: InstanceSetupError) -> Self {

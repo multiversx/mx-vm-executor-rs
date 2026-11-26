@@ -33,7 +33,7 @@ pub struct CapiInstance {
 /// C API function, works with raw object pointers.
 #[allow(clippy::cast_ptr_alignment)]
 #[unsafe(no_mangle)]
-#[capi_safe_unwind(vm_exec_result_t::VM_EXEC_ERROR)]
+#[capi_safe_unwind(crate::VM_EXEC_PANIC)]
 pub unsafe extern "C" fn vm_exec_new_instance(
     executor_ptr: *mut vm_exec_executor_t,
     instance_ptr_ptr: *mut *mut vm_exec_instance_t,
@@ -45,7 +45,7 @@ pub unsafe extern "C" fn vm_exec_new_instance(
 
     if wasm_bytes_ptr.is_null() {
         with_service(|service| service.update_last_error_str("wasm bytes ptr is null".to_string()));
-        return vm_exec_result_t::VM_EXEC_ERROR;
+        return crate::VM_EXEC_ERROR;
     }
 
     return_if_ptr_null!(options_ptr, "compilation options ptr is null");
@@ -65,12 +65,9 @@ pub unsafe extern "C" fn vm_exec_new_instance(
                 *instance_ptr_ptr =
                     Box::into_raw(Box::new(capi_instance)) as *mut vm_exec_instance_t;
             }
-            vm_exec_result_t::VM_EXEC_OK
+            crate::VM_EXEC_OK
         }
-        Err(message) => {
-            with_service(|service| service.update_last_error_str(message.to_string()));
-            vm_exec_result_t::VM_EXEC_ERROR
-        }
+        Err(message) => crate::capi_error::report_error(message),
     }
 }
 
@@ -78,9 +75,8 @@ pub unsafe extern "C" fn vm_exec_new_instance(
 /// with the provided parameters. The exported function results are
 /// stored on the provided `results` pointer.
 ///
-/// This function returns `vm_exec_result_t::WASMER_OK` upon success,
-/// `vm_exec_result_t::WASMER_ERROR` otherwise. You can use
-/// `wasmer_last_error_message()` to get the generated error message.
+/// This function returns `VM_EXEC_OK` upon success, the code of the error otherwise. You can
+/// use `vm_exec_last_error_message()` to get the error message.
 ///
 /// Potential errors are the following:
 ///
@@ -93,7 +89,7 @@ pub unsafe extern "C" fn vm_exec_new_instance(
 /// C API function, works with raw object pointers.
 #[allow(clippy::cast_ptr_alignment)]
 #[unsafe(no_mangle)]
-#[capi_safe_unwind(vm_exec_result_t::VM_EXEC_ERROR)]
+#[capi_safe_unwind(crate::VM_EXEC_PANIC)]
 pub unsafe extern "C" fn vm_exec_instance_call(
     instance_ptr: *mut vm_exec_instance_t,
     func_name_ptr: *const c_char,
@@ -103,18 +99,15 @@ pub unsafe extern "C" fn vm_exec_instance_call(
     // unpack the function name
     if func_name_ptr.is_null() {
         with_service(|service| service.update_last_error_str("name ptr is null".to_string()));
-        return vm_exec_result_t::VM_EXEC_ERROR;
+        return crate::VM_EXEC_ERROR;
     }
     let func_name_c = unsafe { CStr::from_ptr(func_name_ptr) };
     let func_name_r = func_name_c.to_str().unwrap();
 
     let result = capi_instance.content.call(func_name_r);
     match result {
-        Ok(()) => vm_exec_result_t::VM_EXEC_OK,
-        Err(message) => {
-            with_service(|service| service.update_last_error_str(message.to_string()));
-            vm_exec_result_t::VM_EXEC_ERROR
-        }
+        Ok(()) => crate::VM_EXEC_OK,
+        Err(message) => crate::capi_error::report_error(message),
     }
 }
 
@@ -127,20 +120,20 @@ pub unsafe extern "C" fn vm_exec_instance_call(
 /// C API function, works with raw object pointers.
 #[allow(clippy::cast_ptr_alignment)]
 #[unsafe(no_mangle)]
-#[capi_safe_unwind(vm_exec_result_t::VM_EXEC_ERROR)]
+#[capi_safe_unwind(crate::VM_EXEC_PANIC)]
 pub unsafe extern "C" fn vm_check_signatures(
     instance_ptr: *mut vm_exec_instance_t,
 ) -> vm_exec_result_t {
     let capi_instance = cast_input_ptr!(instance_ptr, CapiInstance, "instance ptr is null");
     if capi_instance.content.check_signatures() {
-        vm_exec_result_t::VM_EXEC_OK
+        crate::VM_EXEC_OK
     } else {
         with_service(|service| {
             service.update_last_error_str(
                 "non-zero number of params or results for at least one endpoint".to_string(),
             )
         });
-        vm_exec_result_t::VM_EXEC_ERROR
+        crate::VM_EXEC_ERROR
     }
 }
 
@@ -263,7 +256,7 @@ pub unsafe extern "C" fn vm_exec_instance_destroy(instance_ptr: *mut vm_exec_ins
 /// C API function, works with raw object pointers.
 #[allow(clippy::cast_ptr_alignment)]
 #[unsafe(no_mangle)]
-#[capi_safe_unwind(vm_exec_result_t::VM_EXEC_ERROR)]
+#[capi_safe_unwind(crate::VM_EXEC_PANIC)]
 pub unsafe extern "C" fn vm_exec_instance_reset(
     instance_ptr: *mut vm_exec_instance_t,
 ) -> vm_exec_result_t {
@@ -271,10 +264,7 @@ pub unsafe extern "C" fn vm_exec_instance_reset(
 
     let result = capi_instance.content.reset();
     match result {
-        Ok(()) => vm_exec_result_t::VM_EXEC_OK,
-        Err(message) => {
-            with_service(|service| service.update_last_error_str(message.to_string()));
-            vm_exec_result_t::VM_EXEC_ERROR
-        }
+        Ok(()) => crate::VM_EXEC_OK,
+        Err(message) => crate::capi_error::report_error(message),
     }
 }

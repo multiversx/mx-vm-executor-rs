@@ -68,9 +68,8 @@ pub unsafe extern "C" fn vm_exec_instance_memory_data(
 
 /// Grows a memory by the given number of pages (of 65Kb each).
 ///
-/// The functions return `wasmer_result_t::WASMER_OK` upon success,
-/// `wasmer_result_t::WASMER_ERROR` otherwise. Use
-/// `wasmer_last_error_length()` with `wasmer_last_error_message()` to
+/// The functions return `VM_EXEC_OK` upon success, the code of the error otherwise. Use
+/// `vm_exec_last_error_length()` with `vm_exec_last_error_message()` to
 /// read the error message.
 ///
 /// # Safety
@@ -78,7 +77,7 @@ pub unsafe extern "C" fn vm_exec_instance_memory_data(
 /// C API function, works with raw object pointers.
 #[allow(clippy::cast_ptr_alignment)]
 #[unsafe(no_mangle)]
-#[capi_safe_unwind(vm_exec_result_t::VM_EXEC_ERROR)]
+#[capi_safe_unwind(crate::VM_EXEC_PANIC)]
 pub unsafe extern "C" fn vm_exec_instance_memory_grow(
     instance_ptr: *mut vm_exec_instance_t,
     by_num_pages: u32,
@@ -87,10 +86,7 @@ pub unsafe extern "C" fn vm_exec_instance_memory_grow(
     let grow_result = capi_instance.content.memory_grow(by_num_pages);
 
     match grow_result {
-        Ok(_) => vm_exec_result_t::VM_EXEC_OK,
-        Err(grow_error) => {
-            with_service(|service| service.update_last_error_str(grow_error.to_string()));
-            vm_exec_result_t::VM_EXEC_ERROR
-        }
+        Ok(_) => crate::VM_EXEC_OK,
+        Err(grow_error) => crate::capi_error::report_error(grow_error),
     }
 }

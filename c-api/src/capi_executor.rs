@@ -24,7 +24,7 @@ pub struct CapiExecutor {
 /// C API function, works with raw object pointers.
 #[allow(clippy::cast_ptr_alignment)]
 #[unsafe(no_mangle)]
-#[capi_safe_unwind(vm_exec_result_t::VM_EXEC_ERROR)]
+#[capi_safe_unwind(crate::VM_EXEC_PANIC)]
 pub unsafe extern "C" fn vm_exec_new_executor(
     executor: *mut *mut vm_exec_executor_t,
     vm_hook_pointers_ptr_ptr: *mut *mut vm_exec_vm_hook_c_func_pointers,
@@ -46,12 +46,9 @@ pub unsafe extern "C" fn vm_exec_new_executor(
             unsafe {
                 *executor = Box::into_raw(Box::new(capi_executor)) as *mut vm_exec_executor_t;
             }
-            vm_exec_result_t::VM_EXEC_OK
+            crate::VM_EXEC_OK
         }
-        Err(message) => {
-            with_service(|service| service.update_last_error_str(message.to_string()));
-            vm_exec_result_t::VM_EXEC_ERROR
-        }
+        Err(message) => crate::capi_error::report_error(message),
     }
 }
 
@@ -80,7 +77,7 @@ pub unsafe extern "C" fn vm_force_sighandler_reinstall() {
 /// C API function, works with raw object pointers.
 #[allow(clippy::cast_ptr_alignment)]
 #[unsafe(no_mangle)]
-#[capi_safe_unwind(vm_exec_result_t::VM_EXEC_ERROR)]
+#[capi_safe_unwind(crate::VM_EXEC_PANIC)]
 pub unsafe extern "C" fn vm_exec_executor_set_vm_hooks_ptr(
     executor_ptr: *mut vm_exec_executor_t,
     vm_hooks_ptr: *mut c_void,
@@ -90,17 +87,14 @@ pub unsafe extern "C" fn vm_exec_executor_set_vm_hooks_ptr(
 
         let result = capi_executor.content.set_vm_hooks_ptr(vm_hooks_ptr);
         match result {
-            Ok(()) => vm_exec_result_t::VM_EXEC_OK,
-            Err(message) => {
-                with_service(|service| service.update_last_error_str(message.to_string()));
-                vm_exec_result_t::VM_EXEC_ERROR
-            }
+            Ok(()) => crate::VM_EXEC_OK,
+            Err(message) => crate::capi_error::report_error(message),
         }
     });
 
     match result {
         Ok(result) => result,
-        Err(_) => vm_exec_result_t::VM_EXEC_ERROR,
+        Err(_) => crate::VM_EXEC_ERROR,
     }
 }
 
