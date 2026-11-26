@@ -1,0 +1,82 @@
+== legacy
+deploy valid: new_instance ok, init ok
+deploy not_binary: new_instance ok, init ok
+deploy malformed: new_instance error "malformed contract code: Unexpected EOF (at offset 10)"
+deploy unknown_section: new_instance error "malformed contract code: unknown section id 32"
+deploy start_function: new_instance ok, init ok
+deploy float_op: new_instance error "WebAssembly translation error: Error in middleware metering_middleware: Unsupported operator: F32Const { value: Ieee32(1065353216) }"
+deploy float_param: new_instance ok, init ok
+deploy ref_param: new_instance ok, init ok
+deploy no_memory: new_instance error "no memory declared in smart contract"
+deploy memory_too_large: new_instance error "memory size exceeds maximum allowed"
+deploy import_memory: new_instance error "only function imports are allowed in smart contracts"
+deploy table_no_max: new_instance error "table must declare a maximum size"
+deploy unknown_import: new_instance error "Error while importing \"env\".\"noSuchHostFunction\": unknown import. Expected Function(FunctionType { params: [], results: [] })"
+deploy unknown_import_module: new_instance error "Error while importing \"other\".\"getGasLeft\": unknown import. Expected Function(FunctionType { params: [], results: [I64] })"
+deploy import_wrong_signature: new_instance error "Error while importing \"env\".\"getGasLeft\": incompatible import type. Expected Function(FunctionType { params: [I32], results: [] }) but received Function(FunctionType { params: [], results: [I64] })"
+deploy invalid_export_name_pipe: new_instance error "invalid function (invalid name): bad|name"
+deploy invalid_export_name_dash: new_instance error "invalid function (invalid name): bad-name"
+deploy memory_grow_limit: new_instance ok, init error "RuntimeError: unreachable", breakpoint MemoryLimit
+deploy memory_grow_count: new_instance error "WebAssembly translation error: Error in middleware MemoryGrowLimit: memory.grow limit exceeded"
+deploy validation_error: new_instance error "Validation error: type mismatch: expected i32 but nothing on stack (at offset 52)"
+deploy deep_blocks: new_instance ok, init ok
+deploy endpoint_with_params: new_instance ok, init ok
+deploy init_traps: new_instance ok, init error "RuntimeError: unreachable", breakpoint None
+deploy init_traps_named: new_instance ok, init error "RuntimeError: unreachable", breakpoint None
+call ok: ok
+call trap_unreachable: error "RuntimeError: unreachable", breakpoint None
+call trap_div_zero: error "RuntimeError: integer divide by zero", breakpoint None
+call trap_out_of_bounds: error "RuntimeError: out of bounds memory access", breakpoint None
+call infinite_loop: error "RuntimeError: unreachable", breakpoint OutOfGas
+call deep_recursion: error "RuntimeError: call stack exhausted", breakpoint None
+call signal_error: ok
+call no_such_endpoint: error "function not found", breakpoint None
+from_cache same_config: ok
+from_cache empty: error "cached module has no instance config header"
+from_cache truncated: error "cached module header is truncated"
+from_cache module_only_half: panic "range end index 10672 out of range for slice of length 5048"
+from_cache corrupted_byte: ok
+from_cache other_config: error "cached module was compiled under a different instance config"
+reset after config change: error "instance config changed since the instance was created"
+
+== hardened
+deploy valid: new_instance ok, init ok
+deploy not_binary: new_instance error "contract code is not a binary WebAssembly module (magic and version 1 expected)"
+deploy malformed: new_instance error "malformed contract code: Unexpected EOF (at offset 10)"
+deploy unknown_section: new_instance error "malformed contract code: unknown section id 32"
+deploy start_function: new_instance error "start function is not allowed in smart contracts"
+deploy float_op: new_instance error "WebAssembly translation error: Error in middleware metering_middleware: Unsupported operator: F32Const { value: Ieee32(1065353216) }"
+deploy float_param: new_instance error "float types are not allowed in smart contracts"
+deploy ref_param: new_instance error "reference types in function signatures are not allowed in smart contracts"
+deploy no_memory: new_instance error "no memory declared in smart contract"
+deploy memory_too_large: new_instance error "memory size exceeds maximum allowed"
+deploy import_memory: new_instance error "only function imports are allowed in smart contracts"
+deploy table_no_max: new_instance error "table must declare a maximum size"
+deploy unknown_import: new_instance error "Error while importing \"env\".\"noSuchHostFunction\": unknown import. Expected Function(FunctionType { params: [], results: [] })"
+deploy unknown_import_module: new_instance error "Error while importing \"other\".\"getGasLeft\": unknown import. Expected Function(FunctionType { params: [], results: [I64] })"
+deploy import_wrong_signature: new_instance error "Error while importing \"env\".\"getGasLeft\": incompatible import type. Expected Function(FunctionType { params: [I32], results: [] }) but received Function(FunctionType { params: [], results: [I64] })"
+deploy invalid_export_name_pipe: new_instance error "invalid function (invalid name): bad|name"
+deploy invalid_export_name_dash: new_instance error "invalid function (invalid name): bad-name"
+deploy memory_grow_limit: new_instance ok, init error "RuntimeError: unreachable", breakpoint MemoryLimit
+deploy memory_grow_count: new_instance error "WebAssembly translation error: Error in middleware MemoryGrowLimit: memory.grow limit exceeded"
+deploy validation_error: new_instance error "contract compilation failed"
+deploy deep_blocks: new_instance error "contract function is over the limits of the stack model: function 0: control depth 1025 is over the limit of 1024"
+deploy endpoint_with_params: new_instance ok, init ok
+deploy init_traps: new_instance ok, init error "RuntimeError: unreachable", breakpoint None
+deploy init_traps_named: new_instance ok, init error "RuntimeError: unreachable", breakpoint None
+call ok: ok
+call trap_unreachable: error "RuntimeError: unreachable", breakpoint None
+call trap_div_zero: error "RuntimeError: integer divide by zero", breakpoint None
+call trap_out_of_bounds: error "RuntimeError: out of bounds memory access", breakpoint None
+call infinite_loop: error "RuntimeError: unreachable", breakpoint OutOfGas
+call deep_recursion: error "RuntimeError: unreachable", breakpoint StackLimit
+call signal_error: ok
+call no_such_endpoint: error "function not found", breakpoint None
+from_cache same_config: ok
+from_cache empty: error "cached module has no instance config header"
+from_cache truncated: error "cached module header is truncated"
+from_cache module_only_half: panic "range end index 11232 out of range for slice of length 5328"
+from_cache corrupted_byte: ok
+from_cache other_config: error "cached module was compiled under a different instance config"
+reset after config change: error "instance config changed since the instance was created"
+
