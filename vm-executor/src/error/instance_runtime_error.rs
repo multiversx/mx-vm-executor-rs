@@ -3,7 +3,8 @@ use std::fmt::{self, Display, Formatter};
 use super::{ForeignMessage, GlobalAccessError};
 
 /// Everything done with an instance once it exists (the methods of `InstanceLegacy`): calls, gas,
-/// breakpoints, memory, reset and caching.
+/// breakpoints and memory. Reset and caching have their own
+/// [`InstanceResetError`](super::InstanceResetError) and [`InstanceCacheError`](super::InstanceCacheError).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InstanceRuntimeError {
     // ---------------------------------------------------------------------------------------------
@@ -38,26 +39,6 @@ pub enum InstanceRuntimeError {
     /// size {} pages, requested increase: {} pages`. Its `Region` variant holds the OS error of the
     /// allocation, which is NOT deterministic.
     MemoryGrow(ForeignMessage),
-
-    // ---------------------------------------------------------------------------------------------
-    // Reset
-    // ---------------------------------------------------------------------------------------------
-    /// `failed to acquire lock for reading instance config` (a poisoned lock).
-    InstanceConfigReadLock,
-
-    /// `instance config changed since the instance was created`
-    InstanceConfigChanged,
-
-    /// OPEN: the error of the Wasmer fork's `Instance::reset`: the OS error of a memory region,
-    /// the reason of an invalid memory, a trap code's text, `unexpected memory error` or
-    /// `unexpected trap`. The OS error is NOT deterministic.
-    Reset(ForeignMessage),
-
-    // ---------------------------------------------------------------------------------------------
-    // Cache
-    // ---------------------------------------------------------------------------------------------
-    /// OPEN: Wasmer's `SerializeError`.
-    CacheSerialize(ForeignMessage),
 }
 
 impl InstanceRuntimeError {
@@ -65,12 +46,9 @@ impl InstanceRuntimeError {
     pub fn is_closed(&self) -> bool {
         use InstanceRuntimeError::*;
         match self {
-            CallFailed(_) | MemoryGrow(_) | Reset(_) | CacheSerialize(_) => false,
+            CallFailed(_) | MemoryGrow(_) => false,
             Global(error) | StackCounterReset(error) => error.is_closed(),
-            FunctionNotFound
-            | UnknownBreakpointValue
-            | InstanceConfigReadLock
-            | InstanceConfigChanged => true,
+            FunctionNotFound | UnknownBreakpointValue => true,
         }
     }
 }
@@ -86,16 +64,6 @@ impl Display for InstanceRuntimeError {
             StackCounterReset(error) => write!(f, "stack counter cannot be reset: {error}"),
             UnknownBreakpointValue => f.write_str("unknown breakpoint"),
             MemoryGrow(message) => message.fmt(f),
-
-            InstanceConfigReadLock => {
-                f.write_str("failed to acquire lock for reading instance config")
-            }
-            InstanceConfigChanged => {
-                f.write_str("instance config changed since the instance was created")
-            }
-            Reset(message) => message.fmt(f),
-
-            CacheSerialize(message) => message.fmt(f),
         }
     }
 }
@@ -138,16 +106,6 @@ mod tests {
             ),
             (UnknownBreakpointValue, "unknown breakpoint"),
             (MemoryGrow(foreign("m")), "m"),
-            (
-                InstanceConfigReadLock,
-                "failed to acquire lock for reading instance config",
-            ),
-            (
-                InstanceConfigChanged,
-                "instance config changed since the instance was created",
-            ),
-            (Reset(foreign("r")), "r"),
-            (CacheSerialize(foreign("s")), "s"),
         ];
         for (error, expected) in cases {
             assert_eq!(error.to_string(), expected, "{error:?}");

@@ -1,4 +1,7 @@
-use crate::{BreakpointValueLegacy, InstanceRuntimeError, MemLength, MemPtr};
+use crate::{
+    BreakpointValueLegacy, InstanceCacheError, InstanceResetError, InstanceRuntimeError, MemLength,
+    MemPtr,
+};
 
 /// The old instance trait, used both:
 /// - from the "outside": configuring & calling the instance;
@@ -57,8 +60,8 @@ pub trait InstanceLegacy {
     fn get_breakpoint_value(&self) -> Result<BreakpointValueLegacy, InstanceRuntimeError>;
 
     /// Resets an instance, cleaning memories and globals.
-    fn reset(&self) -> Result<(), InstanceRuntimeError>;
+    fn reset(&self) -> Result<(), InstanceResetError>;
 
     /// Caches an instance.
-    fn cache(&self) -> Result<Vec<u8>, InstanceRuntimeError>;
+    fn cache(&self) -> Result<Vec<u8>, InstanceCacheError>;
 }

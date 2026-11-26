@@ -1,9 +1,13 @@
 //! Every error that the executor reports to the VM, one type per operation:
 //!
 //! * [`ExecutorInitError`]: creating and configuring an executor;
-//! * [`InstanceCreationError`]: creating an instance, from wasm bytes or from the cache;
-//! * [`InstanceRuntimeError`]: everything done with an instance once it exists (calls, gas,
-//!   breakpoints, memory, reset, caching).
+//! * [`InstanceCreationError`]: creating an instance from wasm bytes;
+//! * [`InstanceFromCacheError`]: creating an instance from the cache;
+//! * [`InstanceRuntimeError`]: using an instance (calls, gas, breakpoints, memory);
+//! * [`InstanceResetError`]: resetting an instance for reuse;
+//! * [`InstanceCacheError`]: serializing an instance's module for the cache.
+//!
+//! [`InstanceSetupError`] holds the steps that both ways of creating an instance share.
 //!
 //! The VM can put the text of these errors in consensus-visible output (a return message, a log),
 //! so the text is part of the specification: every variant documents its exact message, and the
@@ -17,11 +21,19 @@
 mod executor_init_error;
 mod foreign_message;
 mod global_access_error;
+mod instance_cache_error;
 mod instance_creation_error;
+mod instance_from_cache_error;
+mod instance_reset_error;
 mod instance_runtime_error;
+mod instance_setup_error;
 
 pub use executor_init_error::ExecutorInitError;
 pub use foreign_message::ForeignMessage;
 pub use global_access_error::GlobalAccessError;
+pub use instance_cache_error::InstanceCacheError;
 pub use instance_creation_error::*;
+pub use instance_from_cache_error::InstanceFromCacheError;
+pub use instance_reset_error::InstanceResetError;
 pub use instance_runtime_error::InstanceRuntimeError;
+pub use instance_setup_error::InstanceSetupError;

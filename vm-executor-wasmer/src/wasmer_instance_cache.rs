@@ -21,7 +21,7 @@
 
 use std::slice;
 
-use crate::executor_interface::{InstanceConfig, InstanceCreationError};
+use crate::executor_interface::{InstanceConfig, InstanceFromCacheError};
 
 /// Identifies the format. The last byte is the format version: change it whenever the layout
 /// changes, so that entries in the old layout are rejected rather than misread.
@@ -57,26 +57,26 @@ pub(crate) fn encode_cache(instance_config: &InstanceConfig, module_bytes: &[u8]
 pub(crate) fn check_cache_header<'a>(
     cache_bytes: &'a [u8],
     instance_config: &InstanceConfig,
-) -> Result<&'a [u8], InstanceCreationError> {
+) -> Result<&'a [u8], InstanceFromCacheError> {
     let Some(rest) = cache_bytes.strip_prefix(CACHE_MAGIC.as_slice()) else {
-        return Err(InstanceCreationError::CacheHeaderMissing);
+        return Err(InstanceFromCacheError::CacheHeaderMissing);
     };
     let Some((length_bytes, rest)) = rest.split_at_checked(LENGTH_SIZE) else {
-        return Err(InstanceCreationError::CacheHeaderTruncated);
+        return Err(InstanceFromCacheError::CacheHeaderTruncated);
     };
     let config_len = u32::from_le_bytes(length_bytes.try_into().unwrap()) as usize;
     let Some((config_bytes, rest)) = rest.split_at_checked(config_len) else {
-        return Err(InstanceCreationError::CacheHeaderTruncated);
+        return Err(InstanceFromCacheError::CacheHeaderTruncated);
     };
     let Some((padding, module_bytes)) = rest.split_at_checked(padding_len(config_len)) else {
-        return Err(InstanceCreationError::CacheHeaderTruncated);
+        return Err(InstanceFromCacheError::CacheHeaderTruncated);
     };
     if padding.iter().any(|&byte| byte != 0) {
-        return Err(InstanceCreationError::CacheHeaderCorrupted);
+        return Err(InstanceFromCacheError::CacheHeaderCorrupted);
     }
 
     if config_bytes != instance_config.encode().as_slice() {
-        return Err(InstanceCreationError::CacheConfigMismatch);
+        return Err(InstanceFromCacheError::CacheConfigMismatch);
     }
 
     Ok(module_bytes)

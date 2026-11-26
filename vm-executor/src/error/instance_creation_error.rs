@@ -2,28 +2,20 @@ use std::fmt::{self, Display, Formatter};
 
 use crate::{COMPILATION_FAILED, FunctionLimit, StackModelError};
 
-use super::{ForeignMessage, GlobalAccessError};
+use super::{ForeignMessage, InstanceSetupError};
 
-pub const COMPILE_ERROR_PREFIX: &str = "WebAssembly translation error";
+const COMPILE_ERROR_PREFIX: &str = "WebAssembly translation error";
 pub const METERING_MIDDLEWARE: &str = "metering_middleware";
 pub const MEMORY_GROW_LIMIT_MIDDLEWARE: &str = "MemoryGrowLimit";
 pub const MEMORY_GROW_LIMIT_EXCEEDED: &str = "memory.grow limit exceeded";
-pub const MALFORMED_MODULE: &str = "malformed contract code";
-pub const NO_FRAME_WEIGHTS: &str =
-    "no frame weights for the contract: stack limits cannot be applied";
-pub const FUNCTION_OVER_LIMIT: &str = "contract function is over the limits of the stack model";
+const MALFORMED_MODULE: &str = "malformed contract code";
+const NO_FRAME_WEIGHTS: &str = "no frame weights for the contract: stack limits cannot be applied";
+const FUNCTION_OVER_LIMIT: &str = "contract function is over the limits of the stack model";
 
-/// Creating an instance (`ExecutorLegacy::new_instance`, `ExecutorLegacy::new_instance_from_cache`):
-/// the checks before compilation, compilation, the cache, instantiation and the checks on the
-/// instance.
+/// Creating an instance from wasm bytes (`ExecutorLegacy::new_instance`): the checks before
+/// compilation, compilation, then the steps shared with creation from the cache.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InstanceCreationError {
-    // ---------------------------------------------------------------------------------------------
-    // Configuration
-    // ---------------------------------------------------------------------------------------------
-    /// `failed to acquire lock for reading instance config` (a poisoned lock).
-    InstanceConfigReadLock,
-
     // ---------------------------------------------------------------------------------------------
     // Module checks, before compilation (the prepass)
     // ---------------------------------------------------------------------------------------------
@@ -108,47 +100,10 @@ pub enum InstanceCreationError {
     Compilation(ForeignMessage),
 
     // ---------------------------------------------------------------------------------------------
-    // Cache
-    // ---------------------------------------------------------------------------------------------
-    /// `cached module has no instance config header`
-    CacheHeaderMissing,
-
-    /// `cached module header is truncated`
-    CacheHeaderTruncated,
-
-    /// `cached module header is corrupted`
-    CacheHeaderCorrupted,
-
-    /// `cached module was compiled under a different instance config`
-    CacheConfigMismatch,
-
-    /// OPEN: Wasmer's `DeserializeError`. The cache is local to the node, so this can differ
-    /// between nodes (a corrupted entry).
-    CacheDeserialize(ForeignMessage),
-
-    // ---------------------------------------------------------------------------------------------
     // Instantiation and the checks on the instance
     // ---------------------------------------------------------------------------------------------
-    /// OPEN: Wasmer's `InstantiationError`. For a link error, the text holds the import's module and
-    /// field names, from the contract (`Error while importing "{module}"."{name}": ...`).
-    /// Deterministic.
-    Instantiation(ForeignMessage),
-
-    /// `{error}`: setting the initial points limit (the gas limit of the compilation options).
-    Global(GlobalAccessError),
-
-    /// `no memory declared in smart contract`
-    NoMemory,
-
-    /// `more than one memory declared in smart contract`
-    MultipleMemories,
-
-    /// `memory size exceeds maximum allowed`
-    MemoryTooLarge,
-
-    /// OPEN (contract-controlled): `invalid function (invalid name): {name}`, the exported name as
-    /// written in the contract, with NUL written as `\0`. Deterministic.
-    InvalidExportName { name: String },
+    /// `{error}`: reading the config, instantiation, and the checks on the instance.
+    Setup(InstanceSetupError),
 }
 
 impl InstanceCreationError {
@@ -160,11 +115,8 @@ impl InstanceCreationError {
             | Malformed(_)
             | OperatorNotAllowed { .. }
             | NoFrameWeights(_)
-            | Compilation(_)
-            | CacheDeserialize(_)
-            | Instantiation(_)
-            | InvalidExportName { .. } => false,
-            Global(error) => error.is_closed(),
+            | Compilation(_) => false,
+            Setup(error) => error.is_closed(),
             _ => true,
         }
     }
@@ -192,10 +144,6 @@ impl Display for InstanceCreationError {
     fn fmt(&self, f: &mut Formatter) -> fmt::Result {
         use InstanceCreationError::*;
         match self {
-            InstanceConfigReadLock => {
-                f.write_str("failed to acquire lock for reading instance config")
-            }
-
             NotBinaryWasm => f.write_str(
                 "contract code is not a binary WebAssembly module (magic and version 1 expected)",
             ),
@@ -249,33 +197,16 @@ impl Display for InstanceCreationError {
             CompilationFailed => f.write_str(COMPILATION_FAILED),
             Compilation(message) => message.fmt(f),
 
-            CacheHeaderMissing => f.write_str("cached module has no instance config header"),
-            CacheHeaderTruncated => f.write_str("cached module header is truncated"),
-            CacheHeaderCorrupted => f.write_str("cached module header is corrupted"),
-            CacheConfigMismatch => {
-                f.write_str("cached module was compiled under a different instance config")
-            }
-            CacheDeserialize(message) => message.fmt(f),
-
-            Instantiation(message) => message.fmt(f),
-            Global(error) => error.fmt(f),
-            NoMemory => f.write_str("no memory declared in smart contract"),
-            MultipleMemories => f.write_str("more than one memory declared in smart contract"),
-            MemoryTooLarge => f.write_str("memory size exceeds maximum allowed"),
-            InvalidExportName { name } => write!(
-                f,
-                "invalid function (invalid name): {}",
-                name.replace('\0', "\\0")
-            ),
+            Setup(error) => error.fmt(f),
         }
     }
 }
 
 impl std::error::Error for InstanceCreationError {}
 
-impl From<GlobalAccessError> for InstanceCreationError {
-    fn from(error: GlobalAccessError) -> Self {
-        InstanceCreationError::Global(error)
+impl From<InstanceSetupError> for InstanceCreationError {
+    fn from(error: InstanceSetupError) -> Self {
+        InstanceCreationError::Setup(error)
     }
 }
 
@@ -292,10 +223,6 @@ mod tests {
     fn messages_are_the_specified_ones() {
         use InstanceCreationError::*;
         let cases: Vec<(InstanceCreationError, &str)> = vec![
-            (
-                InstanceConfigReadLock,
-                "failed to acquire lock for reading instance config",
-            ),
             (
                 NotBinaryWasm,
                 "contract code is not a binary WebAssembly module (magic and version 1 expected)",
@@ -375,34 +302,8 @@ mod tests {
                 "Validation error: x",
             ),
             (
-                CacheHeaderMissing,
-                "cached module has no instance config header",
-            ),
-            (CacheHeaderTruncated, "cached module header is truncated"),
-            (CacheHeaderCorrupted, "cached module header is corrupted"),
-            (
-                CacheConfigMismatch,
-                "cached module was compiled under a different instance config",
-            ),
-            (CacheDeserialize(foreign("d")), "d"),
-            (Instantiation(foreign("link error")), "link error"),
-            (
-                Global(GlobalAccessError::Missing {
-                    name: "points_limit".to_string(),
-                }),
-                "Missing export points_limit",
-            ),
-            (NoMemory, "no memory declared in smart contract"),
-            (
-                MultipleMemories,
-                "more than one memory declared in smart contract",
-            ),
-            (MemoryTooLarge, "memory size exceeds maximum allowed"),
-            (
-                InvalidExportName {
-                    name: "a\0b".to_string(),
-                },
-                "invalid function (invalid name): a\\0b",
+                Setup(InstanceSetupError::NoMemory),
+                "no memory declared in smart contract",
             ),
         ];
         for (error, expected) in cases {

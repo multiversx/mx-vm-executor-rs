@@ -11,8 +11,12 @@ The definitions are in this directory, one file per operation. In each file, a t
 | Type | File | Returned by |
 |---|---|---|
 | `ExecutorInitError` | `executor_init_error.rs` | `ExecutorService::new_executor`, `ExecutorLegacy::set_vm_hooks_ptr`, `ExecutorLegacy::set_instance_config` |
-| `InstanceCreationError` | `instance_creation_error.rs` | `ExecutorLegacy::new_instance`, `ExecutorLegacy::new_instance_from_cache` |
-| `InstanceRuntimeError` | `instance_runtime_error.rs` | every fallible method of `InstanceLegacy` |
+| `InstanceCreationError` | `instance_creation_error.rs` | `ExecutorLegacy::new_instance` |
+| `InstanceFromCacheError` | `instance_from_cache_error.rs` | `ExecutorLegacy::new_instance_from_cache` |
+| `InstanceSetupError` | `instance_setup_error.rs` | nested in both of the above: the steps they share (reading the config, instantiation, checks on the instance) |
+| `InstanceRuntimeError` | `instance_runtime_error.rs` | every fallible method of `InstanceLegacy` except `reset` and `cache` |
+| `InstanceResetError` | `instance_reset_error.rs` | `InstanceLegacy::reset` |
+| `InstanceCacheError` | `instance_cache_error.rs` | `InstanceLegacy::cache` |
 | `GlobalAccessError` | `global_access_error.rs` | nested in the other errors: access to the middlewares' globals and to the memory |
 | `ForeignMessage` | `foreign_message.rs` | nested: text that this crate does not control |
 
@@ -34,12 +38,6 @@ text. "Contract text" means that the contract's author chooses part of the messa
 | `InstanceConfigWriteLock` | `Failed to acquire lock for setting instance config` | closed (the lock is poisoned) |
 
 ## `InstanceCreationError`
-
-### Configuration
-
-| Variant | Message | Kind |
-|---|---|---|
-| `InstanceConfigReadLock` | `failed to acquire lock for reading instance config` | closed (the lock is poisoned) |
 
 ### Module checks before compilation (the prepass)
 
@@ -71,7 +69,16 @@ text. "Contract text" means that the contract's author chooses part of the messa
 | `CompilationFailed` | `contract compilation failed` | closed: any compilation failure or panic, when `uniform_compile_error` is on | yes |
 | `Compilation` | Wasmer's `CompileError`, when `uniform_compile_error` is off | **open**: text from the validator, a middleware or Singlepass | **no**: Singlepass compiles functions in parallel, so which error is reported depends on thread timing |
 
-### Cache
+### Shared steps
+
+| Variant | Message | Kind | Same on every node |
+|---|---|---|---|
+| `Setup` | `{error}` (an `InstanceSetupError`, see below) | as the inner error | as the inner error |
+
+## `InstanceFromCacheError`
+
+The cache is local to each node, so whether any of these errors happens can differ between nodes,
+even for the closed ones.
 
 | Variant | Message | Kind | Same on every node |
 |---|---|---|---|
@@ -80,11 +87,17 @@ text. "Contract text" means that the contract's author chooses part of the messa
 | `CacheHeaderCorrupted` | `cached module header is corrupted` | closed | **no**: same reason |
 | `CacheConfigMismatch` | `cached module was compiled under a different instance config` | closed | **no**: same reason |
 | `CacheDeserialize` | Wasmer's `DeserializeError` | **open** | **no**: same reason |
+| `Setup` | `{error}` (an `InstanceSetupError`, see below) | as the inner error | **no**: same reason |
 
-### Instantiation and checks on the instance
+## `InstanceSetupError`
+
+The steps that `new_instance` and `new_instance_from_cache` share. The config is read first, before
+anything else. The other steps run after the module is compiled or deserialized, in the order of
+the table. The text is reported as is, with no prefix.
 
 | Variant | Message | Kind | Same on every node |
 |---|---|---|---|
+| `InstanceConfigReadLock` | `failed to acquire lock for reading instance config` | closed (the lock is poisoned) | yes |
 | `Instantiation` | Wasmer's `InstantiationError` | **open**; contract text: a link error names the import's module and field (`Error while importing "{module}"."{name}": ...`) | yes |
 | `Global` | `{error}` (a `GlobalAccessError`), when setting the initial points limit | as the inner error | yes |
 | `NoMemory` | `no memory declared in smart contract` | closed | yes |
@@ -102,10 +115,22 @@ text. "Contract text" means that the contract's author chooses part of the messa
 | `StackCounterReset` | `stack counter cannot be reset: {error}` (a `GlobalAccessError`), at the start of a call | as the inner error | yes |
 | `UnknownBreakpointValue` | `unknown breakpoint` | closed | yes |
 | `MemoryGrow` | Wasmer's `MemoryError`, for example `The memory could not grow: current size {} pages, requested increase: {} pages` | **open** | **no** for the `Region` case, which includes the OS error from the allocation |
+
+## `InstanceResetError`
+
+After any of these errors, the instance must be dropped, and the host creates a new one.
+
+| Variant | Message | Kind | Same on every node |
+|---|---|---|---|
 | `InstanceConfigReadLock` | `failed to acquire lock for reading instance config` | closed (the lock is poisoned) | yes |
 | `InstanceConfigChanged` | `instance config changed since the instance was created` | closed | yes |
-| `Reset` | the error of the Wasmer fork's `Instance::reset`: an OS error from a memory region, the reason a memory is invalid, a trap code's text, `unexpected memory error` or `unexpected trap` | **open** | **no** when it carries an OS error |
-| `CacheSerialize` | Wasmer's `SerializeError` | **open**; cannot happen in practice | yes |
+| `Failed` | the error of the Wasmer fork's `Instance::reset`: an OS error from a memory region, the reason a memory is invalid, a trap code's text, `unexpected memory error` or `unexpected trap` | **open** | **no** when it carries an OS error |
+
+## `InstanceCacheError`
+
+| Variant | Message | Kind | Same on every node |
+|---|---|---|---|
+| `Serialize` | Wasmer's `SerializeError` | **open**; cannot happen in practice | yes |
 
 ## `GlobalAccessError`
 
@@ -117,6 +142,29 @@ The executor's own middlewares create these globals, so in practice these errors
 | `IncompatibleType` | `Incompatible Export Type` | closed |
 | `NotI64` | `Value is not of Wasm type i64` | closed |
 | `Set` | the message of the `RuntimeError` from Wasmer's `Global::set` | **open**; the same on every node |
+
+## Messages that more than one variant can produce
+
+Each operation returns its own type, so the VM always knows which operation failed. Within a
+single operation, these variants can produce the same text:
+
+- **`OperatorNotAllowed` and `MemoryGrowLimitExceeded` versus `Compilation`**, in
+  `InstanceCreationError`. The metering and memory-grow middlewares still run during compilation,
+  as a backstop, and return the same text that the prepass uses. When `uniform_compile_error` is
+  off, a middleware error comes back as `Compilation` with identical text. The prepass rejects these
+  modules first, so in practice only the prepass variant is reached. When `uniform_compile_error` is
+  on, the middleware error becomes `CompilationFailed` instead.
+- **`Malformed` versus `UnknownSection` and `ModuleLinkingSection`.** All three start with
+  `malformed contract code: `. `Malformed` continues with wasmparser's text, which is not guaranteed
+  to differ from our own.
+- **The open variants with no prefix.** `Compilation`, `CacheDeserialize`, `Instantiation`,
+  `GlobalAccessError::Set`, `CallFailed`, `MemoryGrow`, `InstanceResetError::Failed` and
+  `InstanceCacheError::Serialize` print the foreign text alone. In practice Wasmer's texts differ
+  from each other and from ours, but nothing guarantees it.
+
+The same text also appears in two types: `InstanceConfigReadLock` is in both `InstanceSetupError`
+and `InstanceResetError`, and `Global` is in both `InstanceSetupError` and `InstanceRuntimeError`.
+These are the same failure in two different operations.
 
 ## Not yet in these types
 

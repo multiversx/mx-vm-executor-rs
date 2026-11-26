@@ -85,12 +85,12 @@ impl Instance for WasmerProdInstance {
     fn reset(&self) -> Result<(), ExecutorError> {
         self.inner_instance_ref
             .reset()
-            .map_err(|err| WasmerExecutorError::WrappedInstance(err).into())
+            .map_err(|err| WasmerExecutorError::WrappedInstanceReset(err).into())
     }
 
     fn cache(&self) -> Result<Vec<u8>, ExecutorError> {
         self.inner_instance_ref
             .cache()
-            .map_err(|err| WasmerExecutorError::WrappedInstance(err).into())
+            .map_err(|err| WasmerExecutorError::WrappedInstanceCache(err).into())
     }
 }

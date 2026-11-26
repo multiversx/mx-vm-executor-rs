@@ -1,6 +1,7 @@
 use crate::executor_interface::{
-    BreakpointValueLegacy, CompilationOptionsLegacy, ForeignMessage, InstanceConfig,
-    InstanceCreationError, InstanceLegacy, InstanceRuntimeError, MAX_MEMORY_GROW_INSTRUCTIONS,
+    BreakpointValueLegacy, CompilationOptionsLegacy, ForeignMessage, InstanceCacheError,
+    InstanceConfig, InstanceCreationError, InstanceFromCacheError, InstanceLegacy,
+    InstanceResetError, InstanceRuntimeError, InstanceSetupError, MAX_MEMORY_GROW_INSTRUCTIONS,
     MAX_MEMORY_PAGES, MemLength, MemPtr, VMHooksEarlyExit, VMHooksLegacy,
 };
 use crate::wasmer_export_rules::check_exported_function_names;
@@ -93,38 +94,14 @@ impl WasmerInstance {
         trace!("Compiling module ...");
         let module = compile_module(&store, &wasm_bytes, &config)?;
 
-        // Create an empty import object.
-        trace!("Generating imports ...");
-        let vm_hooks_wrapper = VMHooksWrapper { vm_hooks };
-        let import_object = generate_import_object(&store, &vm_hooks_wrapper);
-
-        trace!("Instantiating WasmerInstance ...");
-        let wasmer_instance = wasmer::Instance::new(&module, &import_object)
-            .map_err(|err| InstanceCreationError::Instantiation(ForeignMessage::new(err)))?;
-        set_points_limit(&wasmer_instance, compilation_options.gas_limit)?;
-
-        // Check that there is exactly one memory in the smart contract, no more, no less
-        let memories = get_memories(&wasmer_instance);
-        validate_memories(&memories)?;
-
-        // At this point we know that there is exactly one memory
-        let memory = memories[0].1;
-        // Checks that the memory size is not greater than the maximum allowed
-        validate_memory(memory)?;
-
-        trace!("WasmerMemory size: {:#?}", memory.size());
-        let memory_name = memories[0].0.clone();
-
-        // Last, where the host used to verify the code: see `wasmer_export_rules`.
-        check_exported_function_names(&wasmer_instance)?;
-
-        Ok(WasmerInstance {
-            wasmer_instance,
-            memory_name,
-            early_exit_cell: RefCell::new(None),
-            instance_config: config,
-            executor_instance_config: instance_config,
-        })
+        Ok(Self::instantiate(
+            &store,
+            &module,
+            vm_hooks,
+            compilation_options,
+            config,
+            instance_config,
+        )?)
     }
 
     pub fn try_new_instance_from_cache(
@@ -132,7 +109,7 @@ impl WasmerInstance {
         instance_config: Arc<Mutex<InstanceConfig>>,
         cache_bytes: &[u8],
         compilation_options: &CompilationOptionsLegacy,
-    ) -> Result<Self, InstanceCreationError> {
+    ) -> Result<Self, InstanceFromCacheError> {
         // No middlewares: the module is already compiled, with the ones it was compiled with.
         // The engine needs a compiler only to exist.
         let compiler = Singlepass::default();
@@ -155,16 +132,36 @@ impl WasmerInstance {
         let module = with_aligned(module_bytes, |module_bytes| unsafe {
             Module::deserialize(&store, module_bytes)
         })
-        .map_err(|err| InstanceCreationError::CacheDeserialize(ForeignMessage::new(err)))?;
+        .map_err(|err| InstanceFromCacheError::CacheDeserialize(ForeignMessage::new(err)))?;
 
+        Ok(Self::instantiate(
+            &store,
+            &module,
+            vm_hooks,
+            compilation_options,
+            config,
+            instance_config,
+        )?)
+    }
+
+    /// The steps shared by both ways of creating an instance: instantiation, then the checks on
+    /// the instance.
+    fn instantiate(
+        store: &Store,
+        module: &Module,
+        vm_hooks: Rc<dyn VMHooksLegacy>,
+        compilation_options: &CompilationOptionsLegacy,
+        config: Arc<InstanceConfig>,
+        instance_config: Arc<Mutex<InstanceConfig>>,
+    ) -> Result<Self, InstanceSetupError> {
         // Create an empty import object.
         trace!("Generating imports ...");
         let vm_hooks_wrapper = VMHooksWrapper { vm_hooks };
-        let import_object = generate_import_object(&store, &vm_hooks_wrapper);
+        let import_object = generate_import_object(store, &vm_hooks_wrapper);
 
         trace!("Instantiating WasmerInstance ...");
-        let wasmer_instance = wasmer::Instance::new(&module, &import_object)
-            .map_err(|err| InstanceCreationError::Instantiation(ForeignMessage::new(err)))?;
+        let wasmer_instance = wasmer::Instance::new(module, &import_object)
+            .map_err(|err| InstanceSetupError::Instantiation(ForeignMessage::new(err)))?;
         set_points_limit(&wasmer_instance, compilation_options.gas_limit)?;
 
         // Check that there is exactly one memory in the smart contract, no more, no less
@@ -192,13 +189,13 @@ impl WasmerInstance {
     }
 
     /// Fails when the executor's config is no longer the one the instance was compiled under.
-    fn check_instance_config_unchanged(&self) -> Result<(), InstanceRuntimeError> {
+    fn check_instance_config_unchanged(&self) -> Result<(), InstanceResetError> {
         let executor_config = self
             .executor_instance_config
             .lock()
-            .map_err(|_| InstanceRuntimeError::InstanceConfigReadLock)?;
+            .map_err(|_| InstanceResetError::InstanceConfigReadLock)?;
         if *executor_config != *self.instance_config {
-            return Err(InstanceRuntimeError::InstanceConfigChanged);
+            return Err(InstanceResetError::InstanceConfigChanged);
         }
         Ok(())
     }
@@ -256,25 +253,25 @@ fn compile_module(
 
 fn snapshot_instance_config(
     instance_config: &Mutex<InstanceConfig>,
-) -> Result<Arc<InstanceConfig>, InstanceCreationError> {
+) -> Result<Arc<InstanceConfig>, InstanceSetupError> {
     let config = instance_config
         .lock()
-        .map_err(|_| InstanceCreationError::InstanceConfigReadLock)?;
+        .map_err(|_| InstanceSetupError::InstanceConfigReadLock)?;
     Ok(Arc::new(config.clone()))
 }
 
-fn validate_memories(memories: &[(&String, &wasmer::Memory)]) -> Result<(), InstanceCreationError> {
+fn validate_memories(memories: &[(&String, &wasmer::Memory)]) -> Result<(), InstanceSetupError> {
     if memories.is_empty() {
-        return Err(InstanceCreationError::NoMemory);
+        return Err(InstanceSetupError::NoMemory);
     }
     if memories.len() > 1 {
-        return Err(InstanceCreationError::MultipleMemories);
+        return Err(InstanceSetupError::MultipleMemories);
     }
 
     Ok(())
 }
 
-fn validate_memory(memory: &wasmer::Memory) -> Result<(), InstanceCreationError> {
+fn validate_memory(memory: &wasmer::Memory) -> Result<(), InstanceSetupError> {
     let memory_type = memory.ty();
     let max_memory_pages = memory_type.maximum.unwrap_or(memory_type.minimum);
 
@@ -283,7 +280,7 @@ fn validate_memory(memory: &wasmer::Memory) -> Result<(), InstanceCreationError>
             "Memory size exceeds maximum allowed: {:#?} > {:#?}",
             max_memory_pages, MAX_MEMORY_PAGES_ALLOWED
         );
-        return Err(InstanceCreationError::MemoryTooLarge);
+        return Err(InstanceSetupError::MemoryTooLarge);
     }
 
     Ok(())
@@ -482,21 +479,21 @@ impl InstanceLegacy for WasmerInstance {
     /// Resets the instance for reuse (a warm instance), provided the executor's config is still
     /// the one the instance was compiled under. Otherwise it fails and the instance must be
     /// dropped: the host then creates a new one, under the current config.
-    fn reset(&self) -> Result<(), InstanceRuntimeError> {
+    fn reset(&self) -> Result<(), InstanceResetError> {
         self.check_instance_config_unchanged()?;
         self.wasmer_instance
             .reset()
-            .map_err(|message| InstanceRuntimeError::Reset(ForeignMessage(message)))
+            .map_err(|message| InstanceResetError::Failed(ForeignMessage(message)))
     }
 
     /// Serializes the module, prefixed by the config it was compiled under, see
     /// `wasmer_instance_cache`.
-    fn cache(&self) -> Result<Vec<u8>, InstanceRuntimeError> {
+    fn cache(&self) -> Result<Vec<u8>, InstanceCacheError> {
         let module_bytes = self
             .wasmer_instance
             .module()
             .serialize()
-            .map_err(|err| InstanceRuntimeError::CacheSerialize(ForeignMessage::new(err)))?;
+            .map_err(|err| InstanceCacheError::Serialize(ForeignMessage::new(err)))?;
         Ok(encode_cache(&self.instance_config, &module_bytes))
     }
 }

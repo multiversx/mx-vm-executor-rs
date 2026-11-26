@@ -10,18 +10,18 @@
 //! verify the code, so every earlier error is still the one reported. The arity of the exported
 //! functions, and the reserved and protected names, are still the host's.
 
-use crate::executor_interface::{InstanceCreationError, check_function_name};
+use crate::executor_interface::{InstanceSetupError, check_function_name};
 use log::trace;
 use wasmer::Extern;
 
 /// Checks the names of the exported functions of an instance, see the module docs.
 pub(crate) fn check_exported_function_names(
     instance: &wasmer::Instance,
-) -> Result<(), InstanceCreationError> {
+) -> Result<(), InstanceSetupError> {
     for (name, export) in instance.exports.iter() {
         if matches!(export, Extern::Function(_)) && check_function_name(name).is_err() {
             trace!("Smart contract exports an invalid function name ({name:?}), rejecting");
-            return Err(InstanceCreationError::InvalidExportName { name: name.clone() });
+            return Err(InstanceSetupError::InvalidExportName { name: name.clone() });
         }
     }
     Ok(())

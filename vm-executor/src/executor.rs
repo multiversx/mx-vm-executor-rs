@@ -1,6 +1,6 @@
 use crate::{
     CompilationOptionsLegacy, ExecutorInitError, InstanceConfig, InstanceCreationError,
-    InstanceLegacy,
+    InstanceFromCacheError, InstanceLegacy,
 };
 
 use std::ffi::c_void;
@@ -28,5 +28,5 @@ pub trait ExecutorLegacy {
         &self,
         cache_bytes: &[u8],
         compilation_options: &CompilationOptionsLegacy,
-    ) -> Result<Box<dyn InstanceLegacy>, InstanceCreationError>;
+    ) -> Result<Box<dyn InstanceLegacy>, InstanceFromCacheError>;
 }

@@ -1,4 +1,4 @@
-use crate::executor_interface::InstanceRuntimeError;
+use crate::executor_interface::{InstanceCacheError, InstanceResetError, InstanceRuntimeError};
 use thiserror::Error;
 
 #[derive(Error, Debug)]
@@ -20,4 +20,10 @@ pub enum WasmerExecutorError {
 
     #[error("instance call error: {0}")]
     WrappedInstance(InstanceRuntimeError),
+
+    #[error("instance call error: {0}")]
+    WrappedInstanceReset(InstanceResetError),
+
+    #[error("instance call error: {0}")]
+    WrappedInstanceCache(InstanceCacheError),
 }
