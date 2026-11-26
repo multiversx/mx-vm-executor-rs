@@ -189,7 +189,15 @@ fn flag_off_does_not_run_the_check() {
 
 #[test]
 fn malformed_bytes_are_refused_by_the_prepass() {
-    let executor = new_executor(true);
+    // the prepass runs first: without `centralized_errors`, the validator refuses them first
+    let mut executor = WasmerExecutor::new(Box::new(VMHooksLegacyDefault));
+    executor
+        .set_instance_config(InstanceConfig {
+            disallow_ref_params: true,
+            centralized_errors: true,
+            ..InstanceConfig::default()
+        })
+        .unwrap();
     let err = executor
         .new_instance(
             &[0, 0x61, 0x73, 0x6d, 1, 0, 0, 0, 1, 0xff],

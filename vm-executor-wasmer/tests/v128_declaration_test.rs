@@ -34,6 +34,10 @@ fn compile(
         .set_instance_config(InstanceConfig {
             disallow_ref_params,
             disallow_v128_declarations,
+            // the errors of the prepass; without it, the validator refuses `v128` first, since
+            // SIMD is off in the engine with `disallow_v128_declarations`
+            centralized_errors: true,
+            disallow_non_function_imports: true,
             ..InstanceConfig::default()
         })
         .unwrap();

@@ -91,19 +91,37 @@ pub struct InstanceConfig {
     /// The model is generated code, selected by its version.
     pub stack_model_version: StackModelVersion,
 
-    /// When set, a module that fails to compile is refused with one fixed error,
-    /// [`COMPILATION_FAILED`], whatever the reason: a validation error, a refusal of a middleware
-    /// or of the code generator, a panic of the compiler. The details are only logged.
+    /// When set, the errors of the creation of an instance are the executor's own, and
+    /// deterministic:
     ///
-    /// Singlepass compiles the functions of a module in parallel, and when several fail, which
-    /// error it returns depends on the threads; the error text, which the host may pass on to
-    /// contracts, must not. When not set (the legacy behaviour), the compiler's error is returned
-    /// as it is, and a compiler panic is not caught. The checks that run before compiling (the
-    /// prepass) and instantiation are not affected: their errors are deterministic.
-    pub uniform_compile_error: bool,
+    /// * the prepass (the executor's own checks on the raw bytes) runs first, on bytes that
+    ///   nothing has read before: it refuses what it does not accept, whatever else is wrong with
+    ///   the module, and it fails closed on bytes it cannot parse;
+    /// * a module that fails to compile is refused with one fixed error, [`COMPILATION_FAILED`],
+    ///   whatever the reason: a validation error, a refusal of a middleware or of the code
+    ///   generator, a panic of the compiler. The details are only logged. Singlepass compiles the
+    ///   functions of a module in parallel, and when several fail, which error it returns depends
+    ///   on the threads; the error text, which the host may pass on to contracts, must not.
+    ///
+    /// When not set (the legacy behaviour), the errors are those of the released VM: the
+    /// validator of the compiler runs first, where there was no prepass, so a module that the
+    /// validator refuses gets the validator's error ("Validation error: ..."), and one that it
+    /// cannot parse its parse error, before any check of the prepass (the module is then
+    /// validated a second time, when it is compiled); the compiler's error is returned as it is,
+    /// and a compiler panic is not caught. The errors of the prepass and of instantiation are
+    /// deterministic either way.
+    pub centralized_errors: bool,
+
+    /// When set, the prepass refuses a module that imports anything other than functions (a
+    /// table, a memory, a global).
+    ///
+    /// When not set (the legacy behaviour), such a module gets to instantiation, which refuses it
+    /// anyway, since the import object only provides functions, with Wasmer's error ("Error while
+    /// importing ...: unknown import ..."), as in the released VM.
+    pub disallow_non_function_imports: bool,
 }
 
-/// The error of a module that fails to compile, with [`InstanceConfig::uniform_compile_error`].
+/// The error of a module that fails to compile, with [`InstanceConfig::centralized_errors`].
 pub const COMPILATION_FAILED: &str = "contract compilation failed";
 
 impl InstanceConfig {
@@ -129,7 +147,8 @@ impl InstanceConfig {
         out.push(self.disallow_float_declarations as u8);
         out.push(self.disallow_text_format as u8);
         out.extend_from_slice(&self.stack_model_version.to_u32().to_le_bytes());
-        out.push(self.uniform_compile_error as u8);
+        out.push(self.centralized_errors as u8);
+        out.push(self.disallow_non_function_imports as u8);
         out
     }
 }
@@ -150,7 +169,8 @@ impl Default for InstanceConfig {
             disallow_float_declarations: false,
             disallow_text_format: false,
             stack_model_version: StackModelVersion::Unconstrained,
-            uniform_compile_error: false,
+            centralized_errors: false,
+            disallow_non_function_imports: false,
         }
     }
 }

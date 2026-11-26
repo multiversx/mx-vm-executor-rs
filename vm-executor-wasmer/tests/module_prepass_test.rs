@@ -1,6 +1,9 @@
 //! The raw-bytes check that runs before compilation (`wasmer_module_prepass.rs`): the opcode
 //! whitelist, the start function (when `disallow_start_function` is set) and the reference types
 //! in signatures (when `disallow_ref_params` is set), in one pass.
+//!
+//! Under `centralized_errors`: without it (legacy), the validator of the compiler reads the module
+//! first, and its errors come first (see `binary_format_test.rs`).
 
 use multiversx_chain_vm_executor::{
     CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, OpcodeVersion, VMHooksLegacyDefault,
@@ -33,6 +36,7 @@ fn executor_with(
             opcode_version,
             disallow_ref_params,
             disallow_start_function,
+            centralized_errors: true,
             ..InstanceConfig::default()
         })
         .unwrap();
@@ -160,6 +164,7 @@ fn malformed_bytes_are_refused_by_the_prepass() {
             opcode_version: OpcodeVersion::V1_1,
             disallow_ref_params: true,
             disallow_text_format: true,
+            centralized_errors: true,
             ..InstanceConfig::default()
         })
         .unwrap();

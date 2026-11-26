@@ -88,8 +88,8 @@ text. "Contract text" means that the contract's author chooses part of the messa
 
 | Variant | Code | Message | Kind | Same on every node |
 |---|---|---|---|---|
-| `CompilationFailed` | 230 | `contract compilation failed` | closed: any compilation failure or panic, when `uniform_compile_error` is on | yes |
-| `Compilation` | 231 | Wasmer's `CompileError`, when `uniform_compile_error` is off | **open**: text from the validator, a middleware or Singlepass | **no**: Singlepass compiles functions in parallel, so which error is reported depends on thread timing |
+| `CompilationFailed` | 230 | `contract compilation failed` | closed: any compilation failure or panic, when `centralized_errors` is on | yes |
+| `Compilation` | 231 | Wasmer's `CompileError`, when `centralized_errors` is off | **open**: text from the validator, a middleware or Singlepass | **no**: Singlepass compiles functions in parallel, so which error is reported depends on thread timing |
 
 ### Shared steps
 
@@ -172,9 +172,9 @@ single operation, these variants can produce the same text:
 
 - **`OperatorNotAllowed` and `MemoryGrowLimitExceeded` versus `Compilation`**, in
   `InstanceCreationError`. The metering and memory-grow middlewares still run during compilation,
-  as a backstop, and return the same text that the prepass uses. When `uniform_compile_error` is
+  as a backstop, and return the same text that the prepass uses. When `centralized_errors` is
   off, a middleware error comes back as `Compilation` with identical text. The prepass rejects these
-  modules first, so in practice only the prepass variant is reached. When `uniform_compile_error` is
+  modules first, so in practice only the prepass variant is reached. When `centralized_errors` is
   on, the middleware error becomes `CompilationFailed` instead.
 - **`Malformed` versus `UnknownSection` and `ModuleLinkingSection`.** All three start with
   `malformed contract code: `. `Malformed` continues with wasmparser's text, which is not guaranteed

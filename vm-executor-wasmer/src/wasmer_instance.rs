@@ -69,6 +69,9 @@ impl WasmerInstance {
         // Text is refused or assembled first (`disallow_text_format`): from here on, the bytes are
         // a binary module, the one that is checked and compiled.
         let wasm_bytes = binary_module(wasm_bytes, &config)?;
+        if !config.centralized_errors {
+            validate_before_prepass(&wasm_bytes, &config)?;
+        }
         let prepass = prepass_module(&wasm_bytes, &config)?;
 
         // Use Singlepass compiler with the default settings
@@ -226,7 +229,7 @@ fn get_memories(wasmer_instance: &wasmer::Instance) -> Vec<(&String, &wasmer::Me
 
 /// Copies the executor's current config. The instance is compiled from, and keeps, this copy, so
 /// that what it records is exactly what it was compiled with.
-/// `Module::from_binary`, with the error of `uniform_compile_error`: whatever the compiler says, or
+/// `Module::from_binary`, with the error of `centralized_errors`: whatever the compiler says, or
 /// a panic of it (Singlepass compiles the functions in parallel: which error, or which panic, comes
 /// back depends on the threads), the module is refused with [`COMPILATION_FAILED`].
 fn compile_module(
@@ -234,7 +237,7 @@ fn compile_module(
     wasm_bytes: &[u8],
     config: &InstanceConfig,
 ) -> Result<Module, InstanceCreationError> {
-    if !config.uniform_compile_error {
+    if !config.centralized_errors {
         return Module::from_binary(store, wasm_bytes)
             .map_err(|err| InstanceCreationError::Compilation(ForeignMessage::new(err)));
     }
@@ -249,6 +252,26 @@ fn compile_module(
             Err(InstanceCreationError::CompilationFailed)
         }
     }
+}
+
+/// The validation of the compiler, before the prepass, without `centralized_errors` (the legacy
+/// behaviour): the released VM had no prepass, and the validator was the first to refuse an
+/// invalid module, with its own error. The error is the one `Module::from_binary` returns for the
+/// same module, which validates it the same way before compiling it.
+fn validate_before_prepass(
+    wasm_bytes: &[u8],
+    config: &InstanceConfig,
+) -> Result<(), InstanceCreationError> {
+    // Validation does not depend on the middlewares, only on the features of the engine.
+    let store = Store::new(
+        &Universal::new(Singlepass::default())
+            .features(engine_features(config))
+            .engine(),
+    );
+    Module::validate(&store, wasm_bytes).map_err(|err| {
+        trace!("Smart contract does not validate ({err}), rejecting");
+        InstanceCreationError::Compilation(ForeignMessage::new(err))
+    })
 }
 
 fn snapshot_instance_config(

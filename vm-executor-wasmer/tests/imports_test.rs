@@ -1,6 +1,7 @@
-//! The kinds of imports a contract may declare: functions only. The prepass
-//! (`wasmer_module_prepass.rs`) rejects table, memory and global imports before compiling, under
-//! every config (the rule of the Go VM validator, `verifyImportSection`).
+//! The kinds of imports a contract may declare: functions only. With
+//! `disallow_non_function_imports`, the prepass (`wasmer_module_prepass.rs`) rejects table, memory
+//! and global imports before compiling. Without it (legacy), instantiation rejects them, with
+//! Wasmer's error, as in the released VM: the import object only provides functions.
 //!
 //! Imports are not limited by count, only through `MAX_FUNCTIONS`. Import signatures and unknown
 //! hooks: `import_signature_test.rs`.
@@ -8,9 +9,42 @@
 mod common;
 
 use common::{assert_rejected, compile_under_every_opcode_version as compile};
-use multiversx_chain_vm_executor::MAX_FUNCTIONS;
+use multiversx_chain_vm_executor::{
+    CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, MAX_FUNCTIONS, VMHooksLegacyDefault,
+};
+use multiversx_chain_vm_executor_wasmer::WasmerExecutor;
 
 const ONLY_FUNCTION_IMPORTS: &str = "only function imports are allowed in smart contracts";
+
+/// Asserts that a module with a non-function import is rejected: by the prepass with
+/// `disallow_non_function_imports`, by instantiation without it (`expected_legacy`).
+fn assert_non_function_import_rejected(wat: &str, expected_legacy: &str) {
+    let wasm = wat::parse_bytes(wat.as_bytes()).unwrap();
+    for (disallow_non_function_imports, expected) in
+        [(true, ONLY_FUNCTION_IMPORTS), (false, expected_legacy)]
+    {
+        let mut executor = WasmerExecutor::new(Box::new(VMHooksLegacyDefault));
+        executor
+            .set_instance_config(InstanceConfig {
+                disallow_non_function_imports,
+                ..InstanceConfig::default()
+            })
+            .unwrap();
+        let options = CompilationOptionsLegacy {
+            gas_limit: 1_000_000,
+            opcode_trace: false,
+        };
+        let err = executor
+            .new_instance(&wasm, &options)
+            .err()
+            .unwrap()
+            .to_string();
+        assert_eq!(
+            err, expected,
+            "disallow_non_function_imports: {disallow_non_function_imports}"
+        );
+    }
+}
 
 const FUNCTION_IMPORT: &str = r#"(import "env" "getGasLeft" (func (result i64)))"#;
 
@@ -33,9 +67,9 @@ fn function_import_is_accepted() {
 
 #[test]
 fn table_import_is_rejected() {
-    assert_rejected(
+    assert_non_function_import_rejected(
         &with_imports(r#"(import "env" "table" (table 1 1 funcref))"#),
-        ONLY_FUNCTION_IMPORTS,
+        r#"Error while importing "env"."table": unknown import. Expected Table(TableType { ty: FuncRef, minimum: 1, maximum: Some(1) })"#,
     );
 }
 
@@ -47,14 +81,17 @@ fn memory_import_is_rejected() {
   (func $init)
   (export "memory" (memory 0))
   (export "init" (func $init)))"#;
-    assert_rejected(wat, ONLY_FUNCTION_IMPORTS);
+    assert_non_function_import_rejected(
+        wat,
+        r#"Error while importing "env"."memory": unknown import. Expected Memory(MemoryType { minimum: 1 pages, maximum: Some(1 pages), shared: false })"#,
+    );
 }
 
 #[test]
 fn global_import_is_rejected() {
-    assert_rejected(
+    assert_non_function_import_rejected(
         &with_imports(r#"(import "env" "g" (global i32))"#),
-        ONLY_FUNCTION_IMPORTS,
+        r#"Error while importing "env"."g": unknown import. Expected Global(GlobalType { ty: I32, mutability: Const })"#,
     );
 }
 

@@ -90,9 +90,16 @@ fn changed_configs() -> Vec<(&'static str, InstanceConfig)> {
             },
         ),
         (
-            "uniform_compile_error",
+            "centralized_errors",
             InstanceConfig {
-                uniform_compile_error: true,
+                centralized_errors: true,
+                ..base.clone()
+            },
+        ),
+        (
+            "disallow_non_function_imports",
+            InstanceConfig {
+                disallow_non_function_imports: true,
                 ..base.clone()
             },
         ),

@@ -91,10 +91,10 @@ pub enum InstanceCreationError {
     // ---------------------------------------------------------------------------------------------
     // Compilation
     // ---------------------------------------------------------------------------------------------
-    /// `contract compilation failed`: any compilation failure, with `uniform_compile_error`.
+    /// `contract compilation failed`: any compilation failure, with `centralized_errors`.
     CompilationFailed,
 
-    /// OPEN: Wasmer's `CompileError`, without `uniform_compile_error`: the validator's,
+    /// OPEN: Wasmer's `CompileError`, without `centralized_errors`: the validator's,
     /// a middleware's, or Singlepass's text. NOT deterministic: Singlepass compiles functions in
     /// parallel, and which failure is reported depends on the threads.
     Compilation(ForeignMessage),

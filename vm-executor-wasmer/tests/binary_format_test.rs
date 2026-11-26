@@ -11,11 +11,14 @@
 //! * without it (legacy), text is assembled first, as `Module::new` did, and the prepass checks
 //!   and the compiler compile the result: text is accepted, but no longer skips any check;
 //! * the prepass refuses any input it cannot parse, instead of leaving it to a later stage;
+//! * without `centralized_errors` (legacy), the validator of the compiler reads the module before the
+//!   prepass, as in the released VM, so it refuses what cannot be parsed first, with its own
+//!   error ("Validation error: ...");
 //! * the compiler is called with `Module::from_binary`, and wasmer is built without `wat`;
 //! * with the stack model on, a module without frame weights is refused by the prepass, however
 //!   many functions it defines (import-only modules included).
 //!
-//! Each case is checked under every combination of `disallow_text_format`,
+//! Each case is checked under every combination of `centralized_errors`, `disallow_text_format`,
 //! `disallow_start_function`, `disallow_ref_params`, opcode version and stack model version.
 
 use multiversx_chain_vm_executor::{
@@ -32,6 +35,7 @@ const OPTIONS: CompilationOptionsLegacy = CompilationOptionsLegacy {
 
 const NOT_BINARY: &str = "contract code is not a binary WebAssembly module";
 const MALFORMED: &str = "malformed contract code";
+const VALIDATION: &str = "Validation error";
 const NOT_TEXT_EITHER: &str = "Error when converting wat";
 const START_REFUSED: &str = "start function is not allowed";
 const REF_REFUSED: &str = "reference types in function signatures";
@@ -86,9 +90,26 @@ const ALL_WAT: [&str; 5] = [
 fn all_configs() -> Vec<InstanceConfig> {
     let mut configs = Vec::new();
     for disallow_text_format in [false, true] {
-        configs.extend(configs_with_text_flag(disallow_text_format));
+        for config in configs_with_text_flag(disallow_text_format) {
+            for centralized_errors in [false, true] {
+                configs.push(InstanceConfig {
+                    centralized_errors,
+                    ..config.clone()
+                });
+            }
+        }
     }
     configs
+}
+
+/// The error of a binary module that cannot be parsed: the prepass's when it runs first, the
+/// validator's otherwise.
+fn unparsable(config: &InstanceConfig) -> &'static str {
+    if config.centralized_errors {
+        MALFORMED
+    } else {
+        VALIDATION
+    }
 }
 
 fn configs_with_text_flag(disallow_text_format: bool) -> Vec<InstanceConfig> {
@@ -271,8 +292,8 @@ fn wrong_magic_or_version_is_refused() {
     let wasm = wat2wasm(PLAIN_WAT.as_bytes()).unwrap().to_vec();
     // not even the magic: refused as not binary with the flag, as invalid text without it
     let mut no_magic: Vec<Vec<u8>> = vec![vec![], b"\0as".to_vec()];
-    // the magic, but not version 1: refused as not binary either way (text assembly leaves
-    // anything that starts with the magic as it is)
+    // the magic, but not version 1: refused either way (text assembly leaves anything that
+    // starts with the magic as it is)
     let mut wrong_version: Vec<Vec<u8>> = vec![b"\0asm".to_vec()];
     for (index, value) in [(0, b'x'), (1, b'A'), (4, 2), (4, 0), (5, 1), (7, 1)] {
         let mut bytes = wasm.clone();
@@ -284,8 +305,15 @@ fn wrong_magic_or_version_is_refused() {
         }
     }
     for config in all_configs() {
+        // `disallow_text_format` checks the header before anything else; otherwise, without
+        // `centralized_errors`, the validator reads it first
+        let wrong_version_error = if config.disallow_text_format || config.centralized_errors {
+            NOT_BINARY
+        } else {
+            VALIDATION
+        };
         for bytes in &wrong_version {
-            assert_refused_with(&config, bytes, NOT_BINARY);
+            assert_refused_with(&config, bytes, wrong_version_error);
         }
         for bytes in &no_magic {
             if config.disallow_text_format {
@@ -346,7 +374,10 @@ fn every_truncation_is_refused() {
                 // the start section, before the cut)
                 let err = compile(&config, prefix).expect_err("truncated module accepted");
                 let start_refused = config.disallow_start_function && err.contains(START_REFUSED);
-                assert!(err.contains(MALFORMED) || start_refused, "len {len}: {err}");
+                assert!(
+                    err.contains(unparsable(&config)) || start_refused,
+                    "len {len}: {err}"
+                );
             }
         }
     }
@@ -372,7 +403,47 @@ fn garbage_after_the_header_is_refused() {
     cases.push(trailing);
     for config in all_configs() {
         for bytes in &cases {
-            assert_refused_with(&config, bytes, MALFORMED);
+            assert_refused_with(&config, bytes, unparsable(&config));
         }
     }
+}
+
+/// Without `centralized_errors`, a module that the validator refuses gets the validator's error, as in
+/// the released VM, even when the prepass would refuse it first (here: an operator that is not on
+/// the whitelist, before the invalid function).
+#[test]
+fn without_centralized_errors_the_validator_error_comes_first() {
+    let unknown_section = b"\0asm\x01\0\0\0\x20\0".to_vec();
+    let float_then_invalid = wat2wasm(
+        br#"(module
+  (memory 1)
+  (export "memory" (memory 0))
+  (func (export "init") (drop (f32.const 1)))
+  (func (drop (i64.add (i32.const 1) (i32.const 2)))))"#,
+    )
+    .unwrap();
+    let released = InstanceConfig::default();
+    assert_eq!(
+        compile(&released, &unknown_section).unwrap_err(),
+        "Validation error: invalid section code: 32 (at offset 10)"
+    );
+    assert!(
+        compile(&released, &float_then_invalid)
+            .unwrap_err()
+            .starts_with("Validation error: type mismatch"),
+    );
+
+    let hardened = InstanceConfig {
+        centralized_errors: true,
+        ..InstanceConfig::default()
+    };
+    assert_eq!(
+        compile(&hardened, &unknown_section).unwrap_err(),
+        "malformed contract code: unknown section id 32"
+    );
+    assert!(
+        compile(&hardened, &float_then_invalid)
+            .unwrap_err()
+            .contains("Unsupported operator: F32Const"),
+    );
 }

@@ -11,7 +11,10 @@
 //!   checked here.
 //! * **fail closed**: every section and entry that the checks below read must parse. Bytes that
 //!   cannot be parsed are refused here ("malformed contract code: ..."), never left to a later
-//!   stage, so that no check is skipped because the parser stopped early.
+//!   stage, so that no check is skipped because the parser stopped early. Without
+//!   `InstanceConfig::centralized_errors` (the legacy behaviour), the validator of the compiler has
+//!   already read the whole module, with the same parser, and refused what it cannot parse, with
+//!   its own error: the prepass then only sees modules that parse.
 //! * the **opcode whitelist**: every operator of every function body must have a cost in the
 //!   opcode version of the instance config. The metering middleware applies the same rule while
 //!   compiling, but by then the validator has already run, so the error depended on the
@@ -35,9 +38,10 @@
 //!   the features of the engine, with the same flag. Like the float opcodes, `v128` has no place in a contract.
 //! * **`f32`/`f64`**, when `InstanceConfig::disallow_float_declarations` is set, in the same places as
 //!   `v128`. The float opcodes are not on the whitelist, so a declared float is never used.
-//! * **imports other than functions** (table, memory, global): always. The import object only
-//!   provides functions, so instantiation would refuse them anyway ("unknown import"); this
-//!   makes the rule explicit and refuses them before compiling.
+//! * **imports other than functions** (table, memory, global), when
+//!   `InstanceConfig::disallow_non_function_imports` is set. The import object only provides
+//!   functions, so instantiation refuses them anyway ("unknown import"), which is what happens
+//!   without the flag; this makes the rule explicit and refuses them before compiling.
 //! * **table declarations**: always. The element type must be `funcref`, and a maximum must be
 //!   declared, no smaller than the minimum and at most [`MAX_TABLE_ELEMENTS`]. The validator of the
 //!   wasmparser fork already caps the number of tables (1) and the minimum (10_000); the maximum
@@ -286,6 +290,8 @@ pub(crate) fn prepass_module(
                                 weights.add_imported_function(type_index);
                             }
                         }
+                        // left to instantiation, which refuses it (no function index is added)
+                        _ if !instance_config.disallow_non_function_imports => {}
                         ImportSectionEntryType::Table(_) => {
                             return Err(reject_non_function_import("table"));
                         }

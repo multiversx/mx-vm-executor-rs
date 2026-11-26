@@ -29,7 +29,8 @@ pub struct vm_exec_instance_config_t {
     pub disallow_float_declarations: bool,
     pub disallow_text_format: bool,
     pub stack_model_version: u32,
-    pub uniform_compile_error: bool,
+    pub centralized_errors: bool,
+    pub disallow_non_function_imports: bool,
 }
 
 impl vm_exec_instance_config_t {
@@ -63,7 +64,8 @@ impl vm_exec_instance_config_t {
             disallow_float_declarations: self.disallow_float_declarations,
             disallow_text_format: self.disallow_text_format,
             stack_model_version,
-            uniform_compile_error: self.uniform_compile_error,
+            centralized_errors: self.centralized_errors,
+            disallow_non_function_imports: self.disallow_non_function_imports,
         })
     }
 }
@@ -143,11 +145,16 @@ mod tests {
                 opcode_cost + 32,
             ),
             (
-                "uniform_compile_error",
-                offset_of!(C, uniform_compile_error),
+                "centralized_errors",
+                offset_of!(C, centralized_errors),
                 opcode_cost + 36,
             ),
-            // 3 bytes of padding
+            (
+                "disallow_non_function_imports",
+                offset_of!(C, disallow_non_function_imports),
+                opcode_cost + 37,
+            ),
+            // 2 bytes of padding
         ];
         for (field, offset, expected) in offsets {
             assert_eq!(offset, expected, "offset of {field}");
@@ -166,7 +173,8 @@ mod tests {
             disallow_float_declarations: true,
             disallow_text_format: true,
             stack_model_version: 1,
-            uniform_compile_error: true,
+            centralized_errors: true,
+            disallow_non_function_imports: true,
             meter_locals_per_function: true,
             unmetered_locals: 2,
             local_allocate_cost: 6,
@@ -187,7 +195,8 @@ mod tests {
         assert!(config.disallow_float_declarations);
         assert!(config.disallow_text_format);
         assert_eq!(config.stack_model_version, StackModelVersion::V1_0);
-        assert!(config.uniform_compile_error);
+        assert!(config.centralized_errors);
+        assert!(config.disallow_non_function_imports);
         assert!(config.meter_locals_per_function);
         assert_eq!(config.unmetered_locals, 2);
         assert_eq!(config.local_allocate_cost, 6);

@@ -1,4 +1,4 @@
-//! The error of a module that fails to compile (`InstanceConfig::uniform_compile_error`).
+//! The error of a module that fails to compile (`InstanceConfig::centralized_errors`).
 //! Singlepass compiles the functions in parallel, and when several fail, which error it returns
 //! depends on the threads. With the flag, every compilation failure, a panic of the compiler
 //! included, is the one error `COMPILATION_FAILED`. Without it, the compiler's own error comes
@@ -28,11 +28,11 @@ fn compile_with(wat: &str, config: InstanceConfig) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-fn compile(wat: &str, uniform_compile_error: bool) -> Result<(), String> {
+fn compile(wat: &str, centralized_errors: bool) -> Result<(), String> {
     compile_with(
         wat,
         InstanceConfig {
-            uniform_compile_error,
+            centralized_errors,
             ..InstanceConfig::default()
         },
     )
@@ -111,7 +111,7 @@ fn a_panic_of_the_compiler_is_the_same_error() {
     let error = compile_with(
         wat,
         InstanceConfig {
-            uniform_compile_error: true,
+            centralized_errors: true,
             ..config
         },
     )
@@ -136,8 +136,8 @@ fn the_errors_of_the_prepass_are_kept() {
         "(func {})",
         "(drop (memory.grow (i32.const 0))) ".repeat(MAX_MEMORY_GROW_INSTRUCTIONS + 1)
     );
-    for uniform_compile_error in [false, true] {
-        let error = compile(&module(&grows), uniform_compile_error).unwrap_err();
+    for centralized_errors in [false, true] {
+        let error = compile(&module(&grows), centralized_errors).unwrap_err();
         assert!(
             error.contains("memory.grow limit exceeded"),
             "unexpected error: {error}"
