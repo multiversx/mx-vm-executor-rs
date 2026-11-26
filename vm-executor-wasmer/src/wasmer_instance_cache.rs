@@ -21,7 +21,7 @@
 
 use std::slice;
 
-use crate::executor_interface::{ExecutorError, InstanceConfig, ServiceError};
+use crate::executor_interface::{InstanceConfig, VMExecutorError};
 
 /// Identifies the format. The last byte is the format version: change it whenever the layout
 /// changes, so that entries in the old layout are rejected rather than misread.
@@ -57,28 +57,26 @@ pub(crate) fn encode_cache(instance_config: &InstanceConfig, module_bytes: &[u8]
 pub(crate) fn check_cache_header<'a>(
     cache_bytes: &'a [u8],
     instance_config: &InstanceConfig,
-) -> Result<&'a [u8], ExecutorError> {
+) -> Result<&'a [u8], VMExecutorError> {
     let Some(rest) = cache_bytes.strip_prefix(CACHE_MAGIC.as_slice()) else {
-        return Err(cache_error("cached module has no instance config header"));
+        return Err(VMExecutorError::CacheHeaderMissing);
     };
     let Some((length_bytes, rest)) = rest.split_at_checked(LENGTH_SIZE) else {
-        return Err(cache_error("cached module header is truncated"));
+        return Err(VMExecutorError::CacheHeaderTruncated);
     };
     let config_len = u32::from_le_bytes(length_bytes.try_into().unwrap()) as usize;
     let Some((config_bytes, rest)) = rest.split_at_checked(config_len) else {
-        return Err(cache_error("cached module header is truncated"));
+        return Err(VMExecutorError::CacheHeaderTruncated);
     };
     let Some((padding, module_bytes)) = rest.split_at_checked(padding_len(config_len)) else {
-        return Err(cache_error("cached module header is truncated"));
+        return Err(VMExecutorError::CacheHeaderTruncated);
     };
     if padding.iter().any(|&byte| byte != 0) {
-        return Err(cache_error("cached module header is corrupted"));
+        return Err(VMExecutorError::CacheHeaderCorrupted);
     }
 
     if config_bytes != instance_config.encode().as_slice() {
-        return Err(cache_error(
-            "cached module was compiled under a different instance config",
-        ));
+        return Err(VMExecutorError::CacheConfigMismatch);
     }
 
     Ok(module_bytes)
@@ -103,7 +101,3 @@ pub(crate) fn with_aligned<R>(bytes: &[u8], f: impl FnOnce(&[u8]) -> R) -> R {
 }
 
 const _: () = assert!(align_of::<u128>() >= MODULE_ALIGN);
-
-fn cache_error(message: &'static str) -> ExecutorError {
-    Box::new(ServiceError::new(message))
-}

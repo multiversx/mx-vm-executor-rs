@@ -85,7 +85,7 @@ fn reset_keeps_static_memory_guard_and_base() {
             .call(endpoint)
             .expect_err("access past the current memory size must trap");
         assert!(
-            err.contains("out of bounds memory access"),
+            err.to_string().contains("out of bounds memory access"),
             "{endpoint}: unexpected error {err:?}"
         );
     }

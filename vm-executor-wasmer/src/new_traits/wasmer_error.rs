@@ -1,3 +1,4 @@
+use crate::executor_interface::VMExecutorError;
 use thiserror::Error;
 
 #[derive(Error, Debug)]
@@ -6,17 +7,17 @@ pub enum WasmerExecutorError {
     BadInstancePointer,
 
     #[error("get points used error: {0}")]
-    GetPointsUsed(String),
+    GetPointsUsed(VMExecutorError),
 
     #[error("set points used error: {0}")]
-    SetPointsUsed(String),
+    SetPointsUsed(VMExecutorError),
 
     #[error("set points limit error: {0}")]
-    SetPointsLimit(String),
+    SetPointsLimit(VMExecutorError),
 
     #[error("instance call error: {0}")]
-    InstanceCall(String),
+    InstanceCall(VMExecutorError),
 
     #[error("instance call error: {0}")]
-    WrappedInstance(String),
+    WrappedInstance(VMExecutorError),
 }

@@ -148,10 +148,15 @@ impl FunctionMiddleware for FunctionBreakpoints {
     }
 }
 
-pub(crate) fn set_breakpoint_value(instance: &Instance, value: u64) -> Result<(), String> {
+pub(crate) fn set_breakpoint_value(
+    instance: &Instance,
+    value: u64,
+) -> Result<(), crate::executor_interface::GlobalAccessError> {
     set_global_value_u64(instance, BREAKPOINT_VALUE, value)
 }
 
-pub(crate) fn get_breakpoint_value(instance: &Instance) -> Result<u64, String> {
+pub(crate) fn get_breakpoint_value(
+    instance: &Instance,
+) -> Result<u64, crate::executor_interface::GlobalAccessError> {
     get_global_value_u64(instance, BREAKPOINT_VALUE)
 }

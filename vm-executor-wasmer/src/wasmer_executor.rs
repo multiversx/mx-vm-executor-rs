@@ -1,7 +1,7 @@
 use crate::WasmerInstance;
 use crate::executor_interface::{
-    CompilationOptionsLegacy, ExecutorError, ExecutorLegacy, InstanceConfig, InstanceLegacy,
-    ServiceError, VMHooksLegacy,
+    CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, InstanceLegacy, VMExecutorError,
+    VMHooksLegacy,
 };
 use log::trace;
 use std::cell::RefCell;
@@ -30,21 +30,19 @@ impl WasmerExecutorData {
         }
     }
 
-    fn set_vm_hooks_ptr(&mut self, vm_hooks_ptr: *mut c_void) -> Result<(), ExecutorError> {
+    fn set_vm_hooks_ptr(&mut self, vm_hooks_ptr: *mut c_void) -> Result<(), VMExecutorError> {
         if let Some(vm_hooks) = Rc::get_mut(&mut self.vm_hooks) {
             vm_hooks.set_vm_hooks_ptr(vm_hooks_ptr);
             Ok(())
         } else {
-            Err(Box::new(ServiceError::new(
-                "WasmerExecutor already set vmhooks, further configuration not allowed",
-            )))
+            Err(VMExecutorError::VMHooksAlreadySet)
         }
     }
 
     pub fn set_instance_config(
         &mut self,
         instance_config: InstanceConfig,
-    ) -> Result<(), ExecutorError> {
+    ) -> Result<(), VMExecutorError> {
         match self.instance_config.lock() {
             Ok(mut instance_config_ref) => {
                 *instance_config_ref = instance_config;
@@ -55,9 +53,7 @@ impl WasmerExecutorData {
                     "Failed to acquire lock for setting instance config: {}",
                     err
                 );
-                Err(Box::new(ServiceError::new(
-                    "Failed to acquire lock for setting instance config",
-                )))
+                Err(VMExecutorError::InstanceConfigWriteLock)
             }
         }
     }
@@ -76,7 +72,7 @@ impl WasmerExecutor {
 }
 
 impl ExecutorLegacy for WasmerExecutor {
-    fn set_vm_hooks_ptr(&mut self, vm_hooks_ptr: *mut c_void) -> Result<(), ExecutorError> {
+    fn set_vm_hooks_ptr(&mut self, vm_hooks_ptr: *mut c_void) -> Result<(), VMExecutorError> {
         trace!("Setting vmhooks ...");
         self.data.borrow_mut().set_vm_hooks_ptr(vm_hooks_ptr)
     }
@@ -84,7 +80,7 @@ impl ExecutorLegacy for WasmerExecutor {
     fn set_instance_config(
         &mut self,
         instance_config: InstanceConfig,
-    ) -> Result<(), ExecutorError> {
+    ) -> Result<(), VMExecutorError> {
         trace!("Setting instance config...");
         self.data.borrow_mut().set_instance_config(instance_config)
     }
@@ -93,7 +89,7 @@ impl ExecutorLegacy for WasmerExecutor {
         &self,
         wasm_bytes: &[u8],
         compilation_options: &CompilationOptionsLegacy,
-    ) -> Result<Box<dyn InstanceLegacy>, ExecutorError> {
+    ) -> Result<Box<dyn InstanceLegacy>, VMExecutorError> {
         let data = self.data.borrow();
         let instance = WasmerInstance::try_new_instance(
             data.vm_hooks.clone(),
@@ -108,7 +104,7 @@ impl ExecutorLegacy for WasmerExecutor {
         &self,
         cache_bytes: &[u8],
         compilation_options: &CompilationOptionsLegacy,
-    ) -> Result<Box<dyn InstanceLegacy>, ExecutorError> {
+    ) -> Result<Box<dyn InstanceLegacy>, VMExecutorError> {
         let data = self.data.borrow();
         let instance = WasmerInstance::try_new_instance_from_cache(
             data.vm_hooks.clone(),

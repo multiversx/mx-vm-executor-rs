@@ -1,7 +1,7 @@
 //! Analyses of a module that need no compiling, for tools and tests: they run the same code as the
 //! executor does before compiling (see `wasmer_module_prepass`), alone.
 
-use crate::executor_interface::{ExecutorError, InstanceConfig, StackModel, StackModelVersion};
+use crate::executor_interface::{InstanceConfig, StackModel, StackModelVersion, VMExecutorError};
 use crate::wasmer_module_prepass::prepass_module;
 use crate::wasmer_stack_frames::{FrameTableBuilderAdapter, weigh_module};
 
@@ -11,7 +11,7 @@ use crate::wasmer_stack_frames::{FrameTableBuilderAdapter, weigh_module};
 ///
 /// Binary modules only: unlike instance creation, it does not assemble WebAssembly text when
 /// `disallow_text_format` is off (the caller does, if it needs to).
-pub fn run_prepass(wasm: &[u8], instance_config: &InstanceConfig) -> Result<(), ExecutorError> {
+pub fn run_prepass(wasm: &[u8], instance_config: &InstanceConfig) -> Result<(), VMExecutorError> {
     prepass_module(wasm, instance_config).map(|_| ())
 }
 

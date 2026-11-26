@@ -36,7 +36,7 @@ pub unsafe extern "C" fn vm_exec_instance_cache(
             vm_exec_result_t::VM_EXEC_OK
         }
         Err(message) => {
-            with_service(|service| service.update_last_error_str(message));
+            with_service(|service| service.update_last_error_str(message.to_string()));
             vm_exec_result_t::VM_EXEC_ERROR
         }
     }

@@ -1,9 +1,10 @@
 use crate::executor_interface::{
-    BreakpointValueLegacy, COMPILATION_FAILED, CompilationOptionsLegacy, ExecutorError,
-    InstanceConfig, InstanceLegacy, MAX_MEMORY_GROW_INSTRUCTIONS, MAX_MEMORY_PAGES, MemLength,
-    MemPtr, ServiceError, VMHooksEarlyExit, VMHooksLegacy,
+    BreakpointValueLegacy, CompilationOptionsLegacy, ForeignMessage, InstanceConfig,
+    InstanceLegacy, MAX_MEMORY_GROW_INSTRUCTIONS, MAX_MEMORY_PAGES, MemLength, MemPtr,
+    VMExecutorError, VMHooksEarlyExit, VMHooksLegacy,
 };
 use crate::wasmer_export_rules::check_exported_function_names;
+use crate::wasmer_helpers::export_error;
 use crate::wasmer_instance_cache::{check_cache_header, encode_cache, with_aligned};
 use crate::wasmer_module_prepass::{StackLimitPlan, binary_module, prepass_module};
 use crate::wasmer_opcode_trace::OpcodeTracer;
@@ -58,7 +59,7 @@ impl WasmerInstance {
         instance_config: Arc<Mutex<InstanceConfig>>,
         wasm_bytes: &[u8],
         compilation_options: &CompilationOptionsLegacy,
-    ) -> Result<Self, ExecutorError> {
+    ) -> Result<Self, VMExecutorError> {
         // Check the binary format, the opcode whitelist, the start function and the reference
         // types in signatures on the raw bytes, in one pass: Singlepass can panic compiling some of what they
         // reject, so this must run before compilation.
@@ -98,7 +99,8 @@ impl WasmerInstance {
         let import_object = generate_import_object(&store, &vm_hooks_wrapper);
 
         trace!("Instantiating WasmerInstance ...");
-        let wasmer_instance = wasmer::Instance::new(&module, &import_object)?;
+        let wasmer_instance = wasmer::Instance::new(&module, &import_object)
+            .map_err(|err| VMExecutorError::Instantiation(ForeignMessage::new(err)))?;
         set_points_limit(&wasmer_instance, compilation_options.gas_limit)?;
 
         // Check that there is exactly one memory in the smart contract, no more, no less
@@ -130,7 +132,7 @@ impl WasmerInstance {
         instance_config: Arc<Mutex<InstanceConfig>>,
         cache_bytes: &[u8],
         compilation_options: &CompilationOptionsLegacy,
-    ) -> Result<Self, ExecutorError> {
+    ) -> Result<Self, VMExecutorError> {
         // No middlewares: the module is already compiled, with the ones it was compiled with.
         // The engine needs a compiler only to exist.
         let compiler = Singlepass::default();
@@ -152,7 +154,8 @@ impl WasmerInstance {
         trace!("Deserializing module ...");
         let module = with_aligned(module_bytes, |module_bytes| unsafe {
             Module::deserialize(&store, module_bytes)
-        })?;
+        })
+        .map_err(|err| VMExecutorError::CacheDeserialize(ForeignMessage::new(err)))?;
 
         // Create an empty import object.
         trace!("Generating imports ...");
@@ -160,7 +163,8 @@ impl WasmerInstance {
         let import_object = generate_import_object(&store, &vm_hooks_wrapper);
 
         trace!("Instantiating WasmerInstance ...");
-        let wasmer_instance = wasmer::Instance::new(&module, &import_object)?;
+        let wasmer_instance = wasmer::Instance::new(&module, &import_object)
+            .map_err(|err| VMExecutorError::Instantiation(ForeignMessage::new(err)))?;
         set_points_limit(&wasmer_instance, compilation_options.gas_limit)?;
 
         // Check that there is exactly one memory in the smart contract, no more, no less
@@ -188,23 +192,22 @@ impl WasmerInstance {
     }
 
     /// Fails when the executor's config is no longer the one the instance was compiled under.
-    fn check_instance_config_unchanged(&self) -> Result<(), String> {
+    fn check_instance_config_unchanged(&self) -> Result<(), VMExecutorError> {
         let executor_config = self
             .executor_instance_config
             .lock()
-            .map_err(|_| config_lock_error().to_string())?;
+            .map_err(|_| VMExecutorError::InstanceConfigReadLock)?;
         if *executor_config != *self.instance_config {
-            return Err("instance config changed since the instance was created".to_string());
+            return Err(VMExecutorError::InstanceConfigChanged);
         }
         Ok(())
     }
 
-    fn get_memory_ref(&self) -> Result<&wasmer::Memory, String> {
-        let result = self.wasmer_instance.exports.get_memory(&self.memory_name);
-        match result {
-            Ok(memory) => Ok(memory),
-            Err(err) => Err(err.to_string()),
-        }
+    fn get_memory_ref(&self) -> Result<&wasmer::Memory, VMExecutorError> {
+        self.wasmer_instance
+            .exports
+            .get_memory(&self.memory_name)
+            .map_err(|err| export_error(err).into())
     }
 
     pub fn set_early_exit(&self, early_exit: VMHooksEarlyExit) {
@@ -233,52 +236,45 @@ fn compile_module(
     store: &Store,
     wasm_bytes: &[u8],
     config: &InstanceConfig,
-) -> Result<Module, ExecutorError> {
+) -> Result<Module, VMExecutorError> {
     if !config.uniform_compile_error {
-        return Ok(Module::from_binary(store, wasm_bytes)?);
+        return Module::from_binary(store, wasm_bytes)
+            .map_err(|err| VMExecutorError::Compilation(ForeignMessage::new(err)));
     }
     match std::panic::catch_unwind(AssertUnwindSafe(|| Module::from_binary(store, wasm_bytes))) {
         Ok(Ok(module)) => Ok(module),
         Ok(Err(error)) => {
             trace!("Compilation failed ({error}), rejecting");
-            Err(Box::new(ServiceError::new(COMPILATION_FAILED)))
+            Err(VMExecutorError::CompilationFailed)
         }
         Err(_) => {
             trace!("Compilation panicked, rejecting");
-            Err(Box::new(ServiceError::new(COMPILATION_FAILED)))
+            Err(VMExecutorError::CompilationFailed)
         }
     }
 }
 
 fn snapshot_instance_config(
     instance_config: &Mutex<InstanceConfig>,
-) -> Result<Arc<InstanceConfig>, ExecutorError> {
-    let config = instance_config.lock().map_err(|_| config_lock_error())?;
+) -> Result<Arc<InstanceConfig>, VMExecutorError> {
+    let config = instance_config
+        .lock()
+        .map_err(|_| VMExecutorError::InstanceConfigReadLock)?;
     Ok(Arc::new(config.clone()))
 }
 
-fn config_lock_error() -> ExecutorError {
-    Box::new(ServiceError::new(
-        "failed to acquire lock for reading instance config",
-    ))
-}
-
-fn validate_memories(memories: &[(&String, &wasmer::Memory)]) -> Result<(), ExecutorError> {
+fn validate_memories(memories: &[(&String, &wasmer::Memory)]) -> Result<(), VMExecutorError> {
     if memories.is_empty() {
-        return Err(Box::new(ServiceError::new(
-            "no memory declared in smart contract",
-        )));
+        return Err(VMExecutorError::NoMemory);
     }
     if memories.len() > 1 {
-        return Err(Box::new(ServiceError::new(
-            "more than one memory declared in smart contract",
-        )));
+        return Err(VMExecutorError::MultipleMemories);
     }
 
     Ok(())
 }
 
-fn validate_memory(memory: &wasmer::Memory) -> Result<(), ExecutorError> {
+fn validate_memory(memory: &wasmer::Memory) -> Result<(), VMExecutorError> {
     let memory_type = memory.ty();
     let max_memory_pages = memory_type.maximum.unwrap_or(memory_type.minimum);
 
@@ -287,9 +283,7 @@ fn validate_memory(memory: &wasmer::Memory) -> Result<(), ExecutorError> {
             "Memory size exceeds maximum allowed: {:#?} > {:#?}",
             max_memory_pages, MAX_MEMORY_PAGES_ALLOWED
         );
-        return Err(Box::new(ServiceError::new(
-            "memory size exceeds maximum allowed",
-        )));
+        return Err(VMExecutorError::MemoryTooLarge);
     }
 
     Ok(())
@@ -355,14 +349,14 @@ fn push_middlewares(
 }
 
 impl InstanceLegacy for WasmerInstance {
-    fn call(&self, func_name: &str) -> Result<(), String> {
+    fn call(&self, func_name: &str) -> Result<(), VMExecutorError> {
         trace!("Rust instance call: {func_name}");
 
         let func = self
             .wasmer_instance
             .exports
             .get_function(func_name)
-            .map_err(|_| "function not found".to_string())?;
+            .map_err(|_| VMExecutorError::FunctionNotFound)?;
 
         // a trap does not unwind the stack counters: every entry starts from zero
         reset_stack_counters(
@@ -377,7 +371,7 @@ impl InstanceLegacy for WasmerInstance {
             }
             Err(err) => {
                 trace!("Call failed: {func_name} - {err}");
-                Err(err.to_string())
+                Err(VMExecutorError::Runtime(ForeignMessage::new(err)))
             }
         }
     }
@@ -423,94 +417,83 @@ impl InstanceLegacy for WasmerInstance {
             .collect()
     }
 
-    fn set_points_limit(&self, limit: u64) -> Result<(), String> {
-        set_points_limit(&self.wasmer_instance, limit)
+    fn set_points_limit(&self, limit: u64) -> Result<(), VMExecutorError> {
+        Ok(set_points_limit(&self.wasmer_instance, limit)?)
     }
 
-    fn set_points_used(&self, points: u64) -> Result<(), String> {
-        set_points_used(&self.wasmer_instance, points)
+    fn set_points_used(&self, points: u64) -> Result<(), VMExecutorError> {
+        Ok(set_points_used(&self.wasmer_instance, points)?)
     }
 
-    fn get_points_used(&self) -> Result<u64, String> {
-        get_points_used(&self.wasmer_instance)
+    fn get_points_used(&self) -> Result<u64, VMExecutorError> {
+        Ok(get_points_used(&self.wasmer_instance)?)
     }
 
-    fn memory_length(&self) -> Result<u64, String> {
-        let result = self.get_memory_ref();
-        match result {
-            Ok(memory) => Ok(memory.data_size()),
-            Err(err) => Err(err),
+    fn memory_length(&self) -> Result<u64, VMExecutorError> {
+        Ok(self.get_memory_ref()?.data_size())
+    }
+
+    fn memory_ptr(&self) -> Result<*mut u8, VMExecutorError> {
+        Ok(self.get_memory_ref()?.data_ptr())
+    }
+
+    fn memory_load(
+        &self,
+        mem_ptr: MemPtr,
+        mem_length: MemLength,
+    ) -> Result<&[u8], VMExecutorError> {
+        let memory = self.get_memory_ref()?;
+        unsafe {
+            let mem_data = memory.data_unchecked();
+            let start = mem_ptr as usize;
+            let end = (mem_ptr + mem_length) as usize;
+            Ok(&mem_data[start..end])
         }
     }
 
-    fn memory_ptr(&self) -> Result<*mut u8, String> {
-        let result = self.get_memory_ref();
-        match result {
-            Ok(memory) => Ok(memory.data_ptr()),
-            Err(err) => Err(err),
+    fn memory_store(&self, mem_ptr: MemPtr, data: &[u8]) -> Result<(), VMExecutorError> {
+        let memory = self.get_memory_ref()?;
+        unsafe {
+            let mem_data = memory.data_unchecked_mut();
+            mem_data[mem_ptr as usize..mem_ptr as usize + data.len()].copy_from_slice(data);
         }
+        Ok(())
     }
 
-    fn memory_load(&self, mem_ptr: MemPtr, mem_length: MemLength) -> Result<&[u8], ExecutorError> {
-        let result = self.get_memory_ref();
-        match result {
-            Ok(memory) => unsafe {
-                let mem_data = memory.data_unchecked();
-                let start = mem_ptr as usize;
-                let end = (mem_ptr + mem_length) as usize;
-                Ok(&mem_data[start..end])
-            },
-            Err(err) => Err(err.into()),
-        }
+    fn memory_grow(&self, by_num_pages: u32) -> Result<u32, VMExecutorError> {
+        let memory = self.get_memory_ref()?;
+        let pages = memory
+            .grow(wasmer::Pages(by_num_pages))
+            .map_err(|err| VMExecutorError::MemoryGrow(ForeignMessage::new(err)))?;
+        Ok(pages.0)
     }
 
-    fn memory_store(&self, mem_ptr: MemPtr, data: &[u8]) -> Result<(), ExecutorError> {
-        let result = self.get_memory_ref();
-        match result {
-            Ok(memory) => unsafe {
-                let mem_data = memory.data_unchecked_mut();
-                mem_data[mem_ptr as usize..mem_ptr as usize + data.len()].copy_from_slice(data);
-                Ok(())
-            },
-            Err(err) => Err(err.into()),
-        }
+    fn set_breakpoint_value(&self, value: BreakpointValueLegacy) -> Result<(), VMExecutorError> {
+        Ok(set_breakpoint_value(&self.wasmer_instance, value.as_u64())?)
     }
 
-    fn memory_grow(&self, by_num_pages: u32) -> Result<u32, ExecutorError> {
-        let result = self.get_memory_ref();
-        match result {
-            Ok(memory) => {
-                let pages = memory.grow(wasmer::Pages(by_num_pages))?;
-                Ok(pages.0)
-            }
-            Err(err) => Err(err.into()),
-        }
-    }
-
-    fn set_breakpoint_value(&self, value: BreakpointValueLegacy) -> Result<(), String> {
-        set_breakpoint_value(&self.wasmer_instance, value.as_u64())
-    }
-
-    fn get_breakpoint_value(&self) -> Result<BreakpointValueLegacy, String> {
+    fn get_breakpoint_value(&self) -> Result<BreakpointValueLegacy, VMExecutorError> {
         get_breakpoint_value(&self.wasmer_instance)?.try_into()
     }
 
     /// Resets the instance for reuse (a warm instance), provided the executor's config is still
     /// the one the instance was compiled under. Otherwise it fails and the instance must be
     /// dropped: the host then creates a new one, under the current config.
-    fn reset(&self) -> Result<(), String> {
+    fn reset(&self) -> Result<(), VMExecutorError> {
         self.check_instance_config_unchanged()?;
-        self.wasmer_instance.reset()
+        self.wasmer_instance
+            .reset()
+            .map_err(|message| VMExecutorError::Reset(ForeignMessage(message)))
     }
 
     /// Serializes the module, prefixed by the config it was compiled under, see
     /// `wasmer_instance_cache`.
-    fn cache(&self) -> Result<Vec<u8>, String> {
+    fn cache(&self) -> Result<Vec<u8>, VMExecutorError> {
         let module_bytes = self
             .wasmer_instance
             .module()
             .serialize()
-            .map_err(|err| err.to_string())?;
+            .map_err(|err| VMExecutorError::CacheSerialize(ForeignMessage::new(err)))?;
         Ok(encode_cache(&self.instance_config, &module_bytes))
     }
 }

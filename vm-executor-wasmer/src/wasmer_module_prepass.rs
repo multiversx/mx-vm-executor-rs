@@ -73,44 +73,18 @@
 //! Sections the checks do not read (exports, data, ...) are only framed by the parser;
 //! their content is validated by the compiler, which compiles exactly these bytes.
 
+use crate::executor_interface::ModuleStackModel;
 use crate::executor_interface::{
-    ExecutorError, InstanceConfig, MAX_MEMORY_GROW_INSTRUCTIONS, MAX_TABLE_ELEMENTS, ServiceError,
-    StackModelVersion,
+    ForeignMessage, InstanceConfig, MAX_MEMORY_GROW_INSTRUCTIONS, MAX_TABLE_ELEMENTS,
+    StackModelVersion, VMExecutorError,
 };
-use crate::executor_interface::{ModuleStackModel, StackModelError};
-use crate::wasmer_opcode_control::{MEMORY_GROW_LIMIT_EXCEEDED, MEMORY_GROW_LIMIT_MIDDLEWARE};
 use crate::wasmer_stack_frames::FrameTableBuilderAdapter;
 use crate::{Cost, get_opcode_cost};
 use log::trace;
 use std::borrow::Cow;
-use wasmer::{CompileError, MiddlewareError, WasmError};
 use wasmparser::{
     ImportSectionEntryType, Operator, Parser, Payload, TableType, Type, TypeDef, TypeOrFuncType,
 };
-
-pub(crate) const START_FUNCTION_NOT_ALLOWED: &str =
-    "start function is not allowed in smart contracts";
-
-pub(crate) const REF_TYPES_NOT_ALLOWED: &str =
-    "reference types in function signatures are not allowed in smart contracts";
-
-pub(crate) const V128_NOT_ALLOWED: &str = "v128 (SIMD) types are not allowed in smart contracts";
-
-pub(crate) const FLOAT_NOT_ALLOWED: &str = "float types are not allowed in smart contracts";
-
-pub(crate) const NON_FUNCTION_IMPORT_NOT_ALLOWED: &str =
-    "only function imports are allowed in smart contracts";
-
-pub(crate) const NOT_BINARY_WASM: &str =
-    "contract code is not a binary WebAssembly module (magic and version 1 expected)";
-
-pub(crate) const MALFORMED_MODULE: &str = "malformed contract code";
-
-pub(crate) const FUNCTION_OVER_LIMIT: &str =
-    "contract function is over the limits of the stack model";
-
-pub(crate) const NO_FRAME_WEIGHTS: &str =
-    "no frame weights for the contract: stack limits cannot be applied";
 
 /// The magic (`\0asm`) and the version (1) that every binary module starts with.
 const WASM_BINARY_HEADER: [u8; 8] = *b"\0asm\x01\0\0\0";
@@ -119,18 +93,18 @@ fn is_ref_type(ty: &Type) -> bool {
     matches!(ty, Type::FuncRef | Type::ExternRef | Type::ExnRef)
 }
 
-fn reject_float() -> ExecutorError {
+fn reject_float() -> VMExecutorError {
     trace!("Smart contract uses a float type, rejecting");
-    Box::new(ServiceError::new(FLOAT_NOT_ALLOWED))
+    VMExecutorError::FloatNotAllowed
 }
 
-fn reject_v128() -> ExecutorError {
+fn reject_v128() -> VMExecutorError {
     trace!("Smart contract uses the v128 type, rejecting");
-    Box::new(ServiceError::new(V128_NOT_ALLOWED))
+    VMExecutorError::V128NotAllowed
 }
 
 /// Checks a value type found in a signature, a global, a local, a block or a typed select.
-fn check_value_type(ty: &Type, instance_config: &InstanceConfig) -> Result<(), ExecutorError> {
+fn check_value_type(ty: &Type, instance_config: &InstanceConfig) -> Result<(), VMExecutorError> {
     if instance_config.disallow_v128_declarations && *ty == Type::V128 {
         return Err(reject_v128());
     }
@@ -156,67 +130,60 @@ fn operator_value_type<'a>(operator: &'a Operator) -> Option<&'a Type> {
     }
 }
 
-pub(crate) fn reject_start_function() -> ExecutorError {
+pub(crate) fn reject_start_function() -> VMExecutorError {
     trace!("Smart contract declares a start function, rejecting");
-    Box::new(ServiceError::new(START_FUNCTION_NOT_ALLOWED))
+    VMExecutorError::StartFunctionNotAllowed
 }
 
-fn reject_not_binary() -> ExecutorError {
+fn reject_not_binary() -> VMExecutorError {
     trace!("Smart contract is not a binary wasm module, rejecting");
-    Box::new(ServiceError::new(NOT_BINARY_WASM))
+    VMExecutorError::NotBinaryWasm
 }
 
-fn reject_malformed(error: impl std::fmt::Display) -> ExecutorError {
+/// A section or entry that wasmparser cannot read.
+fn reject_malformed(error: impl std::fmt::Display) -> VMExecutorError {
     trace!("Smart contract cannot be parsed ({error}), rejecting");
-    format!("{MALFORMED_MODULE}: {error}").into()
+    VMExecutorError::Malformed(ForeignMessage::new(error))
 }
 
-fn reject_no_frame_weights(message: &dyn std::fmt::Display) -> ExecutorError {
+fn reject_no_frame_weights(message: &dyn std::fmt::Display) -> VMExecutorError {
     trace!("No frame weights for the module ({message}), rejecting");
-    format!("{NO_FRAME_WEIGHTS} ({message})").into()
+    VMExecutorError::NoFrameWeights(ForeignMessage::new(message))
 }
 
-fn reject_function_over_limit(error: &StackModelError) -> ExecutorError {
-    trace!("Smart contract has a function over the limits ({error}), rejecting");
-    format!("{FUNCTION_OVER_LIMIT}: {error}").into()
-}
-
-fn reject_ref_types() -> ExecutorError {
+fn reject_ref_types() -> VMExecutorError {
     trace!("Smart contract has reference types in a signature, rejecting");
-    Box::new(ServiceError::new(REF_TYPES_NOT_ALLOWED))
+    VMExecutorError::RefTypesNotAllowed
 }
 
-fn reject_non_function_import(kind: &str) -> ExecutorError {
+fn reject_non_function_import(kind: &str) -> VMExecutorError {
     trace!("Smart contract imports a {kind}, rejecting");
-    Box::new(ServiceError::new(NON_FUNCTION_IMPORT_NOT_ALLOWED))
+    VMExecutorError::NonFunctionImportNotAllowed
 }
 
 /// Checks one table declaration, see the module docs.
-fn check_table(table: &TableType) -> Result<(), ExecutorError> {
-    let message = if table.element_type != Type::FuncRef {
-        "table element type must be funcref"
+fn check_table(table: &TableType) -> Result<(), VMExecutorError> {
+    let error = if table.element_type != Type::FuncRef {
+        VMExecutorError::TableElementTypeNotFuncref
     } else {
         match table.limits.maximum {
-            None => "table must declare a maximum size",
-            Some(max) if table.limits.initial > max => "table minimum exceeds its maximum",
-            Some(max) if max > MAX_TABLE_ELEMENTS => "table maximum exceeds the allowed limit",
+            None => VMExecutorError::TableMaximumMissing,
+            Some(max) if table.limits.initial > max => VMExecutorError::TableMinimumOverMaximum,
+            Some(max) if max > MAX_TABLE_ELEMENTS => VMExecutorError::TableMaximumOverLimit,
             Some(_) => return Ok(()),
         }
     };
     trace!("Smart contract declares an invalid table ({table:?}), rejecting");
-    Err(Box::new(ServiceError::new(message)))
+    Err(error)
 }
 
 /// The error of the metering middleware for an operator that has no cost, so that the check
 /// reports the same text as before it existed.
-fn reject_operator(operator: &dyn std::fmt::Debug) -> ExecutorError {
+fn reject_operator(operator: &dyn std::fmt::Debug) -> VMExecutorError {
     trace!("Smart contract uses an operator that is not allowed, rejecting");
-    Box::new(CompileError::Wasm(WasmError::Middleware(
-        MiddlewareError::new(
-            "metering_middleware",
-            format!("Unsupported operator: {operator:?}"),
-        ),
-    )))
+    VMExecutorError::OperatorNotAllowed {
+        operator: ForeignMessage(format!("{operator:?}")),
+    }
 }
 
 /// What the check learned about the stack of a module.
@@ -239,11 +206,9 @@ pub(crate) struct PrepassResult {
 
 /// The error of the opcode control middleware for one `memory.grow` too many, so that the check
 /// reports the same text as before it existed.
-fn reject_memory_grow() -> ExecutorError {
+fn reject_memory_grow() -> VMExecutorError {
     trace!("Smart contract has too many memory.grow instructions, rejecting");
-    Box::new(CompileError::Wasm(WasmError::Middleware(
-        MiddlewareError::new(MEMORY_GROW_LIMIT_MIDDLEWARE, MEMORY_GROW_LIMIT_EXCEEDED),
-    )))
+    VMExecutorError::MemoryGrowLimitExceeded
 }
 
 /// The binary module that the prepass checks and the compiler compiles.
@@ -256,7 +221,7 @@ fn reject_memory_grow() -> ExecutorError {
 pub(crate) fn binary_module<'a>(
     wasm_bytes: &'a [u8],
     instance_config: &InstanceConfig,
-) -> Result<Cow<'a, [u8]>, ExecutorError> {
+) -> Result<Cow<'a, [u8]>, VMExecutorError> {
     if instance_config.disallow_text_format {
         if !wasm_bytes.starts_with(&WASM_BINARY_HEADER) {
             return Err(reject_not_binary());
@@ -265,14 +230,12 @@ pub(crate) fn binary_module<'a>(
     }
     wat::parse_bytes(wasm_bytes).map_err(|e| {
         trace!("Smart contract is neither binary nor valid text ({e}), rejecting");
-        Box::new(CompileError::Wasm(WasmError::Generic(format!(
-            "Error when converting wat: {e}"
-        )))) as ExecutorError
+        VMExecutorError::WatConversion(ForeignMessage::new(e))
     })
 }
 
 /// Reads the next item of a section, or refuses the module.
-fn read_or_reject<T, E: std::fmt::Display>(item: Result<T, E>) -> Result<T, ExecutorError> {
+fn read_or_reject<T, E: std::fmt::Display>(item: Result<T, E>) -> Result<T, VMExecutorError> {
     item.map_err(reject_malformed)
 }
 
@@ -280,7 +243,7 @@ fn read_or_reject<T, E: std::fmt::Display>(item: Result<T, E>) -> Result<T, Exec
 pub(crate) fn prepass_module(
     wasm_bytes: &[u8],
     instance_config: &InstanceConfig,
-) -> Result<PrepassResult, ExecutorError> {
+) -> Result<PrepassResult, VMExecutorError> {
     // Binary modules only (text has been refused or assembled by `binary_module`): anything else
     // is refused here, before the parser.
     if !wasm_bytes.starts_with(&WASM_BINARY_HEADER) {
@@ -376,8 +339,11 @@ pub(crate) fn prepass_module(
                     && let Err(error) = weights.add_body(&body)
                 {
                     // a valid module that the limits refuse: no point reading further
-                    if error.is_limit_exceeded() {
-                        return Err(reject_function_over_limit(&error));
+                    if let Some(over_limit) = VMExecutorError::function_over_limit(&error) {
+                        trace!(
+                            "Smart contract has a function over the limits ({error}), rejecting"
+                        );
+                        return Err(over_limit);
                     }
                     frame_weights_error = Some(error.to_string());
                     frame_weights = None;
@@ -386,15 +352,15 @@ pub(crate) fn prepass_module(
             // Never valid in a contract: a section id the parser does not know, and the
             // module-linking payloads, whose nested modules the checks above would not see.
             Payload::UnknownSection { id, .. } => {
-                return Err(reject_malformed(format!("unknown section id {id}")));
+                trace!("Smart contract has an unknown section id {id}, rejecting");
+                return Err(VMExecutorError::UnknownSection { id });
             }
             Payload::AliasSection(_)
             | Payload::InstanceSection(_)
             | Payload::ModuleSectionStart { .. }
             | Payload::ModuleSectionEntry { .. } => {
-                return Err(reject_malformed(
-                    "module linking sections are not supported",
-                ));
+                trace!("Smart contract has module linking sections, rejecting");
+                return Err(VMExecutorError::ModuleLinkingSection);
             }
             _ => {}
         }

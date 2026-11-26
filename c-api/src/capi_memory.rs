@@ -27,7 +27,7 @@ pub unsafe extern "C" fn vm_exec_instance_memory_data_length(
     match result {
         Ok(length) => length,
         Err(err) => {
-            with_service(|service| service.update_last_error_str(err));
+            with_service(|service| service.update_last_error_str(err.to_string()));
             0
         }
     }
@@ -60,7 +60,7 @@ pub unsafe extern "C" fn vm_exec_instance_memory_data(
     match result {
         Ok(data) => data,
         Err(err) => {
-            with_service(|service| service.update_last_error_str(err));
+            with_service(|service| service.update_last_error_str(err.to_string()));
             ptr::null_mut()
         }
     }

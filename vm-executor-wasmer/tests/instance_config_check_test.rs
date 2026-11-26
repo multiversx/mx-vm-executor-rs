@@ -161,12 +161,16 @@ fn load_from_cache(
         .map_err(|err| err.to_string())
 }
 
-fn assert_err_contains<T>(result: Result<T, String>, expected: &str, context: &str) {
+fn assert_err_contains<T, E: std::fmt::Display>(
+    result: Result<T, E>,
+    expected: &str,
+    context: &str,
+) {
     match result {
         Ok(_) => panic!("{context}: expected an error containing {expected:?}"),
         Err(err) => assert!(
-            err.contains(expected),
-            "{context}: unexpected error {err:?}"
+            err.to_string().contains(expected),
+            "{context}: unexpected error {err}"
         ),
     }
 }
