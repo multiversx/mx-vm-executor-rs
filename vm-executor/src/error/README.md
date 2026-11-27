@@ -14,7 +14,7 @@ Every error has three texts (see `CodedError`, in `error_code.rs`):
 
 | Message | Method | For | Rules |
 |---|---|---|---|
-| short | `short_message` | the VM, with `InstanceConfig::centralized_errors` | `<prefix>: <reason>`: the prefix names the operation (one per type), the reason the error (one per code). Fixed, lowercase ASCII, nothing from the contract or the libraries, at most `MAX_SHORT_MESSAGE_LEN` (127) bytes, so that it crosses the C API in a buffer of 128 bytes (`VM_EXEC_SHORT_MESSAGE_BUFFER_LEN`). The test `codes_are_the_specified_ones` pins every one |
+| short | `short_message` | the VM, with `InstanceConfig::centralized_errors` | `<prefix>: <reason>`: the prefix names the operation (one per type), the reason the error (one per code; a refused value type adds its kind, from a fixed list). Fixed, lowercase ASCII, nothing from the contract or the libraries, at most `MAX_SHORT_MESSAGE_LEN` (127) bytes, so that it crosses the C API in a buffer of 128 bytes (`VM_EXEC_MESSAGE_BUFFER_LEN`). The test `codes_are_the_specified_ones` pins every one |
 | long | `Display` | tooling (the framework, logs) | the short message, then the details: names, ids, the text of Wasmer or wasmparser. Free to change |
 | legacy | `legacy_message` | the VM, without `centralized_errors` | the text of the released VM, frozen: a node replaying the blocks from before the flag needs it as it was. The column "Message" in the tables below |
 
@@ -48,7 +48,7 @@ Every short message (a setup error, 3xx, has one per operation it is part of):
 | 205 | `could not create wasmer instance: unknown section` |
 | 206 | `could not create wasmer instance: module linking not allowed` |
 | 207 | `could not create wasmer instance: start function not allowed` |
-| 208 | `could not create wasmer instance: value type not allowed` |
+| 208 | `could not create wasmer instance: value type not allowed (<kind>)`, with the kind `float`, `v128`, `reference`, `multi-value block` or `other` |
 | 209 | `could not create wasmer instance: non-function import not allowed` |
 | 210 | `could not create wasmer instance: invalid table element type` |
 | 211 | `could not create wasmer instance: table maximum missing` |
@@ -160,7 +160,7 @@ text. "Contract text" means that the contract's author chooses part of the messa
 | `UnknownSection` | 205 | `malformed contract code: unknown section id {id}` | closed | yes |
 | `ModuleLinkingSection` | 206 | `malformed contract code: module linking sections are not supported` | closed | yes |
 | `StartFunctionNotAllowed` | 207 | `start function is not allowed in smart contracts` | closed | yes |
-| `ValueTypeNotAllowed` | 208 | with `value_type_whitelist`, by kind: `reference types in function signatures are not allowed in smart contracts`, `v128 (SIMD) types are not allowed in smart contracts`, `float types are not allowed in smart contracts`, otherwise `value type is not allowed in smart contracts` | closed. `value_type_whitelist` allows `i32` and `i64` only; the kind (`ValueTypeKind`: float, v128, reference, multi-value block, other) is in the long message | yes |
+| `ValueTypeNotAllowed` | 208 | with `value_type_whitelist`, by kind: `reference types in function signatures are not allowed in smart contracts`, `v128 (SIMD) types are not allowed in smart contracts`, `float types are not allowed in smart contracts`, otherwise `value type is not allowed in smart contracts` | closed. `value_type_whitelist` allows `i32` and `i64` only; the kind (`ValueTypeKind`: float, v128, reference, multi-value block, other) is in the short message, e.g. `value type not allowed (float)` | yes |
 | `NonFunctionImportNotAllowed` | 209 | `only function imports are allowed in smart contracts` | closed | yes |
 | `TableElementTypeNotFuncref` | 210 | `table element type must be funcref` | closed | yes |
 | `TableMaximumMissing` | 211 | `table must declare a maximum size` | closed | yes |

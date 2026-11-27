@@ -27,7 +27,8 @@
 //! Every error has two texts:
 //!
 //! * the **short message**, for the VM, which may pass it on to contracts:
-//!   `<prefix>: <reason>`, see [`ShortMessage`]. It depends on the code only: the same on every
+//!   `<prefix>: <reason>`, see [`ShortMessage`]. It depends on the code only (and on the kind,
+//!   for a refused value type, from a fixed list): the same on every
 //!   node, and at most [`MAX_SHORT_MESSAGE_LEN`] bytes, so it can cross the C API in a fixed
 //!   buffer;
 //! * the **long message**, its `Display`, for tooling and logs (and for the VM before
@@ -144,7 +145,8 @@ pub const PREFIX_INSTANCE_CACHE: &str = "could not cache wasmer instance";
 /// The short message of an error: `<prefix>: <reason>`.
 ///
 /// The prefix names the operation that failed (one per error type), the reason the error (one
-/// per code): short, lowercase, and fixed, with nothing from the contract or from the libraries.
+/// per code, or one per kind for `ValueTypeNotAllowed`): short, lowercase, and fixed, with
+/// nothing from the contract or from the libraries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ShortMessage {
     pub prefix: &'static str,
@@ -349,8 +351,8 @@ mod tests {
             "205 could not create wasmer instance: unknown section",
             "206 could not create wasmer instance: module linking not allowed",
             "207 could not create wasmer instance: start function not allowed",
-            "208 could not create wasmer instance: value type not allowed",
-            "208 could not create wasmer instance: value type not allowed",
+            "208 could not create wasmer instance: value type not allowed (float)",
+            "208 could not create wasmer instance: value type not allowed (other)",
             "209 could not create wasmer instance: non-function import not allowed",
             "210 could not create wasmer instance: invalid table element type",
             "211 could not create wasmer instance: table maximum missing",

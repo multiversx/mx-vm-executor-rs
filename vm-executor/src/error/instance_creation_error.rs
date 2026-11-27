@@ -32,12 +32,23 @@ pub enum ValueTypeKind {
 }
 
 impl ValueTypeKind {
-    /// The name of the kind, in the long message.
+    /// The reason of the short message: the kind is part of it.
+    pub fn reason(self) -> &'static str {
+        match self {
+            ValueTypeKind::Float => "value type not allowed (float)",
+            ValueTypeKind::V128 => "value type not allowed (v128)",
+            ValueTypeKind::Reference => "value type not allowed (reference)",
+            ValueTypeKind::MultiValueBlock => "value type not allowed (multi-value block)",
+            ValueTypeKind::Other => "value type not allowed (other)",
+        }
+    }
+
+    /// The name of the kind.
     pub fn name(self) -> &'static str {
         match self {
             ValueTypeKind::Float => "float",
             ValueTypeKind::V128 => "v128",
-            ValueTypeKind::Reference => "reference type",
+            ValueTypeKind::Reference => "reference",
             ValueTypeKind::MultiValueBlock => "multi-value block",
             ValueTypeKind::Other => "other",
         }
@@ -76,7 +87,8 @@ pub enum InstanceCreationError {
     StartFunctionNotAllowed,
 
     /// With `value_type_whitelist`, which allows `i32` and `i64` only: a value type outside the
-    /// whitelist, or a block with a function type. One error, the kind tells which. Its legacy
+    /// whitelist, or a block with a function type. One error, one code; the kind tells which, and
+    /// is part of the short message (`value type not allowed (float)`). Its legacy
     /// message depends on the kind (the flag is not released: legacy never reaches it).
     ValueTypeNotAllowed { kind: ValueTypeKind },
 
@@ -253,7 +265,6 @@ impl InstanceCreationError {
             | NoFrameWeights(message)
             | Compilation(message) => Some(message.0.clone()),
             UnknownSection { id } => Some(format!("id {id}")),
-            ValueTypeNotAllowed { kind } => Some(kind.name().to_string()),
             OperatorNotAllowed { operator } => Some(operator.0.clone()),
             FunctionOverLimit {
                 function,
@@ -316,7 +327,7 @@ impl CodedError for InstanceCreationError {
             UnknownSection { .. } => "unknown section",
             ModuleLinkingSection => "module linking not allowed",
             StartFunctionNotAllowed => "start function not allowed",
-            ValueTypeNotAllowed { .. } => "value type not allowed",
+            ValueTypeNotAllowed { kind } => kind.reason(),
             NonFunctionImportNotAllowed => "non-function import not allowed",
             TableElementTypeNotFuncref => "invalid table element type",
             TableMaximumMissing => "table maximum missing",

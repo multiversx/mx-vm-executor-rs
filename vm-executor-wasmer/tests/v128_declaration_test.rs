@@ -140,7 +140,7 @@ fn v128_declarations_that_compile_are_accepted_when_not_disallowed() {
 
 /// The value types are a whitelist: `i32` and `i64` only. A block may have no result or one of
 /// them, but not a function type (multi-value). Every refusal is the one error
-/// `ValueTypeNotAllowed`, with its kind.
+/// `ValueTypeNotAllowed`, with its kind in the short message.
 #[test]
 fn only_i32_and_i64_are_allowed() {
     compile(
@@ -187,16 +187,11 @@ fn every_refused_type_has_the_same_code() {
             .err()
             .unwrap();
         assert_eq!(err.code(), ErrorCode::ValueTypeNotAllowed, "{extra}");
-        assert_eq!(
-            err.short_message().to_string(),
-            "could not create wasmer instance: value type not allowed"
+        let expected = format!(
+            "could not create wasmer instance: value type not allowed ({})",
+            kind.name()
         );
-        assert_eq!(
-            err.to_string(),
-            format!(
-                "could not create wasmer instance: value type not allowed: {}",
-                kind.name()
-            )
-        );
+        assert_eq!(err.short_message().to_string(), expected);
+        assert_eq!(err.to_string(), expected);
     }
 }
