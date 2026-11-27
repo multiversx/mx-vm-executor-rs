@@ -41,25 +41,25 @@ Every short message (a setup error, 3xx, has one per operation it is part of):
 |---|---|
 | 101 | `could not init executor: vm hooks already set` |
 | 102 | `could not init executor: config lock poisoned` |
-| 201 | `could not create wasmer instance: not a wasm binary` |
-| 219 | `could not create wasmer instance: empty code` |
-| 202 | `could not create wasmer instance: invalid text format` |
-| 203 | `could not create wasmer instance: malformed code` |
-| 204 | `could not create wasmer instance: unknown section` |
-| 205 | `could not create wasmer instance: module linking not allowed` |
-| 206 | `could not create wasmer instance: start function not allowed` |
-| 207 | `could not create wasmer instance: reference types not allowed` |
-| 208 | `could not create wasmer instance: simd types not allowed` |
-| 209 | `could not create wasmer instance: float types not allowed` |
-| 210 | `could not create wasmer instance: non-function import not allowed` |
-| 211 | `could not create wasmer instance: invalid table element type` |
-| 212 | `could not create wasmer instance: table maximum missing` |
-| 213 | `could not create wasmer instance: table minimum over maximum` |
-| 214 | `could not create wasmer instance: table maximum over limit` |
-| 215 | `could not create wasmer instance: opcode not allowed` |
-| 216 | `could not create wasmer instance: too many memory grow instructions` |
-| 217 | `could not create wasmer instance: function over stack limits` |
-| 218 | `could not create wasmer instance: stack model not applicable` |
+| 201 | `could not create wasmer instance: empty code` |
+| 202 | `could not create wasmer instance: not a wasm binary` |
+| 203 | `could not create wasmer instance: invalid text format` |
+| 204 | `could not create wasmer instance: malformed code` |
+| 205 | `could not create wasmer instance: unknown section` |
+| 206 | `could not create wasmer instance: module linking not allowed` |
+| 207 | `could not create wasmer instance: start function not allowed` |
+| 208 | `could not create wasmer instance: reference types not allowed` |
+| 209 | `could not create wasmer instance: simd types not allowed` |
+| 210 | `could not create wasmer instance: float types not allowed` |
+| 211 | `could not create wasmer instance: non-function import not allowed` |
+| 212 | `could not create wasmer instance: invalid table element type` |
+| 213 | `could not create wasmer instance: table maximum missing` |
+| 214 | `could not create wasmer instance: table minimum over maximum` |
+| 215 | `could not create wasmer instance: table maximum over limit` |
+| 216 | `could not create wasmer instance: opcode not allowed` |
+| 217 | `could not create wasmer instance: too many memory grow instructions` |
+| 218 | `could not create wasmer instance: function over stack limits` |
+| 219 | `could not create wasmer instance: stack model not applicable` |
 | 230 | `could not create wasmer instance: compilation failed` |
 | 231 | `could not create wasmer instance: compiler error` |
 | 303 | `could not create wasmer instance: no memory` |
@@ -154,25 +154,25 @@ text. "Contract text" means that the contract's author chooses part of the messa
 
 | Variant | Code | Message | Kind | Same on every node |
 |---|---|---|---|---|
-| `EmptyCode` | 219 | `contract code is empty` | closed. Only with `centralized_errors`, before any other check | yes |
-| `NotBinaryWasm` | 201 | `contract code is not a binary WebAssembly module (magic and version 1 expected)` | closed | yes |
-| `WatConversion` | 202 | `WebAssembly translation error: Error when converting wat: {message}` | **open**: text from the `wat` crate; contract text. Only possible when `disallow_text_format` is off | yes |
-| `Malformed` | 203 | `malformed contract code: {message}` | **open**: wasmparser's `BinaryReaderError` (a description and a byte offset) | yes, for a given wasmparser version |
-| `UnknownSection` | 204 | `malformed contract code: unknown section id {id}` | closed | yes |
-| `ModuleLinkingSection` | 205 | `malformed contract code: module linking sections are not supported` | closed | yes |
-| `StartFunctionNotAllowed` | 206 | `start function is not allowed in smart contracts` | closed | yes |
-| `RefTypesNotAllowed` | 207 | `reference types in function signatures are not allowed in smart contracts` | closed | yes |
-| `V128NotAllowed` | 208 | `v128 (SIMD) types are not allowed in smart contracts` | closed | yes |
-| `FloatNotAllowed` | 209 | `float types are not allowed in smart contracts` | closed | yes |
-| `NonFunctionImportNotAllowed` | 210 | `only function imports are allowed in smart contracts` | closed | yes |
-| `TableElementTypeNotFuncref` | 211 | `table element type must be funcref` | closed | yes |
-| `TableMaximumMissing` | 212 | `table must declare a maximum size` | closed | yes |
-| `TableMinimumOverMaximum` | 213 | `table minimum exceeds its maximum` | closed | yes |
-| `TableMaximumOverLimit` | 214 | `table maximum exceeds the allowed limit` | closed | yes |
-| `OperatorNotAllowed` | 215 | `WebAssembly translation error: Error in middleware metering_middleware: Unsupported operator: {operator}` | **open**: the `Debug` text of wasmparser's `Operator`, which includes the operator's immediate values from the contract | yes, for a given wasmparser version |
-| `MemoryGrowLimitExceeded` | 216 | `WebAssembly translation error: Error in middleware MemoryGrowLimit: memory.grow limit exceeded` | closed | yes |
-| `FunctionOverLimit` | 217 | `contract function is over the limits of the stack model: function {function}: {limit} {value} is over the limit of {max}` | closed | yes |
-| `NoFrameWeights` | 218 | `no frame weights for the contract: stack limits cannot be applied ({message})` | **open**: a mix of our own text (with indexes from the contract), the `Debug` text of an `Operator`, and wasmparser errors | yes, for a given wasmparser version |
+| `EmptyCode` | 201 | `contract code is empty` | closed. Only with `centralized_errors`, before any other check | yes |
+| `NotBinaryWasm` | 202 | `contract code is not a binary WebAssembly module (magic and version 1 expected)` | closed | yes |
+| `WatConversion` | 203 | `WebAssembly translation error: Error when converting wat: {message}` | **open**: text from the `wat` crate; contract text. Only possible when `disallow_text_format` is off | yes |
+| `Malformed` | 204 | `malformed contract code: {message}` | **open**: wasmparser's `BinaryReaderError` (a description and a byte offset) | yes, for a given wasmparser version |
+| `UnknownSection` | 205 | `malformed contract code: unknown section id {id}` | closed | yes |
+| `ModuleLinkingSection` | 206 | `malformed contract code: module linking sections are not supported` | closed | yes |
+| `StartFunctionNotAllowed` | 207 | `start function is not allowed in smart contracts` | closed | yes |
+| `RefTypesNotAllowed` | 208 | `reference types in function signatures are not allowed in smart contracts` | closed | yes |
+| `V128NotAllowed` | 209 | `v128 (SIMD) types are not allowed in smart contracts` | closed | yes |
+| `FloatNotAllowed` | 210 | `float types are not allowed in smart contracts` | closed | yes |
+| `NonFunctionImportNotAllowed` | 211 | `only function imports are allowed in smart contracts` | closed | yes |
+| `TableElementTypeNotFuncref` | 212 | `table element type must be funcref` | closed | yes |
+| `TableMaximumMissing` | 213 | `table must declare a maximum size` | closed | yes |
+| `TableMinimumOverMaximum` | 214 | `table minimum exceeds its maximum` | closed | yes |
+| `TableMaximumOverLimit` | 215 | `table maximum exceeds the allowed limit` | closed | yes |
+| `OperatorNotAllowed` | 216 | `WebAssembly translation error: Error in middleware metering_middleware: Unsupported operator: {operator}` | **open**: the `Debug` text of wasmparser's `Operator`, which includes the operator's immediate values from the contract | yes, for a given wasmparser version |
+| `MemoryGrowLimitExceeded` | 217 | `WebAssembly translation error: Error in middleware MemoryGrowLimit: memory.grow limit exceeded` | closed | yes |
+| `FunctionOverLimit` | 218 | `contract function is over the limits of the stack model: function {function}: {limit} {value} is over the limit of {max}` | closed | yes |
+| `NoFrameWeights` | 219 | `no frame weights for the contract: stack limits cannot be applied ({message})` | **open**: a mix of our own text (with indexes from the contract), the `Debug` text of an `Operator`, and wasmparser errors | yes, for a given wasmparser version |
 
 ### Compilation
 

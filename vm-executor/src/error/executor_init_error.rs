@@ -47,8 +47,8 @@ impl std::error::Error for ExecutorInitError {}
 impl CodedError for ExecutorInitError {
     fn code(&self) -> ErrorCode {
         match self {
-            ExecutorInitError::VMHooksAlreadySet => 101,
-            ExecutorInitError::InstanceConfigWriteLock => 102,
+            ExecutorInitError::VMHooksAlreadySet => ErrorCode::VMHooksAlreadySet,
+            ExecutorInitError::InstanceConfigWriteLock => ErrorCode::InstanceConfigWriteLock,
         }
     }
 

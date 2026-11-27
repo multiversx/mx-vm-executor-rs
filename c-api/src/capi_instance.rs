@@ -337,14 +337,14 @@ mod tests {
                 &mut error,
             )
         };
-        assert_eq!(new_instance(0, &mut instance_ptr), 219);
+        assert_eq!(new_instance(0, &mut instance_ptr), 201);
         assert_eq!(new_instance(5, &mut instance_ptr), crate::VM_EXEC_ERROR);
         assert!(instance_ptr.is_null());
         assert_eq!(get_last_error_string(), "wasm bytes ptr is null");
 
         // the error of the call is in the struct of the call
         let mut error = new_error();
-        assert_eq!(new_instance_with(executor_ptr, &mut error), 219);
+        assert_eq!(new_instance_with(executor_ptr, &mut error), 201);
         assert_eq!(
             short_message(&error),
             "could not create wasmer instance: empty code"

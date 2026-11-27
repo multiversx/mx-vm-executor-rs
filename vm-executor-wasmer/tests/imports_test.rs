@@ -163,7 +163,7 @@ fn link_errors_of_imports_have_their_codes() {
         let wat = with_imports(import);
         let wasm = wat::parse_bytes(wat.as_bytes()).unwrap();
         let err = executor.new_instance(&wasm, &options).err().unwrap();
-        assert_eq!(err.code(), code);
+        assert_eq!(err.code().as_u32(), code);
         assert_eq!(err.short_message().to_string(), short);
         assert!(err.legacy_message().starts_with("Error while importing"));
     }

@@ -90,12 +90,12 @@ impl CodedError for InstanceRuntimeError {
     fn code(&self) -> ErrorCode {
         use InstanceRuntimeError::*;
         match self {
-            FunctionNotFound => 501,
-            CallFailed(_) => 502,
-            UnknownBreakpointValue => 503,
-            MemoryGrow(_) => 504,
-            Global(error) => 510 + error.code_offset(),
-            StackCounterReset(error) => 520 + error.code_offset(),
+            FunctionNotFound => ErrorCode::FunctionNotFound,
+            CallFailed(_) => ErrorCode::CallFailed,
+            UnknownBreakpointValue => ErrorCode::UnknownBreakpointValue,
+            MemoryGrow(_) => ErrorCode::MemoryGrow,
+            Global(error) => error.runtime_code(),
+            StackCounterReset(error) => error.stack_counter_code(),
         }
     }
 

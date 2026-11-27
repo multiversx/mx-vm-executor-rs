@@ -80,11 +80,11 @@ impl CodedError for InstanceFromCacheError {
     fn code(&self) -> ErrorCode {
         use InstanceFromCacheError::*;
         match self {
-            CacheHeaderMissing => 401,
-            CacheHeaderTruncated => 402,
-            CacheHeaderCorrupted => 403,
-            CacheConfigMismatch => 404,
-            CacheDeserialize(_) => 405,
+            CacheHeaderMissing => ErrorCode::CacheHeaderMissing,
+            CacheHeaderTruncated => ErrorCode::CacheHeaderTruncated,
+            CacheHeaderCorrupted => ErrorCode::CacheHeaderCorrupted,
+            CacheConfigMismatch => ErrorCode::CacheConfigMismatch,
+            CacheDeserialize(_) => ErrorCode::CacheDeserialize,
             Setup(error) => error.code(),
         }
     }

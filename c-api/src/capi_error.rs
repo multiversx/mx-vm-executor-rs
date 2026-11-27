@@ -68,7 +68,7 @@ pub(crate) fn report_error(
         coded.legacy_message(),
         &coded.short_message().to_string(),
     );
-    coded.code()
+    coded.code().as_u32()
 }
 
 /// Reports an error of the C API itself, and returns its code (`VM_EXEC_ERROR`).
@@ -159,7 +159,7 @@ pub(crate) mod tests {
     fn both_messages_are_reported() {
         let mut error = new_error();
         let code = report_error(&mut error, InstanceCreationError::EmptyCode);
-        assert_eq!(code, 219);
+        assert_eq!(code, 201);
         assert_eq!(
             short_message(&error),
             "could not create wasmer instance: empty code"

@@ -16,7 +16,10 @@
 //! | 7xx | [`InstanceCacheError`](super::InstanceCacheError) |
 //!
 //! A [`GlobalAccessError`](super::GlobalAccessError) inside another error takes a range of 10 in
-//! the range of that error, at [`GlobalAccessError::code_offset`](super::GlobalAccessError::code_offset).
+//! the range of that error.
+//!
+//! All the codes are the variants of one enum, [`ErrorCode`], with explicit discriminants: the
+//! compiler refuses two variants with the same number. The C API converts it to an integer.
 
 //!
 //! # Messages
@@ -33,8 +36,93 @@
 
 use std::fmt::{self, Display, Formatter};
 
-/// The numeric code of an error.
-pub type ErrorCode = u32;
+/// The code of an error: one variant per error, the number is the one the C API returns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[repr(u32)]
+pub enum ErrorCode {
+    // ExecutorInitError
+    VMHooksAlreadySet = 101,
+    InstanceConfigWriteLock = 102,
+
+    // InstanceCreationError: the checks before compilation, and compilation
+    EmptyCode = 201,
+    NotBinaryWasm = 202,
+    WatConversion = 203,
+    Malformed = 204,
+    UnknownSection = 205,
+    ModuleLinkingSection = 206,
+    StartFunctionNotAllowed = 207,
+    RefTypesNotAllowed = 208,
+    V128NotAllowed = 209,
+    FloatNotAllowed = 210,
+    NonFunctionImportNotAllowed = 211,
+    TableElementTypeNotFuncref = 212,
+    TableMaximumMissing = 213,
+    TableMinimumOverMaximum = 214,
+    TableMaximumOverLimit = 215,
+    OperatorNotAllowed = 216,
+    MemoryGrowLimitExceeded = 217,
+    FunctionOverLimit = 218,
+    NoFrameWeights = 219,
+    CompilationFailed = 230,
+    Compilation = 231,
+
+    // InstanceSetupError: shared by the creation from wasm and from the cache
+    SetupInstanceConfigReadLock = 301,
+    Instantiation = 302,
+    NoMemory = 303,
+    MultipleMemories = 304,
+    MemoryTooLarge = 305,
+    InvalidExportName = 306,
+    UnknownImport = 307,
+    IncompatibleImport = 308,
+    SetupGlobalMissing = 311,
+    SetupGlobalIncompatibleType = 312,
+    SetupGlobalNotI64 = 313,
+    SetupGlobalSet = 314,
+
+    // InstanceFromCacheError
+    CacheHeaderMissing = 401,
+    CacheHeaderTruncated = 402,
+    CacheHeaderCorrupted = 403,
+    CacheConfigMismatch = 404,
+    CacheDeserialize = 405,
+
+    // InstanceRuntimeError
+    FunctionNotFound = 501,
+    CallFailed = 502,
+    UnknownBreakpointValue = 503,
+    MemoryGrow = 504,
+    RuntimeGlobalMissing = 511,
+    RuntimeGlobalIncompatibleType = 512,
+    RuntimeGlobalNotI64 = 513,
+    RuntimeGlobalSet = 514,
+    StackCounterMissing = 521,
+    StackCounterIncompatibleType = 522,
+    StackCounterNotI64 = 523,
+    StackCounterSet = 524,
+
+    // InstanceResetError
+    ResetInstanceConfigReadLock = 601,
+    InstanceConfigChanged = 602,
+    ResetFailed = 603,
+
+    // InstanceCacheError
+    CacheSerialize = 701,
+}
+
+impl ErrorCode {
+    /// The number of the code, as the C API returns it.
+    pub fn as_u32(self) -> u32 {
+        self as u32
+    }
+}
+
+impl Display for ErrorCode {
+    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+        write!(f, "{}", self.as_u32())
+    }
+}
 
 /// The maximum length of a short message, in bytes: it fits a buffer of 128 bytes with its NUL.
 pub const MAX_SHORT_MESSAGE_LEN: usize = 127;
@@ -136,31 +224,31 @@ mod tests {
         use InstanceCreationError as C;
         use InstanceRuntimeError as R;
         use InstanceSetupError as S;
-        let cases: Vec<(Box<dyn CodedError>, ErrorCode)> = vec![
+        let cases: Vec<(Box<dyn CodedError>, u32)> = vec![
             (Box::new(ExecutorInitError::VMHooksAlreadySet), 101),
             (Box::new(ExecutorInitError::InstanceConfigWriteLock), 102),
-            (Box::new(C::NotBinaryWasm), 201),
-            (Box::new(C::EmptyCode), 219),
-            (Box::new(C::WatConversion(foreign())), 202),
-            (Box::new(C::Malformed(foreign())), 203),
-            (Box::new(C::UnknownSection { id: 1 }), 204),
-            (Box::new(C::ModuleLinkingSection), 205),
-            (Box::new(C::StartFunctionNotAllowed), 206),
-            (Box::new(C::RefTypesNotAllowed), 207),
-            (Box::new(C::V128NotAllowed), 208),
-            (Box::new(C::FloatNotAllowed), 209),
-            (Box::new(C::NonFunctionImportNotAllowed), 210),
-            (Box::new(C::TableElementTypeNotFuncref), 211),
-            (Box::new(C::TableMaximumMissing), 212),
-            (Box::new(C::TableMinimumOverMaximum), 213),
-            (Box::new(C::TableMaximumOverLimit), 214),
+            (Box::new(C::EmptyCode), 201),
+            (Box::new(C::NotBinaryWasm), 202),
+            (Box::new(C::WatConversion(foreign())), 203),
+            (Box::new(C::Malformed(foreign())), 204),
+            (Box::new(C::UnknownSection { id: 1 }), 205),
+            (Box::new(C::ModuleLinkingSection), 206),
+            (Box::new(C::StartFunctionNotAllowed), 207),
+            (Box::new(C::RefTypesNotAllowed), 208),
+            (Box::new(C::V128NotAllowed), 209),
+            (Box::new(C::FloatNotAllowed), 210),
+            (Box::new(C::NonFunctionImportNotAllowed), 211),
+            (Box::new(C::TableElementTypeNotFuncref), 212),
+            (Box::new(C::TableMaximumMissing), 213),
+            (Box::new(C::TableMinimumOverMaximum), 214),
+            (Box::new(C::TableMaximumOverLimit), 215),
             (
                 Box::new(C::OperatorNotAllowed {
                     operator: foreign(),
                 }),
-                215,
+                216,
             ),
-            (Box::new(C::MemoryGrowLimitExceeded), 216),
+            (Box::new(C::MemoryGrowLimitExceeded), 217),
             (
                 Box::new(C::FunctionOverLimit {
                     function: 0,
@@ -168,9 +256,9 @@ mod tests {
                     value: 2,
                     max: 1,
                 }),
-                217,
+                218,
             ),
-            (Box::new(C::NoFrameWeights(foreign())), 218),
+            (Box::new(C::NoFrameWeights(foreign())), 219),
             (Box::new(C::CompilationFailed), 230),
             (Box::new(C::Compilation(foreign())), 231),
             (Box::new(C::Setup(S::NoMemory)), 303),
@@ -245,25 +333,25 @@ mod tests {
         let expected = [
             "101 could not init executor: vm hooks already set",
             "102 could not init executor: config lock poisoned",
-            "201 could not create wasmer instance: not a wasm binary",
-            "219 could not create wasmer instance: empty code",
-            "202 could not create wasmer instance: invalid text format",
-            "203 could not create wasmer instance: malformed code",
-            "204 could not create wasmer instance: unknown section",
-            "205 could not create wasmer instance: module linking not allowed",
-            "206 could not create wasmer instance: start function not allowed",
-            "207 could not create wasmer instance: reference types not allowed",
-            "208 could not create wasmer instance: simd types not allowed",
-            "209 could not create wasmer instance: float types not allowed",
-            "210 could not create wasmer instance: non-function import not allowed",
-            "211 could not create wasmer instance: invalid table element type",
-            "212 could not create wasmer instance: table maximum missing",
-            "213 could not create wasmer instance: table minimum over maximum",
-            "214 could not create wasmer instance: table maximum over limit",
-            "215 could not create wasmer instance: opcode not allowed",
-            "216 could not create wasmer instance: too many memory grow instructions",
-            "217 could not create wasmer instance: function over stack limits",
-            "218 could not create wasmer instance: stack model not applicable",
+            "201 could not create wasmer instance: empty code",
+            "202 could not create wasmer instance: not a wasm binary",
+            "203 could not create wasmer instance: invalid text format",
+            "204 could not create wasmer instance: malformed code",
+            "205 could not create wasmer instance: unknown section",
+            "206 could not create wasmer instance: module linking not allowed",
+            "207 could not create wasmer instance: start function not allowed",
+            "208 could not create wasmer instance: reference types not allowed",
+            "209 could not create wasmer instance: simd types not allowed",
+            "210 could not create wasmer instance: float types not allowed",
+            "211 could not create wasmer instance: non-function import not allowed",
+            "212 could not create wasmer instance: invalid table element type",
+            "213 could not create wasmer instance: table maximum missing",
+            "214 could not create wasmer instance: table minimum over maximum",
+            "215 could not create wasmer instance: table maximum over limit",
+            "216 could not create wasmer instance: opcode not allowed",
+            "217 could not create wasmer instance: too many memory grow instructions",
+            "218 could not create wasmer instance: function over stack limits",
+            "219 could not create wasmer instance: stack model not applicable",
             "230 could not create wasmer instance: compilation failed",
             "231 could not create wasmer instance: compiler error",
             "303 could not create wasmer instance: no memory",
@@ -303,7 +391,7 @@ mod tests {
             "701 could not cache wasmer instance: serialization failed",
         ];
         assert_eq!(shorts, expected);
-        let mut by_message: BTreeMap<String, ErrorCode> = BTreeMap::new();
+        let mut by_message: BTreeMap<String, u32> = BTreeMap::new();
         for (error, code) in &cases {
             let short = error.short_message().to_string();
             assert!(short.len() <= MAX_SHORT_MESSAGE_LEN, "{short}");
@@ -314,9 +402,9 @@ mod tests {
         }
 
         // no code stands for two different errors (a nested setup error has its setup code)
-        let mut by_code: BTreeMap<ErrorCode, String> = BTreeMap::new();
+        let mut by_code: BTreeMap<u32, String> = BTreeMap::new();
         for (error, expected) in &cases {
-            assert_eq!(error.code(), *expected, "{error:?}");
+            assert_eq!(error.code().as_u32(), *expected, "{error:?}");
             let kind = format!("{error:?}");
             let kind = kind
                 .trim_start_matches("Setup(")

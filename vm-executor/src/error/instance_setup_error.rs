@@ -131,15 +131,15 @@ impl CodedError for InstanceSetupError {
     fn code(&self) -> ErrorCode {
         use InstanceSetupError::*;
         match self {
-            InstanceConfigReadLock => 301,
-            Instantiation(_) => 302,
-            UnknownImport(_) => 307,
-            IncompatibleImport(_) => 308,
-            NoMemory => 303,
-            MultipleMemories => 304,
-            MemoryTooLarge => 305,
-            InvalidExportName { .. } => 306,
-            Global(error) => 310 + error.code_offset(),
+            InstanceConfigReadLock => ErrorCode::SetupInstanceConfigReadLock,
+            Instantiation(_) => ErrorCode::Instantiation,
+            UnknownImport(_) => ErrorCode::UnknownImport,
+            IncompatibleImport(_) => ErrorCode::IncompatibleImport,
+            NoMemory => ErrorCode::NoMemory,
+            MultipleMemories => ErrorCode::MultipleMemories,
+            MemoryTooLarge => ErrorCode::MemoryTooLarge,
+            InvalidExportName { .. } => ErrorCode::InvalidExportName,
+            Global(error) => error.setup_code(),
         }
     }
 

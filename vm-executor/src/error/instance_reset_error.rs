@@ -60,9 +60,9 @@ impl std::error::Error for InstanceResetError {}
 impl CodedError for InstanceResetError {
     fn code(&self) -> ErrorCode {
         match self {
-            InstanceResetError::InstanceConfigReadLock => 601,
-            InstanceResetError::InstanceConfigChanged => 602,
-            InstanceResetError::Failed(_) => 603,
+            InstanceResetError::InstanceConfigReadLock => ErrorCode::ResetInstanceConfigReadLock,
+            InstanceResetError::InstanceConfigChanged => ErrorCode::InstanceConfigChanged,
+            InstanceResetError::Failed(_) => ErrorCode::ResetFailed,
         }
     }
 

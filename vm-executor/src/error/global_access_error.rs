@@ -1,6 +1,6 @@
 use std::fmt::{self, Display, Formatter};
 
-use super::ForeignMessage;
+use super::{ErrorCode, ForeignMessage};
 
 /// Access to a global of the instance: the globals of the middlewares (points used, points limit,
 /// breakpoint value, stack counter), and the memory export.
@@ -37,8 +37,6 @@ impl GlobalAccessError {
         !matches!(self, GlobalAccessError::Set(_))
     }
 
-    /// The code of the error, within the range of 10 that the error containing it gives it (see
-    /// `error_code`).
     /// The reason of the short message of the error containing it (an access to a global or to
     /// the memory).
     pub fn reason(&self) -> &'static str {
@@ -69,12 +67,33 @@ impl GlobalAccessError {
         }
     }
 
-    pub fn code_offset(&self) -> super::ErrorCode {
+    /// The code of the error, setting the initial points limit of a new instance.
+    pub fn setup_code(&self) -> ErrorCode {
         match self {
-            GlobalAccessError::Missing { .. } => 1,
-            GlobalAccessError::IncompatibleType => 2,
-            GlobalAccessError::NotI64 => 3,
-            GlobalAccessError::Set(_) => 4,
+            GlobalAccessError::Missing { .. } => ErrorCode::SetupGlobalMissing,
+            GlobalAccessError::IncompatibleType => ErrorCode::SetupGlobalIncompatibleType,
+            GlobalAccessError::NotI64 => ErrorCode::SetupGlobalNotI64,
+            GlobalAccessError::Set(_) => ErrorCode::SetupGlobalSet,
+        }
+    }
+
+    /// The code of the error, on an instance: the globals of the middlewares, and the memory.
+    pub fn runtime_code(&self) -> ErrorCode {
+        match self {
+            GlobalAccessError::Missing { .. } => ErrorCode::RuntimeGlobalMissing,
+            GlobalAccessError::IncompatibleType => ErrorCode::RuntimeGlobalIncompatibleType,
+            GlobalAccessError::NotI64 => ErrorCode::RuntimeGlobalNotI64,
+            GlobalAccessError::Set(_) => ErrorCode::RuntimeGlobalSet,
+        }
+    }
+
+    /// The code of the error, resetting the stack counter at the start of a call.
+    pub fn stack_counter_code(&self) -> ErrorCode {
+        match self {
+            GlobalAccessError::Missing { .. } => ErrorCode::StackCounterMissing,
+            GlobalAccessError::IncompatibleType => ErrorCode::StackCounterIncompatibleType,
+            GlobalAccessError::NotI64 => ErrorCode::StackCounterNotI64,
+            GlobalAccessError::Set(_) => ErrorCode::StackCounterSet,
         }
     }
 }

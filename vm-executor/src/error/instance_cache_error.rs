@@ -44,7 +44,7 @@ impl std::error::Error for InstanceCacheError {}
 impl CodedError for InstanceCacheError {
     fn code(&self) -> ErrorCode {
         match self {
-            InstanceCacheError::Serialize(_) => 701,
+            InstanceCacheError::Serialize(_) => ErrorCode::CacheSerialize,
         }
     }
 
