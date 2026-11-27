@@ -1,10 +1,10 @@
 //! Instantiate a module, call functions, and read exports.
 
+use crate::capi_error::vm_exec_error_t;
 use meta::capi_safe_unwind;
 
 use crate::{
     capi_instance::{CapiInstance, vm_exec_instance_t},
-    service_singleton::with_service,
     vm_exec_result_t,
 };
 use std::ptr;
@@ -24,13 +24,8 @@ pub unsafe extern "C" fn vm_exec_instance_memory_data_length(
 ) -> u64 {
     let capi_instance = cast_input_ptr!(instance_ptr, CapiInstance, "instance ptr is null", 0);
     let result = capi_instance.content.memory_length();
-    match result {
-        Ok(length) => length,
-        Err(err) => {
-            with_service(|service| service.update_last_error_str(err));
-            0
-        }
-    }
+    // a failure has no error argument to go to: it reads as 0
+    result.unwrap_or_default()
 }
 
 /// Gets a pointer to the beginning of the contiguous memory data
@@ -59,38 +54,31 @@ pub unsafe extern "C" fn vm_exec_instance_memory_data(
     let result = capi_instance.content.memory_ptr();
     match result {
         Ok(data) => data,
-        Err(err) => {
-            with_service(|service| service.update_last_error_str(err));
-            ptr::null_mut()
-        }
+        Err(_) => ptr::null_mut(),
     }
 }
 
 /// Grows a memory by the given number of pages (of 65Kb each).
 ///
-/// The functions return `wasmer_result_t::WASMER_OK` upon success,
-/// `wasmer_result_t::WASMER_ERROR` otherwise. Use
-/// `wasmer_last_error_length()` with `wasmer_last_error_message()` to
-/// read the error message.
+/// The functions return `VM_EXEC_OK` upon success, the code of the error otherwise,
+/// with its short message in `error`, and its legacy message as the last error (see `capi_error`).
 ///
 /// # Safety
 ///
 /// C API function, works with raw object pointers.
 #[allow(clippy::cast_ptr_alignment)]
 #[unsafe(no_mangle)]
-#[capi_safe_unwind(vm_exec_result_t::VM_EXEC_ERROR)]
+#[capi_safe_unwind(crate::VM_EXEC_PANIC, error)]
 pub unsafe extern "C" fn vm_exec_instance_memory_grow(
     instance_ptr: *mut vm_exec_instance_t,
     by_num_pages: u32,
+    error: *mut vm_exec_error_t,
 ) -> vm_exec_result_t {
-    let capi_instance = cast_input_ptr!(instance_ptr, CapiInstance, "instance ptr is null");
+    let capi_instance = cast_input_ptr!(error; instance_ptr, CapiInstance, "instance ptr is null");
     let grow_result = capi_instance.content.memory_grow(by_num_pages);
 
     match grow_result {
-        Ok(_) => vm_exec_result_t::VM_EXEC_OK,
-        Err(grow_error) => {
-            with_service(|service| service.update_last_error_str(grow_error.to_string()));
-            vm_exec_result_t::VM_EXEC_ERROR
-        }
+        Ok(_) => crate::VM_EXEC_OK,
+        Err(grow_error) => crate::capi_error::report_error(error, grow_error),
     }
 }

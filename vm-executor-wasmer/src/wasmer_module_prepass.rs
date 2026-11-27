@@ -11,7 +11,10 @@
 //!   checked here.
 //! * **fail closed**: every section and entry that the checks below read must parse. Bytes that
 //!   cannot be parsed are refused here ("malformed contract code: ..."), never left to a later
-//!   stage, so that no check is skipped because the parser stopped early.
+//!   stage, so that no check is skipped because the parser stopped early. Without
+//!   `InstanceConfig::centralized_errors` (the legacy behaviour), the validator of the compiler has
+//!   already read the whole module, with the same parser, and refused what it cannot parse, with
+//!   its own error: the prepass then only sees modules that parse.
 //! * the **opcode whitelist**: every operator of every function body must have a cost in the
 //!   opcode version of the instance config. The metering middleware applies the same rule while
 //!   compiling, but by then the validator has already run, so the error depended on the
@@ -22,28 +25,32 @@
 //! * the **start function** (section id 8), when `InstanceConfig::disallow_start_function` is
 //!   set. The engine runs it as part of instantiation, so it must never get that far. Found
 //!   here, it also saves compiling a module that is refused anyway.
-//! * **reference types in function signatures** (`funcref`, `externref`), when
-//!   `InstanceConfig::disallow_ref_params` is set. Singlepass hits a `todo!` panic compiling a
-//!   function or import with such a signature (wasmer #5309, fixed upstream by #5419). Locals of
-//!   such a type (`(local externref)`) are refused too, with the same flag: they are a feature of
-//!   the same proposal, and a contract has no use for them.
-//! * **`v128`** (SIMD), when `InstanceConfig::disallow_v128_declarations` is set, wherever a value type can appear: function and import signatures,
-//!   globals, locals, block types and typed `select`. No SIMD opcode is on the whitelist, but a
-//!   module can declare the type without using an opcode, and Singlepass does not handle it:
-//!   it panics on some declarations, and on arm64 even compiles differently from x86_64
-//!   (the trampoline of an unused `v128` signature panics only there). SIMD is also turned off in
-//!   the features of the engine, with the same flag. Like the float opcodes, `v128` has no place in a contract.
-//! * **`f32`/`f64`**, when `InstanceConfig::disallow_float_declarations` is set, in the same places as
-//!   `v128`. The float opcodes are not on the whitelist, so a declared float is never used.
-//! * **imports other than functions** (table, memory, global): always. The import object only
-//!   provides functions, so instantiation would refuse them anyway ("unknown import"); this
-//!   makes the rule explicit and refuses them before compiling.
+//! * the **value types**, when `InstanceConfig::value_type_whitelist` is set: only `i32` and
+//!   `i64`, wherever a value type can appear (function and import signatures, globals, locals,
+//!   block results and typed `select`), and a block has no result or one of these, never a
+//!   function type (multi-value). Everything else is refused, including types that a later
+//!   wasmparser adds. One error, `ValueTypeNotAllowed`, whose kind tells which (a float, `v128`,
+//!   a reference type, a multi-value block, or another type). These types have no use in a contract, and only
+//!   expose the compiler to code it does not handle: Singlepass panics on reference-typed
+//!   signatures (wasmer #5309) and on some `v128` declarations (an unused `v128` signature
+//!   compiles on x86_64 but panics on arm64). SIMD is also turned off in the features of the
+//!   engine, with the same flag.
+//! * **imports other than functions** (table, memory, global), when
+//!   `InstanceConfig::disallow_non_function_imports` is set. The import object only provides
+//!   functions, so instantiation refuses them anyway ("unknown import"), which is what happens
+//!   without the flag; this makes the rule explicit and refuses them before compiling.
 //! * **table declarations**: always. The element type must be `funcref`, and a maximum must be
 //!   declared, no smaller than the minimum and at most [`MAX_TABLE_ELEMENTS`]. The validator of the
 //!   wasmparser fork already caps the number of tables (1) and the minimum (10_000); the maximum
 //!   only matters if tables could grow, which the opcode whitelist forbids. These are the rules
 //!   of the Go VM validator (`verifyTableSection`, `verifyImportSection`), which applies them on
 //!   deploy and upgrade only.
+//! * **memory declarations**: always. At most one memory, whose minimum is not over its maximum.
+//!   The validator refuses both too (multi-memory is off), so without
+//!   `InstanceConfig::centralized_errors`, where it runs first, these checks are never reached;
+//!   with it, the prepass gives them errors of their own instead of the fixed error of a failed
+//!   compilation. Two memories get the error of the same check on the instance
+//!   (`InstanceSetupError::MultipleMemories`), found earlier.
 //!
 //! * the **function limits** of the stack model (`FunctionLimits`), when the stack model is on:
 //!   every function must be at most `max_frame_weight` heavy (so that no frame that can run,
@@ -73,150 +80,132 @@
 //! Sections the checks do not read (exports, data, ...) are only framed by the parser;
 //! their content is validated by the compiler, which compiles exactly these bytes.
 
+use crate::executor_interface::ModuleStackModel;
 use crate::executor_interface::{
-    ExecutorError, InstanceConfig, MAX_MEMORY_GROW_INSTRUCTIONS, MAX_TABLE_ELEMENTS, ServiceError,
-    StackModelVersion,
+    ForeignMessage, InstanceConfig, InstanceCreationError, InstanceSetupError,
+    MAX_MEMORY_GROW_INSTRUCTIONS, MAX_TABLE_ELEMENTS, StackModelVersion, ValueTypeKind,
 };
-use crate::executor_interface::{ModuleStackModel, StackModelError};
-use crate::wasmer_opcode_control::{MEMORY_GROW_LIMIT_EXCEEDED, MEMORY_GROW_LIMIT_MIDDLEWARE};
 use crate::wasmer_stack_frames::FrameTableBuilderAdapter;
 use crate::{Cost, get_opcode_cost};
 use log::trace;
 use std::borrow::Cow;
-use wasmer::{CompileError, MiddlewareError, WasmError};
 use wasmparser::{
-    ImportSectionEntryType, Operator, Parser, Payload, TableType, Type, TypeDef, TypeOrFuncType,
+    ImportSectionEntryType, MemoryType, Operator, Parser, Payload, TableType, Type, TypeDef,
+    TypeOrFuncType,
 };
-
-pub(crate) const START_FUNCTION_NOT_ALLOWED: &str =
-    "start function is not allowed in smart contracts";
-
-pub(crate) const REF_TYPES_NOT_ALLOWED: &str =
-    "reference types in function signatures are not allowed in smart contracts";
-
-pub(crate) const V128_NOT_ALLOWED: &str = "v128 (SIMD) types are not allowed in smart contracts";
-
-pub(crate) const FLOAT_NOT_ALLOWED: &str = "float types are not allowed in smart contracts";
-
-pub(crate) const NON_FUNCTION_IMPORT_NOT_ALLOWED: &str =
-    "only function imports are allowed in smart contracts";
-
-pub(crate) const NOT_BINARY_WASM: &str =
-    "contract code is not a binary WebAssembly module (magic and version 1 expected)";
-
-pub(crate) const MALFORMED_MODULE: &str = "malformed contract code";
-
-pub(crate) const FUNCTION_OVER_LIMIT: &str =
-    "contract function is over the limits of the stack model";
-
-pub(crate) const NO_FRAME_WEIGHTS: &str =
-    "no frame weights for the contract: stack limits cannot be applied";
 
 /// The magic (`\0asm`) and the version (1) that every binary module starts with.
 const WASM_BINARY_HEADER: [u8; 8] = *b"\0asm\x01\0\0\0";
 
-fn is_ref_type(ty: &Type) -> bool {
-    matches!(ty, Type::FuncRef | Type::ExternRef | Type::ExnRef)
-}
-
-fn reject_float() -> ExecutorError {
-    trace!("Smart contract uses a float type, rejecting");
-    Box::new(ServiceError::new(FLOAT_NOT_ALLOWED))
-}
-
-fn reject_v128() -> ExecutorError {
-    trace!("Smart contract uses the v128 type, rejecting");
-    Box::new(ServiceError::new(V128_NOT_ALLOWED))
-}
-
-/// Checks a value type found in a signature, a global, a local, a block or a typed select.
-fn check_value_type(ty: &Type, instance_config: &InstanceConfig) -> Result<(), ExecutorError> {
-    if instance_config.disallow_v128_declarations && *ty == Type::V128 {
-        return Err(reject_v128());
+/// Checks a value type found in a signature, a global, a local or a typed select: with
+/// `value_type_whitelist`, only `i32` and `i64`. A whitelist: whatever is not listed is refused,
+/// including the types that a later wasmparser adds.
+fn check_value_type(
+    ty: &Type,
+    instance_config: &InstanceConfig,
+) -> Result<(), InstanceCreationError> {
+    if !instance_config.value_type_whitelist {
+        return Ok(());
     }
-    if instance_config.disallow_float_declarations && matches!(ty, Type::F32 | Type::F64) {
-        return Err(reject_float());
-    }
-    if instance_config.disallow_ref_params && is_ref_type(ty) {
-        return Err(reject_ref_types());
-    }
-    Ok(())
+    let kind = match ty {
+        Type::I32 | Type::I64 => return Ok(()),
+        Type::F32 | Type::F64 => ValueTypeKind::Float,
+        Type::V128 => ValueTypeKind::V128,
+        Type::FuncRef | Type::ExternRef | Type::ExnRef => ValueTypeKind::Reference,
+        _ => ValueTypeKind::Other,
+    };
+    Err(reject_value_type(kind, &format!("{ty:?}")))
 }
 
-/// The value type that an operator declares, if any: the result of a block, loop or if, or
-/// the type of a typed select.
-fn operator_value_type<'a>(operator: &'a Operator) -> Option<&'a Type> {
-    match operator {
-        Operator::Block { ty } | Operator::Loop { ty } | Operator::If { ty } => match ty {
-            TypeOrFuncType::Type(ty) => Some(ty),
-            _ => None,
-        },
-        Operator::TypedSelect { ty } => Some(ty),
-        _ => None,
+fn reject_value_type(kind: ValueTypeKind, ty: &str) -> InstanceCreationError {
+    trace!(
+        "Smart contract uses the value type {ty} ({}), rejecting",
+        kind.name()
+    );
+    InstanceCreationError::ValueTypeNotAllowed { kind }
+}
+
+/// Checks the type of a block, a loop or an if: no result, or one value type that
+/// `check_value_type` accepts. A function type (multi-value) is refused with
+/// `value_type_whitelist`.
+fn check_block_type(
+    ty: &TypeOrFuncType,
+    instance_config: &InstanceConfig,
+) -> Result<(), InstanceCreationError> {
+    match ty {
+        TypeOrFuncType::Type(Type::EmptyBlockType) => Ok(()),
+        TypeOrFuncType::Type(ty) => check_value_type(ty, instance_config),
+        TypeOrFuncType::FuncType(index) if instance_config.value_type_whitelist => Err(
+            reject_value_type(ValueTypeKind::MultiValueBlock, &format!("type {index}")),
+        ),
+        TypeOrFuncType::FuncType(_) => Ok(()),
     }
 }
 
-pub(crate) fn reject_start_function() -> ExecutorError {
+pub(crate) fn reject_start_function() -> InstanceCreationError {
     trace!("Smart contract declares a start function, rejecting");
-    Box::new(ServiceError::new(START_FUNCTION_NOT_ALLOWED))
+    InstanceCreationError::StartFunctionNotAllowed
 }
 
-fn reject_not_binary() -> ExecutorError {
+fn reject_not_binary() -> InstanceCreationError {
     trace!("Smart contract is not a binary wasm module, rejecting");
-    Box::new(ServiceError::new(NOT_BINARY_WASM))
+    InstanceCreationError::NotBinaryWasm
 }
 
-fn reject_malformed(error: impl std::fmt::Display) -> ExecutorError {
+/// A section or entry that wasmparser cannot read.
+fn reject_malformed(error: impl std::fmt::Display) -> InstanceCreationError {
     trace!("Smart contract cannot be parsed ({error}), rejecting");
-    format!("{MALFORMED_MODULE}: {error}").into()
+    InstanceCreationError::Malformed(ForeignMessage::new(error))
 }
 
-fn reject_no_frame_weights(message: &dyn std::fmt::Display) -> ExecutorError {
+fn reject_no_frame_weights(message: &dyn std::fmt::Display) -> InstanceCreationError {
     trace!("No frame weights for the module ({message}), rejecting");
-    format!("{NO_FRAME_WEIGHTS} ({message})").into()
+    InstanceCreationError::NoFrameWeights(ForeignMessage::new(message))
 }
 
-fn reject_function_over_limit(error: &StackModelError) -> ExecutorError {
-    trace!("Smart contract has a function over the limits ({error}), rejecting");
-    format!("{FUNCTION_OVER_LIMIT}: {error}").into()
-}
-
-fn reject_ref_types() -> ExecutorError {
-    trace!("Smart contract has reference types in a signature, rejecting");
-    Box::new(ServiceError::new(REF_TYPES_NOT_ALLOWED))
-}
-
-fn reject_non_function_import(kind: &str) -> ExecutorError {
+fn reject_non_function_import(kind: &str) -> InstanceCreationError {
     trace!("Smart contract imports a {kind}, rejecting");
-    Box::new(ServiceError::new(NON_FUNCTION_IMPORT_NOT_ALLOWED))
+    InstanceCreationError::NonFunctionImportNotAllowed
 }
 
 /// Checks one table declaration, see the module docs.
-fn check_table(table: &TableType) -> Result<(), ExecutorError> {
-    let message = if table.element_type != Type::FuncRef {
-        "table element type must be funcref"
+fn check_table(table: &TableType) -> Result<(), InstanceCreationError> {
+    let error = if table.element_type != Type::FuncRef {
+        InstanceCreationError::TableElementTypeNotFuncref
     } else {
         match table.limits.maximum {
-            None => "table must declare a maximum size",
-            Some(max) if table.limits.initial > max => "table minimum exceeds its maximum",
-            Some(max) if max > MAX_TABLE_ELEMENTS => "table maximum exceeds the allowed limit",
+            None => InstanceCreationError::TableMaximumMissing,
+            Some(max) if table.limits.initial > max => {
+                InstanceCreationError::TableMinimumOverMaximum
+            }
+            Some(max) if max > MAX_TABLE_ELEMENTS => InstanceCreationError::TableMaximumOverLimit,
             Some(_) => return Ok(()),
         }
     };
     trace!("Smart contract declares an invalid table ({table:?}), rejecting");
-    Err(Box::new(ServiceError::new(message)))
+    Err(error)
+}
+
+/// Checks one memory declaration, see the module docs.
+fn check_memory(memory: &MemoryType) -> Result<(), InstanceCreationError> {
+    let over = match memory {
+        MemoryType::M32 { limits, .. } => limits.maximum.is_some_and(|max| limits.initial > max),
+        MemoryType::M64 { limits, .. } => limits.maximum.is_some_and(|max| limits.initial > max),
+    };
+    if over {
+        trace!("Smart contract declares an invalid memory ({memory:?}), rejecting");
+        return Err(InstanceCreationError::MemoryMinimumOverMaximum);
+    }
+    Ok(())
 }
 
 /// The error of the metering middleware for an operator that has no cost, so that the check
 /// reports the same text as before it existed.
-fn reject_operator(operator: &dyn std::fmt::Debug) -> ExecutorError {
+fn reject_operator(operator: &dyn std::fmt::Debug) -> InstanceCreationError {
     trace!("Smart contract uses an operator that is not allowed, rejecting");
-    Box::new(CompileError::Wasm(WasmError::Middleware(
-        MiddlewareError::new(
-            "metering_middleware",
-            format!("Unsupported operator: {operator:?}"),
-        ),
-    )))
+    InstanceCreationError::OperatorNotAllowed {
+        operator: ForeignMessage(format!("{operator:?}")),
+    }
 }
 
 /// What the check learned about the stack of a module.
@@ -239,11 +228,9 @@ pub(crate) struct PrepassResult {
 
 /// The error of the opcode control middleware for one `memory.grow` too many, so that the check
 /// reports the same text as before it existed.
-fn reject_memory_grow() -> ExecutorError {
+fn reject_memory_grow() -> InstanceCreationError {
     trace!("Smart contract has too many memory.grow instructions, rejecting");
-    Box::new(CompileError::Wasm(WasmError::Middleware(
-        MiddlewareError::new(MEMORY_GROW_LIMIT_MIDDLEWARE, MEMORY_GROW_LIMIT_EXCEEDED),
-    )))
+    InstanceCreationError::MemoryGrowLimitExceeded
 }
 
 /// The binary module that the prepass checks and the compiler compiles.
@@ -256,7 +243,7 @@ fn reject_memory_grow() -> ExecutorError {
 pub(crate) fn binary_module<'a>(
     wasm_bytes: &'a [u8],
     instance_config: &InstanceConfig,
-) -> Result<Cow<'a, [u8]>, ExecutorError> {
+) -> Result<Cow<'a, [u8]>, InstanceCreationError> {
     if instance_config.disallow_text_format {
         if !wasm_bytes.starts_with(&WASM_BINARY_HEADER) {
             return Err(reject_not_binary());
@@ -265,14 +252,12 @@ pub(crate) fn binary_module<'a>(
     }
     wat::parse_bytes(wasm_bytes).map_err(|e| {
         trace!("Smart contract is neither binary nor valid text ({e}), rejecting");
-        Box::new(CompileError::Wasm(WasmError::Generic(format!(
-            "Error when converting wat: {e}"
-        )))) as ExecutorError
+        InstanceCreationError::WatConversion(ForeignMessage::new(e))
     })
 }
 
 /// Reads the next item of a section, or refuses the module.
-fn read_or_reject<T, E: std::fmt::Display>(item: Result<T, E>) -> Result<T, ExecutorError> {
+fn read_or_reject<T, E: std::fmt::Display>(item: Result<T, E>) -> Result<T, InstanceCreationError> {
     item.map_err(reject_malformed)
 }
 
@@ -280,7 +265,7 @@ fn read_or_reject<T, E: std::fmt::Display>(item: Result<T, E>) -> Result<T, Exec
 pub(crate) fn prepass_module(
     wasm_bytes: &[u8],
     instance_config: &InstanceConfig,
-) -> Result<PrepassResult, ExecutorError> {
+) -> Result<PrepassResult, InstanceCreationError> {
     // Binary modules only (text has been refused or assembled by `binary_module`): anything else
     // is refused here, before the parser.
     if !wasm_bytes.starts_with(&WASM_BINARY_HEADER) {
@@ -318,6 +303,8 @@ pub(crate) fn prepass_module(
                                 weights.add_imported_function(type_index);
                             }
                         }
+                        // left to instantiation, which refuses it (no function index is added)
+                        _ if !instance_config.disallow_non_function_imports => {}
                         ImportSectionEntryType::Table(_) => {
                             return Err(reject_non_function_import("table"));
                         }
@@ -335,6 +322,17 @@ pub(crate) fn prepass_module(
                 for _ in 0..reader.get_count() {
                     let global = read_or_reject(reader.read())?;
                     check_value_type(&global.ty.content_type, instance_config)?;
+                }
+            }
+            Payload::MemorySection(mut reader) => {
+                if reader.get_count() > 1 {
+                    trace!("Smart contract declares more than one memory, rejecting");
+                    return Err(InstanceCreationError::Setup(
+                        InstanceSetupError::MultipleMemories,
+                    ));
+                }
+                for _ in 0..reader.get_count() {
+                    check_memory(&read_or_reject(reader.read())?)?;
                 }
             }
             Payload::TableSection(mut reader) => {
@@ -359,8 +357,12 @@ pub(crate) fn prepass_module(
                 let mut operators = read_or_reject(body.get_operators_reader())?;
                 while !operators.eof() {
                     let operator = read_or_reject(operators.read())?;
-                    if let Some(ty) = operator_value_type(&operator) {
-                        check_value_type(ty, instance_config)?;
+                    match &operator {
+                        Operator::Block { ty } | Operator::Loop { ty } | Operator::If { ty } => {
+                            check_block_type(ty, instance_config)?;
+                        }
+                        Operator::TypedSelect { ty } => check_value_type(ty, instance_config)?,
+                        _ => {}
                     }
                     if matches!(get_opcode_cost(&operator, instance_config), Cost::Illegal) {
                         return Err(reject_operator(&operator));
@@ -376,8 +378,11 @@ pub(crate) fn prepass_module(
                     && let Err(error) = weights.add_body(&body)
                 {
                     // a valid module that the limits refuse: no point reading further
-                    if error.is_limit_exceeded() {
-                        return Err(reject_function_over_limit(&error));
+                    if let Some(over_limit) = InstanceCreationError::function_over_limit(&error) {
+                        trace!(
+                            "Smart contract has a function over the limits ({error}), rejecting"
+                        );
+                        return Err(over_limit);
                     }
                     frame_weights_error = Some(error.to_string());
                     frame_weights = None;
@@ -386,15 +391,15 @@ pub(crate) fn prepass_module(
             // Never valid in a contract: a section id the parser does not know, and the
             // module-linking payloads, whose nested modules the checks above would not see.
             Payload::UnknownSection { id, .. } => {
-                return Err(reject_malformed(format!("unknown section id {id}")));
+                trace!("Smart contract has an unknown section id {id}, rejecting");
+                return Err(InstanceCreationError::UnknownSection { id });
             }
             Payload::AliasSection(_)
             | Payload::InstanceSection(_)
             | Payload::ModuleSectionStart { .. }
             | Payload::ModuleSectionEntry { .. } => {
-                return Err(reject_malformed(
-                    "module linking sections are not supported",
-                ));
+                trace!("Smart contract has module linking sections, rejecting");
+                return Err(InstanceCreationError::ModuleLinkingSection);
             }
             _ => {}
         }

@@ -2,6 +2,7 @@
 //! compiling: every module here is valid, and is compiled with the stack model off; with it on, a
 //! module with a function one over a limit is refused, and one at the limit compiles.
 
+use multiversx_chain_vm_executor::CodedError;
 use multiversx_chain_vm_executor::{
     CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, StackModel, StackModelVersion,
     VMHooksLegacyDefault,
@@ -32,7 +33,7 @@ fn compile(wat: &str, version: StackModelVersion) -> Result<(), String> {
     executor
         .new_instance(&wasm, &OPTIONS)
         .map(|_| ())
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.legacy_message())
 }
 
 /// Compiles with the model off, then on, and returns the result with the model on.

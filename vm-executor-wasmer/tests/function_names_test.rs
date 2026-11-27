@@ -5,6 +5,7 @@
 //!
 //! The contracts are WAT, like in the other executor tests. A NUL byte in a name is `\00`.
 
+use multiversx_chain_vm_executor::CodedError;
 use multiversx_chain_vm_executor::{
     CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, MAX_FUNCTION_NAME_LENGTH,
     VMHooksLegacyDefault,
@@ -43,7 +44,7 @@ fn compile(wat: &str) -> Result<(), String> {
     executor
         .new_instance(&wat2wasm(wat.as_bytes()).unwrap(), &COMPILATION_OPTIONS)
         .map(|_| ())
-        .map_err(|err| err.to_string())
+        .map_err(|err| err.legacy_message())
 }
 
 #[test]

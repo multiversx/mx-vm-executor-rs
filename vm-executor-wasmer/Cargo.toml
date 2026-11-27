@@ -42,6 +42,11 @@ rev = "294849966131e5ae981d731b5212d97def2b95cf"
 git = "https://github.com/multiversx/wasmer"
 rev = "294849966131e5ae981d731b5212d97def2b95cf"
 
+# For the kinds of link errors (`ImportError`), which `wasmer` does not re-export.
+[dependencies.wasmer-engine]
+git = "https://github.com/multiversx/wasmer"
+rev = "294849966131e5ae981d731b5212d97def2b95cf"
+
 [dependencies.wasmparser]
 # Same fork and revision as the one used by the wasmer fork, so cargo unifies them.
 git = "https://github.com/multiversx/wasm-tools"

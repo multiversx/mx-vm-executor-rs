@@ -67,6 +67,6 @@ impl InstanceState for WasmerProdInstanceState {
     }
 
     fn memory_store(&self, mem_ptr: MemPtr, data: &[u8]) -> Result<(), ExecutorError> {
-        self.instance_rc()?.memory_store(mem_ptr, data)
+        Ok(self.instance_rc()?.memory_store(mem_ptr, data)?)
     }
 }

@@ -8,7 +8,12 @@
 mod common;
 
 use common::{assert_rejected, compile_under_every_opcode_version as compile};
-use multiversx_chain_vm_executor::{MAX_ELEMENT_SEGMENT_ITEMS, MAX_TABLE_ELEMENTS, MAX_TABLES};
+use multiversx_chain_vm_executor::CodedError;
+use multiversx_chain_vm_executor::{
+    CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, MAX_ELEMENT_SEGMENT_ITEMS,
+    MAX_TABLE_ELEMENTS, MAX_TABLES, VMHooksLegacyDefault,
+};
+use multiversx_chain_vm_executor_wasmer::WasmerExecutor;
 
 /// A contract with the given table, used through an element segment and `call_indirect`.
 fn with_table(table: &str) -> String {
@@ -68,10 +73,27 @@ fn table_maximum_over_the_limit_is_rejected() {
 
 #[test]
 fn table_minimum_over_its_maximum_is_rejected() {
-    assert_rejected(
-        &with_table("(table 2 1 funcref)"),
-        "table minimum exceeds its maximum",
-    );
+    let wat = with_table("(table 2 1 funcref)");
+    // the validator refuses it too: without `centralized_errors` (legacy) it runs first
+    assert_rejected(&wat, "size minimum must not be greater than maximum");
+
+    let mut executor = WasmerExecutor::new(Box::new(VMHooksLegacyDefault));
+    executor
+        .set_instance_config(InstanceConfig {
+            centralized_errors: true,
+            ..InstanceConfig::default()
+        })
+        .unwrap();
+    let options = CompilationOptionsLegacy {
+        gas_limit: 1_000_000,
+        opcode_trace: false,
+    };
+    let err = executor
+        .new_instance(&wat::parse_bytes(wat.as_bytes()).unwrap(), &options)
+        .err()
+        .unwrap()
+        .legacy_message();
+    assert_eq!(err, "table minimum exceeds its maximum");
 }
 
 #[test]
