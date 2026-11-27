@@ -29,8 +29,11 @@ The prefixes:
 | `InstanceResetError` | `could not reset wasmer instance` |
 | `InstanceCacheError` | `could not cache wasmer instance` |
 
-The C API records the legacy and the short message of the last error, the host picks one
-(`vm_exec_last_error_message`, `vm_exec_last_error_short_message`).
+Every C API function that can fail writes its error in two places: the short message in the
+`vm_exec_error_t` that the caller passes (a buffer of 128 bytes, which any short message fits),
+and the legacy message as the last error of the thread (`vm_exec_last_error_message`). The host
+reads one or the other, depending on `centralized_errors`; the last error is meant to go away with
+the flag.
 
 Every short message (a setup error, 3xx, has one per operation it is part of):
 

@@ -1,5 +1,6 @@
 //! Instantiate a module, call functions, and read exports.
 
+use crate::capi_error::vm_exec_error_t;
 use crate::{
     capi_vm_hook_pointers::vm_exec_vm_hook_c_func_pointers, capi_vm_hooks::CapiVMHooks,
     service_singleton::with_service, vm_exec_result_t,
@@ -24,12 +25,13 @@ pub struct CapiExecutor {
 /// C API function, works with raw object pointers.
 #[allow(clippy::cast_ptr_alignment)]
 #[unsafe(no_mangle)]
-#[capi_safe_unwind(crate::VM_EXEC_PANIC)]
+#[capi_safe_unwind(crate::VM_EXEC_PANIC, error)]
 pub unsafe extern "C" fn vm_exec_new_executor(
     executor: *mut *mut vm_exec_executor_t,
     vm_hook_pointers_ptr_ptr: *mut *mut vm_exec_vm_hook_c_func_pointers,
+    error: *mut vm_exec_error_t,
 ) -> vm_exec_result_t {
-    return_if_ptr_null!(vm_hook_pointers_ptr_ptr, "VM hooks ptr is null");
+    return_if_ptr_null!(error; vm_hook_pointers_ptr_ptr, "VM hooks ptr is null");
 
     // unpacking the vm hooks object pointer
     let vm_hook_pointers_ptr = unsafe { *vm_hook_pointers_ptr_ptr };
@@ -48,7 +50,7 @@ pub unsafe extern "C" fn vm_exec_new_executor(
             }
             crate::VM_EXEC_OK
         }
-        Err(message) => crate::capi_error::report_error(message),
+        Err(message) => crate::capi_error::report_error(error, message),
     }
 }
 
@@ -77,24 +79,18 @@ pub unsafe extern "C" fn vm_force_sighandler_reinstall() {
 /// C API function, works with raw object pointers.
 #[allow(clippy::cast_ptr_alignment)]
 #[unsafe(no_mangle)]
-#[capi_safe_unwind(crate::VM_EXEC_PANIC)]
+#[capi_safe_unwind(crate::VM_EXEC_PANIC, error)]
 pub unsafe extern "C" fn vm_exec_executor_set_vm_hooks_ptr(
     executor_ptr: *mut vm_exec_executor_t,
     vm_hooks_ptr: *mut c_void,
+    error: *mut vm_exec_error_t,
 ) -> vm_exec_result_t {
-    let result = std::panic::catch_unwind(|| {
-        let capi_executor = cast_input_ptr!(executor_ptr, CapiExecutor, "executor ptr is null");
+    let capi_executor = cast_input_ptr!(error; executor_ptr, CapiExecutor, "executor ptr is null");
 
-        let result = capi_executor.content.set_vm_hooks_ptr(vm_hooks_ptr);
-        match result {
-            Ok(()) => crate::VM_EXEC_OK,
-            Err(message) => crate::capi_error::report_error(message),
-        }
-    });
-
+    let result = capi_executor.content.set_vm_hooks_ptr(vm_hooks_ptr);
     match result {
-        Ok(result) => result,
-        Err(_) => crate::VM_EXEC_ERROR,
+        Ok(()) => crate::VM_EXEC_OK,
+        Err(message) => crate::capi_error::report_error(error, message),
     }
 }
 

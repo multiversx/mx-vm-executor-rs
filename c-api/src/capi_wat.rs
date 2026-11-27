@@ -4,7 +4,7 @@
 //! executor crate. Parsing only, the output is not validated, so deliberately invalid
 //! modules (used by some tests) assemble fine. Never on the production path.
 
-use crate::service_singleton::with_service;
+use crate::capi_error::{report_c_api_error, vm_exec_error_t};
 use libc::c_int;
 use meta::capi_safe_unwind;
 
@@ -71,30 +71,29 @@ fn wat_to_wasm(wat: &[u8]) -> Result<Vec<u8>, String> {
 ///
 /// Writes the binary into `dest_buffer` and returns its length. If the buffer is too small,
 /// nothing is written and the required length is returned, so the caller can retry with a
-/// bigger buffer. Returns `-1` on error, see `vm_exec_last_error_message`.
+/// bigger buffer. Returns `-1` on error, with the message in `error`.
 ///
 /// # Safety
 ///
 /// C API function, works with raw pointers.
 #[unsafe(no_mangle)]
-#[capi_safe_unwind(-1)]
+#[capi_safe_unwind(-1, error)]
 pub unsafe extern "C" fn vm_wat_to_wasm(
     wat_ptr: *const u8,
     wat_len: c_int,
     dest_buffer: *mut u8,
     dest_buffer_len: c_int,
+    error: *mut vm_exec_error_t,
 ) -> c_int {
     if wat_ptr.is_null() || wat_len < 0 {
-        with_service(|service| service.update_last_error_str("invalid WAT input".to_string()));
+        report_c_api_error(error, "invalid WAT input");
         return -1;
     }
     let wat = unsafe { std::slice::from_raw_parts(wat_ptr, wat_len as usize) };
     match wat_to_wasm(wat) {
         Ok(wasm) => {
             let Ok(len) = c_int::try_from(wasm.len()) else {
-                with_service(|service| {
-                    service.update_last_error_str("assembled module too large".to_string())
-                });
+                report_c_api_error(error, "assembled module too large");
                 return -1;
             };
             if !dest_buffer.is_null() && len <= dest_buffer_len {
@@ -103,7 +102,7 @@ pub unsafe extern "C" fn vm_wat_to_wasm(
             len
         }
         Err(msg) => {
-            with_service(|service| service.update_last_error_str(msg));
+            report_c_api_error(error, &msg);
             -1
         }
     }

@@ -5,7 +5,8 @@ use std::{ptr, slice};
 ///
 /// The codes of the errors of the executor are those of `multiversx_chain_vm_executor::ErrorCode`
 /// (see the `error_code` module of `vm-executor`): one per error, grouped by operation (1xx to
-/// 7xx). The message of the error is the last error (`vm_exec_last_error_message`).
+/// 7xx). The short message of the error is in the `vm_exec_error_t` that the caller passes, the
+/// legacy one is the last error (see `capi_error`).
 #[allow(non_camel_case_types)]
 pub type vm_exec_result_t = u32;
 

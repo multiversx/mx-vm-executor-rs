@@ -1,12 +1,12 @@
 use std::slice;
 
+use crate::capi_error::vm_exec_error_t;
 use meta::capi_safe_unwind;
 
 use crate::{
     capi_compilation_options::vm_exec_compilation_options_t,
     capi_executor::{CapiExecutor, vm_exec_executor_t},
     capi_instance::{CapiInstance, vm_exec_instance_t},
-    service_singleton::with_service,
     vm_exec_result_t,
 };
 
@@ -17,13 +17,15 @@ use crate::{
 /// C API function, works with raw object pointers.
 #[allow(clippy::cast_ptr_alignment)]
 #[unsafe(no_mangle)]
-#[capi_safe_unwind(crate::VM_EXEC_PANIC)]
+#[capi_safe_unwind(crate::VM_EXEC_PANIC, error)]
 pub unsafe extern "C" fn vm_exec_instance_cache(
     instance_ptr: *const vm_exec_instance_t,
     cache_bytes_ptr: *mut *const u8,
     cache_bytes_len: *mut u32,
+    error: *mut vm_exec_error_t,
 ) -> vm_exec_result_t {
-    let capi_instance = cast_input_const_ptr!(instance_ptr, CapiInstance, "instance ptr is null");
+    let capi_instance =
+        cast_input_const_ptr!(error; instance_ptr, CapiInstance, "instance ptr is null");
 
     let result = capi_instance.content.cache();
     match result {
@@ -35,7 +37,7 @@ pub unsafe extern "C" fn vm_exec_instance_cache(
             std::mem::forget(bytes);
             crate::VM_EXEC_OK
         }
-        Err(message) => crate::capi_error::report_error(message),
+        Err(message) => crate::capi_error::report_error(error, message),
     }
 }
 
@@ -48,17 +50,18 @@ pub unsafe extern "C" fn vm_exec_instance_cache(
 /// C API function, works with raw object pointers.
 #[allow(clippy::cast_ptr_alignment, unused_variables)]
 #[unsafe(no_mangle)]
-#[capi_safe_unwind(crate::VM_EXEC_PANIC)]
+#[capi_safe_unwind(crate::VM_EXEC_PANIC, error)]
 pub unsafe extern "C" fn vm_exec_instance_from_cache(
     executor_ptr: *mut vm_exec_executor_t,
     instance_ptr_ptr: *mut *mut vm_exec_instance_t,
     cache_bytes_ptr: *mut u8,
     cache_bytes_len: u32,
     options_ptr: *const vm_exec_compilation_options_t,
+    error: *mut vm_exec_error_t,
 ) -> vm_exec_result_t {
-    let capi_executor = cast_input_ptr!(executor_ptr, CapiExecutor, "executor ptr is null");
+    let capi_executor = cast_input_ptr!(error; executor_ptr, CapiExecutor, "executor ptr is null");
 
-    return_if_ptr_null!(options_ptr, "compilation options ptr is null");
+    return_if_ptr_null!(error; options_ptr, "compilation options ptr is null");
 
     // as in `vm_exec_new_instance`: empty bytes may come without a pointer, and the executor
     // refuses them itself
@@ -66,10 +69,7 @@ pub unsafe extern "C" fn vm_exec_instance_from_cache(
         &[]
     } else {
         if cache_bytes_ptr.is_null() {
-            with_service(|service| {
-                service.update_last_error_str("cache bytes ptr is null".to_string())
-            });
-            return crate::VM_EXEC_ERROR;
+            return crate::capi_error::report_c_api_error(error, "cache bytes ptr is null");
         }
 
         unsafe { slice::from_raw_parts(cache_bytes_ptr, cache_bytes_len as usize) }
@@ -89,6 +89,6 @@ pub unsafe extern "C" fn vm_exec_instance_from_cache(
             }
             crate::VM_EXEC_OK
         }
-        Err(message) => crate::capi_error::report_error(message),
+        Err(message) => crate::capi_error::report_error(error, message),
     }
 }

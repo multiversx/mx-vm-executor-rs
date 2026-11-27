@@ -1,9 +1,9 @@
 //! Instantiate a module, call functions, and read exports.
 
+use crate::capi_error::vm_exec_error_t;
 use crate::{
     capi_compilation_options::vm_exec_compilation_options_t,
     capi_executor::{CapiExecutor, vm_exec_executor_t},
-    service_singleton::with_service,
     string_copy, vm_exec_result_t,
 };
 use libc::{c_char, c_int};
@@ -33,26 +33,24 @@ pub struct CapiInstance {
 /// C API function, works with raw object pointers.
 #[allow(clippy::cast_ptr_alignment)]
 #[unsafe(no_mangle)]
-#[capi_safe_unwind(crate::VM_EXEC_PANIC)]
+#[capi_safe_unwind(crate::VM_EXEC_PANIC, error)]
 pub unsafe extern "C" fn vm_exec_new_instance(
     executor_ptr: *mut vm_exec_executor_t,
     instance_ptr_ptr: *mut *mut vm_exec_instance_t,
     wasm_bytes_ptr: *mut u8,
     wasm_bytes_len: u32,
     options_ptr: *const vm_exec_compilation_options_t,
+    error: *mut vm_exec_error_t,
 ) -> vm_exec_result_t {
-    let capi_executor = cast_input_ptr!(executor_ptr, CapiExecutor, "executor ptr is null");
+    let capi_executor = cast_input_ptr!(error; executor_ptr, CapiExecutor, "executor ptr is null");
 
-    return_if_ptr_null!(options_ptr, "compilation options ptr is null");
+    return_if_ptr_null!(error; options_ptr, "compilation options ptr is null");
 
     let wasm_bytes: &[u8] = if wasm_bytes_len == 0 {
         &[]
     } else {
         if wasm_bytes_ptr.is_null() {
-            with_service(|service| {
-                service.update_last_error_str("wasm bytes ptr is null".to_string())
-            });
-            return crate::VM_EXEC_ERROR;
+            return crate::capi_error::report_c_api_error(error, "wasm bytes ptr is null");
         }
 
         unsafe { slice::from_raw_parts(wasm_bytes_ptr, wasm_bytes_len as usize) }
@@ -72,7 +70,7 @@ pub unsafe extern "C" fn vm_exec_new_instance(
             }
             crate::VM_EXEC_OK
         }
-        Err(message) => crate::capi_error::report_error(message),
+        Err(message) => crate::capi_error::report_error(error, message),
     }
 }
 
@@ -80,8 +78,8 @@ pub unsafe extern "C" fn vm_exec_new_instance(
 /// with the provided parameters. The exported function results are
 /// stored on the provided `results` pointer.
 ///
-/// This function returns `VM_EXEC_OK` upon success, the code of the error otherwise. You can
-/// use `vm_exec_last_error_message()` to get the error message.
+/// This function returns `VM_EXEC_OK` upon success, the code of the error otherwise,
+/// with its short message in `error`, and its legacy message as the last error (see `capi_error`).
 ///
 /// Potential errors are the following:
 ///
@@ -94,17 +92,17 @@ pub unsafe extern "C" fn vm_exec_new_instance(
 /// C API function, works with raw object pointers.
 #[allow(clippy::cast_ptr_alignment)]
 #[unsafe(no_mangle)]
-#[capi_safe_unwind(crate::VM_EXEC_PANIC)]
+#[capi_safe_unwind(crate::VM_EXEC_PANIC, error)]
 pub unsafe extern "C" fn vm_exec_instance_call(
     instance_ptr: *mut vm_exec_instance_t,
     func_name_ptr: *const c_char,
+    error: *mut vm_exec_error_t,
 ) -> vm_exec_result_t {
-    let capi_instance = cast_input_ptr!(instance_ptr, CapiInstance, "instance ptr is null");
+    let capi_instance = cast_input_ptr!(error; instance_ptr, CapiInstance, "instance ptr is null");
 
     // unpack the function name
     if func_name_ptr.is_null() {
-        with_service(|service| service.update_last_error_str("name ptr is null".to_string()));
-        return crate::VM_EXEC_ERROR;
+        return crate::capi_error::report_c_api_error(error, "name ptr is null");
     }
     let func_name_c = unsafe { CStr::from_ptr(func_name_ptr) };
     let func_name_r = func_name_c.to_str().unwrap();
@@ -112,7 +110,7 @@ pub unsafe extern "C" fn vm_exec_instance_call(
     let result = capi_instance.content.call(func_name_r);
     match result {
         Ok(()) => crate::VM_EXEC_OK,
-        Err(message) => crate::capi_error::report_error(message),
+        Err(message) => crate::capi_error::report_error(error, message),
     }
 }
 
@@ -125,20 +123,19 @@ pub unsafe extern "C" fn vm_exec_instance_call(
 /// C API function, works with raw object pointers.
 #[allow(clippy::cast_ptr_alignment)]
 #[unsafe(no_mangle)]
-#[capi_safe_unwind(crate::VM_EXEC_PANIC)]
+#[capi_safe_unwind(crate::VM_EXEC_PANIC, error)]
 pub unsafe extern "C" fn vm_check_signatures(
     instance_ptr: *mut vm_exec_instance_t,
+    error: *mut vm_exec_error_t,
 ) -> vm_exec_result_t {
-    let capi_instance = cast_input_ptr!(instance_ptr, CapiInstance, "instance ptr is null");
+    let capi_instance = cast_input_ptr!(error; instance_ptr, CapiInstance, "instance ptr is null");
     if capi_instance.content.check_signatures() {
         crate::VM_EXEC_OK
     } else {
-        with_service(|service| {
-            service.update_last_error_str(
-                "non-zero number of params or results for at least one endpoint".to_string(),
-            )
-        });
-        crate::VM_EXEC_ERROR
+        crate::capi_error::report_c_api_error(
+            error,
+            "non-zero number of params or results for at least one endpoint",
+        )
     }
 }
 
@@ -261,23 +258,45 @@ pub unsafe extern "C" fn vm_exec_instance_destroy(instance_ptr: *mut vm_exec_ins
 /// C API function, works with raw object pointers.
 #[allow(clippy::cast_ptr_alignment)]
 #[unsafe(no_mangle)]
-#[capi_safe_unwind(crate::VM_EXEC_PANIC)]
+#[capi_safe_unwind(crate::VM_EXEC_PANIC, error)]
 pub unsafe extern "C" fn vm_exec_instance_reset(
     instance_ptr: *mut vm_exec_instance_t,
+    error: *mut vm_exec_error_t,
 ) -> vm_exec_result_t {
-    let capi_instance = cast_input_ptr!(instance_ptr, CapiInstance, "instance ptr is null");
+    let capi_instance = cast_input_ptr!(error; instance_ptr, CapiInstance, "instance ptr is null");
 
     let result = capi_instance.content.reset();
     match result {
         Ok(()) => crate::VM_EXEC_OK,
-        Err(message) => crate::capi_error::report_error(message),
+        Err(message) => crate::capi_error::report_error(error, message),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::capi_error::{
+        get_last_error_string,
+        tests::{new_error, short_message},
+    };
     use crate::capi_instance_cache::vm_exec_instance_from_cache;
+
+    fn new_instance_with(
+        executor_ptr: *mut vm_exec_executor_t,
+        error: &mut vm_exec_error_t,
+    ) -> vm_exec_result_t {
+        let mut instance_ptr: *mut vm_exec_instance_t = std::ptr::null_mut();
+        unsafe {
+            vm_exec_new_instance(
+                executor_ptr,
+                &mut instance_ptr,
+                std::ptr::null_mut(),
+                0,
+                &OPTIONS,
+                error,
+            )
+        }
+    }
     use multiversx_chain_vm_executor::{ExecutorLegacy, InstanceConfig, VMHooksLegacyDefault};
     use multiversx_chain_vm_executor_wasmer::WasmerExecutor;
 
@@ -307,18 +326,30 @@ mod tests {
         let mut executor = executor(true);
         let executor_ptr = &mut executor as *mut CapiExecutor as *mut vm_exec_executor_t;
         let mut instance_ptr: *mut vm_exec_instance_t = std::ptr::null_mut();
-        let new_instance = |len, instance_ptr: &mut *mut vm_exec_instance_t| unsafe {
+        let mut error = new_error();
+        let mut new_instance = |len, instance_ptr: &mut *mut vm_exec_instance_t| unsafe {
             vm_exec_new_instance(
                 executor_ptr,
                 instance_ptr,
                 std::ptr::null_mut(),
                 len,
                 &OPTIONS,
+                &mut error,
             )
         };
         assert_eq!(new_instance(0, &mut instance_ptr), 219);
         assert_eq!(new_instance(5, &mut instance_ptr), crate::VM_EXEC_ERROR);
         assert!(instance_ptr.is_null());
+        assert_eq!(get_last_error_string(), "wasm bytes ptr is null");
+
+        // the error of the call is in the struct of the call
+        let mut error = new_error();
+        assert_eq!(new_instance_with(executor_ptr, &mut error), 219);
+        assert_eq!(
+            short_message(&error),
+            "could not create wasmer instance: empty code"
+        );
+        assert_eq!(get_last_error_string(), "contract code is empty");
 
         // the same for the cache: an empty cached module has no header
         let result = unsafe {
@@ -328,6 +359,7 @@ mod tests {
                 std::ptr::null_mut(),
                 0,
                 &OPTIONS,
+                std::ptr::null_mut(),
             )
         };
         assert_eq!(result, 401);
