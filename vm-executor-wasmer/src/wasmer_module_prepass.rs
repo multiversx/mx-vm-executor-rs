@@ -48,6 +48,12 @@
 //!   only matters if tables could grow, which the opcode whitelist forbids. These are the rules
 //!   of the Go VM validator (`verifyTableSection`, `verifyImportSection`), which applies them on
 //!   deploy and upgrade only.
+//! * **memory declarations**: always. At most one memory, whose minimum is not over its maximum.
+//!   The validator refuses both too (multi-memory is off), so without
+//!   `InstanceConfig::centralized_errors`, where it runs first, these checks are never reached;
+//!   with it, the prepass gives them errors of their own instead of the fixed error of a failed
+//!   compilation. Two memories get the error of the same check on the instance
+//!   (`InstanceSetupError::MultipleMemories`), found earlier.
 //!
 //! * the **function limits** of the stack model (`FunctionLimits`), when the stack model is on:
 //!   every function must be at most `max_frame_weight` heavy (so that no frame that can run,
@@ -79,15 +85,16 @@
 
 use crate::executor_interface::ModuleStackModel;
 use crate::executor_interface::{
-    ForeignMessage, InstanceConfig, InstanceCreationError, MAX_MEMORY_GROW_INSTRUCTIONS,
-    MAX_TABLE_ELEMENTS, StackModelVersion,
+    ForeignMessage, InstanceConfig, InstanceCreationError, InstanceSetupError,
+    MAX_MEMORY_GROW_INSTRUCTIONS, MAX_TABLE_ELEMENTS, StackModelVersion,
 };
 use crate::wasmer_stack_frames::FrameTableBuilderAdapter;
 use crate::{Cost, get_opcode_cost};
 use log::trace;
 use std::borrow::Cow;
 use wasmparser::{
-    ImportSectionEntryType, Operator, Parser, Payload, TableType, Type, TypeDef, TypeOrFuncType,
+    ImportSectionEntryType, MemoryType, Operator, Parser, Payload, TableType, Type, TypeDef,
+    TypeOrFuncType,
 };
 
 /// The magic (`\0asm`) and the version (1) that every binary module starts with.
@@ -184,6 +191,19 @@ fn check_table(table: &TableType) -> Result<(), InstanceCreationError> {
     };
     trace!("Smart contract declares an invalid table ({table:?}), rejecting");
     Err(error)
+}
+
+/// Checks one memory declaration, see the module docs.
+fn check_memory(memory: &MemoryType) -> Result<(), InstanceCreationError> {
+    let over = match memory {
+        MemoryType::M32 { limits, .. } => limits.maximum.is_some_and(|max| limits.initial > max),
+        MemoryType::M64 { limits, .. } => limits.maximum.is_some_and(|max| limits.initial > max),
+    };
+    if over {
+        trace!("Smart contract declares an invalid memory ({memory:?}), rejecting");
+        return Err(InstanceCreationError::MemoryMinimumOverMaximum);
+    }
+    Ok(())
 }
 
 /// The error of the metering middleware for an operator that has no cost, so that the check
@@ -309,6 +329,17 @@ pub(crate) fn prepass_module(
                 for _ in 0..reader.get_count() {
                     let global = read_or_reject(reader.read())?;
                     check_value_type(&global.ty.content_type, instance_config)?;
+                }
+            }
+            Payload::MemorySection(mut reader) => {
+                if reader.get_count() > 1 {
+                    trace!("Smart contract declares more than one memory, rejecting");
+                    return Err(InstanceCreationError::Setup(
+                        InstanceSetupError::MultipleMemories,
+                    ));
+                }
+                for _ in 0..reader.get_count() {
+                    check_memory(&read_or_reject(reader.read())?)?;
                 }
             }
             Payload::TableSection(mut reader) => {

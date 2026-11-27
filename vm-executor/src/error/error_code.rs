@@ -64,6 +64,7 @@ pub enum ErrorCode {
     MemoryGrowLimitExceeded = 217,
     FunctionOverLimit = 218,
     NoFrameWeights = 219,
+    MemoryMinimumOverMaximum = 220,
     CompilationFailed = 230,
     Compilation = 231,
 
@@ -259,6 +260,7 @@ mod tests {
                 218,
             ),
             (Box::new(C::NoFrameWeights(foreign())), 219),
+            (Box::new(C::MemoryMinimumOverMaximum), 220),
             (Box::new(C::CompilationFailed), 230),
             (Box::new(C::Compilation(foreign())), 231),
             (Box::new(C::Setup(S::NoMemory)), 303),
@@ -352,6 +354,7 @@ mod tests {
             "217 could not create wasmer instance: too many memory grow instructions",
             "218 could not create wasmer instance: function over stack limits",
             "219 could not create wasmer instance: stack model not applicable",
+            "220 could not create wasmer instance: memory minimum over maximum",
             "230 could not create wasmer instance: compilation failed",
             "231 could not create wasmer instance: compiler error",
             "303 could not create wasmer instance: no memory",

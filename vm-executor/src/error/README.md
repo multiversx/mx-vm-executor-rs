@@ -60,6 +60,7 @@ Every short message (a setup error, 3xx, has one per operation it is part of):
 | 217 | `could not create wasmer instance: too many memory grow instructions` |
 | 218 | `could not create wasmer instance: function over stack limits` |
 | 219 | `could not create wasmer instance: stack model not applicable` |
+| 220 | `could not create wasmer instance: memory minimum over maximum` |
 | 230 | `could not create wasmer instance: compilation failed` |
 | 231 | `could not create wasmer instance: compiler error` |
 | 303 | `could not create wasmer instance: no memory` |
@@ -169,6 +170,7 @@ text. "Contract text" means that the contract's author chooses part of the messa
 | `TableMaximumMissing` | 213 | `table must declare a maximum size` | closed | yes |
 | `TableMinimumOverMaximum` | 214 | `table minimum exceeds its maximum` | closed | yes |
 | `TableMaximumOverLimit` | 215 | `table maximum exceeds the allowed limit` | closed | yes |
+| `MemoryMinimumOverMaximum` | 220 | `memory minimum exceeds its maximum` | closed. The validator refuses it too: only reached with `centralized_errors`, where the prepass runs first. Two memories get `MultipleMemories` (304), from the prepass | yes |
 | `OperatorNotAllowed` | 216 | `WebAssembly translation error: Error in middleware metering_middleware: Unsupported operator: {operator}` | **open**: the `Debug` text of wasmparser's `Operator`, which includes the operator's immediate values from the contract | yes, for a given wasmparser version |
 | `MemoryGrowLimitExceeded` | 217 | `WebAssembly translation error: Error in middleware MemoryGrowLimit: memory.grow limit exceeded` | closed | yes |
 | `FunctionOverLimit` | 218 | `contract function is over the limits of the stack model: function {function}: {limit} {value} is over the limit of {max}` | closed | yes |

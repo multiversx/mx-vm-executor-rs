@@ -16,12 +16,12 @@
 mod common;
 
 use common::{assert_rejected, compile_under_every_opcode_version as compile};
-use multiversx_chain_vm_executor::CodedError;
 use multiversx_chain_vm_executor::{
     BreakpointValueLegacy, CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig,
     InstanceLegacy, MAX_MEMORIES, MAX_MEMORY_GROW_INSTRUCTIONS, MAX_MEMORY_PAGES,
     VMHooksLegacyDefault,
 };
+use multiversx_chain_vm_executor::{CodedError, ErrorCode};
 use multiversx_chain_vm_executor_wasmer::WasmerExecutor;
 use wat::parse_bytes as wat2wasm;
 
@@ -395,4 +395,52 @@ fn host_grow_is_bound_by_the_declared_maximum_only() {
     assert_eq!(instance.memory_grow(19).unwrap(), 1);
     assert_eq!(pages(&*instance), 20);
     assert!(instance.memory_grow(1).is_err());
+}
+
+/// The memory section is checked by the prepass. With `centralized_errors` it runs first and
+/// gives these their own errors; without it, the validator, which runs first, refuses them as it
+/// did in the released VM.
+#[test]
+fn memory_declarations_are_checked_before_compiling() {
+    let cases = [
+        (
+            "(memory 1) (memory 1)",
+            ErrorCode::MultipleMemories,
+            "could not create wasmer instance: multiple memories",
+            "Validation error: multiple memories",
+        ),
+        (
+            "(memory 2 1)",
+            ErrorCode::MemoryMinimumOverMaximum,
+            "could not create wasmer instance: memory minimum over maximum",
+            "Validation error: size minimum must not be greater than maximum",
+        ),
+    ];
+    let options = CompilationOptionsLegacy {
+        gas_limit: 1_000_000,
+        opcode_trace: false,
+    };
+    for (memory, code, short, legacy) in cases {
+        let wat = with_memory(memory);
+        let wasm = wat2wasm(wat.as_bytes()).unwrap();
+        for centralized_errors in [true, false] {
+            let mut executor = WasmerExecutor::new(Box::new(VMHooksLegacyDefault));
+            executor
+                .set_instance_config(InstanceConfig {
+                    centralized_errors,
+                    ..InstanceConfig::default()
+                })
+                .unwrap();
+            let err = executor.new_instance(&wasm, &options).err().unwrap();
+            if centralized_errors {
+                assert_eq!(err.code(), code, "{memory}");
+                assert_eq!(err.short_message().to_string(), short, "{memory}");
+            } else {
+                assert!(
+                    err.legacy_message().starts_with(legacy),
+                    "{memory}: {err:?}"
+                );
+            }
+        }
+    }
 }

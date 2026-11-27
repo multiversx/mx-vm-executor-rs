@@ -70,6 +70,10 @@ pub enum InstanceCreationError {
     /// `table maximum exceeds the allowed limit`
     TableMaximumOverLimit,
 
+    /// `memory minimum exceeds its maximum`. The validator refuses such a module too: without
+    /// `centralized_errors` it runs first, and this error is never reached.
+    MemoryMinimumOverMaximum,
+
     /// OPEN: `WebAssembly translation error: Error in middleware metering_middleware: Unsupported
     /// operator: {operator}`, where the operator is the `Debug` text of wasmparser's `Operator`
     /// (its name and immediates, from the contract). Deterministic for one wasmparser version.
@@ -182,6 +186,7 @@ impl InstanceCreationError {
             TableMaximumMissing => f.write_str("table must declare a maximum size"),
             TableMinimumOverMaximum => f.write_str("table minimum exceeds its maximum"),
             TableMaximumOverLimit => f.write_str("table maximum exceeds the allowed limit"),
+            MemoryMinimumOverMaximum => f.write_str("memory minimum exceeds its maximum"),
             OperatorNotAllowed { operator } => write!(
                 f,
                 "{COMPILE_ERROR_PREFIX}: Error in middleware {METERING_MIDDLEWARE}: Unsupported operator: {operator}"
@@ -261,6 +266,7 @@ impl CodedError for InstanceCreationError {
             TableMaximumMissing => ErrorCode::TableMaximumMissing,
             TableMinimumOverMaximum => ErrorCode::TableMinimumOverMaximum,
             TableMaximumOverLimit => ErrorCode::TableMaximumOverLimit,
+            MemoryMinimumOverMaximum => ErrorCode::MemoryMinimumOverMaximum,
             OperatorNotAllowed { .. } => ErrorCode::OperatorNotAllowed,
             MemoryGrowLimitExceeded => ErrorCode::MemoryGrowLimitExceeded,
             FunctionOverLimit { .. } => ErrorCode::FunctionOverLimit,
@@ -289,6 +295,7 @@ impl CodedError for InstanceCreationError {
             TableMaximumMissing => "table maximum missing",
             TableMinimumOverMaximum => "table minimum over maximum",
             TableMaximumOverLimit => "table maximum over limit",
+            MemoryMinimumOverMaximum => "memory minimum over maximum",
             OperatorNotAllowed { .. } => "opcode not allowed",
             MemoryGrowLimitExceeded => "too many memory grow instructions",
             FunctionOverLimit { .. } => "function over stack limits",
@@ -377,6 +384,10 @@ mod tests {
             (
                 TableMaximumOverLimit,
                 "table maximum exceeds the allowed limit",
+            ),
+            (
+                MemoryMinimumOverMaximum,
+                "memory minimum exceeds its maximum",
             ),
             (
                 OperatorNotAllowed {
