@@ -48,30 +48,21 @@ pub struct InstanceConfig {
     /// deserialization) but before instantiation.
     pub disallow_start_function: bool,
 
-    /// When set, the executor rejects modules where a function type declares a
-    /// reference-typed (`funcref`, `externref`) parameter or result.
+    /// When set, the executor only accepts the value types `i32` and `i64`, wherever a value type
+    /// can be declared: function and import signatures, globals, locals, block results and typed
+    /// `select`. Everything else is refused, including types a later wasmparser adds. A block may
+    /// still have no result, but not a function type (multi-value). It also turns the SIMD
+    /// feature off in the engine.
     ///
-    /// Singlepass cannot compile such signatures: it panics (`todo!`) while
-    /// compiling them (wasmer #5309). The check therefore parses the type
-    /// section of the raw bytes and runs before compilation.
-    pub disallow_ref_params: bool,
-
-    /// When set, the executor rejects modules that declare the `v128` (SIMD) type anywhere
-    /// (function and import signatures, globals, locals, block types, typed `select`), and
-    /// turns the SIMD feature off in the engine.
+    /// The other types have no use in a contract (no float or SIMD opcode is on the opcode
+    /// whitelist), and only expose the compiler to code it does not handle: Singlepass panics on
+    /// reference-typed signatures (wasmer #5309) and on some `v128` declarations (an unused `v128`
+    /// signature compiles on x86_64 but panics on arm64), and floats are where architectures
+    /// differ most.
     ///
-    /// No SIMD opcode is allowed, but a module can declare the type without using one, and
-    /// Singlepass does not handle it: some declarations panic, and an unused `v128` signature
-    /// compiles on x86_64 but panics on arm64.
-    pub disallow_v128_declarations: bool,
-
-    /// When set, the executor rejects modules that declare the `f32` or `f64` type anywhere
-    /// (function and import signatures, globals, locals, block types, typed `select`).
-    ///
-    /// The float opcodes are not on the whitelist, so a declared float can never be computed
-    /// with. Like `v128`, such a declaration only exposes the compiler to types it does not need
-    /// (floats are also where architectures differ most).
-    pub disallow_float_declarations: bool,
+    /// When not set (the legacy behaviour), any value type that the validator accepts is
+    /// accepted.
+    pub value_type_whitelist: bool,
 
     /// When set, the executor only accepts modules in the binary format: bytes that do not start
     /// with the wasm magic and version 1 are rejected before anything else.
@@ -142,9 +133,7 @@ impl InstanceConfig {
         out.extend_from_slice(&self.max_memory_grow.to_le_bytes());
         out.extend_from_slice(&self.max_memory_grow_delta.to_le_bytes());
         out.push(self.disallow_start_function as u8);
-        out.push(self.disallow_ref_params as u8);
-        out.push(self.disallow_v128_declarations as u8);
-        out.push(self.disallow_float_declarations as u8);
+        out.push(self.value_type_whitelist as u8);
         out.push(self.disallow_text_format as u8);
         out.extend_from_slice(&self.stack_model_version.to_u32().to_le_bytes());
         out.push(self.centralized_errors as u8);
@@ -164,9 +153,7 @@ impl Default for InstanceConfig {
             max_memory_grow: 0,
             max_memory_grow_delta: 0,
             disallow_start_function: false,
-            disallow_ref_params: false,
-            disallow_v128_declarations: false,
-            disallow_float_declarations: false,
+            value_type_whitelist: false,
             disallow_text_format: false,
             stack_model_version: StackModelVersion::Unconstrained,
             centralized_errors: false,

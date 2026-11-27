@@ -1,4 +1,4 @@
-//! With `disallow_float_declarations`, `f32` and `f64` are refused everywhere a value type can be
+//! With `value_type_whitelist`, `f32` and `f64` are refused everywhere a value type can be
 //! declared. The float opcodes are not on the whitelist, so a declared float is never used.
 
 use multiversx_chain_vm_executor::CodedError;
@@ -26,11 +26,11 @@ fn module(extra: &str) -> String {
     )
 }
 
-fn compile(wat: &str, disallow_float_declarations: bool) -> Result<(), String> {
+fn compile(wat: &str, value_type_whitelist: bool) -> Result<(), String> {
     let mut executor = WasmerExecutor::new(Box::new(VMHooksLegacyDefault));
     executor
         .set_instance_config(InstanceConfig {
-            disallow_float_declarations,
+            value_type_whitelist,
             ..InstanceConfig::default()
         })
         .unwrap();

@@ -41,14 +41,14 @@ pub struct WasmerInstance {
     executor_instance_config: Arc<Mutex<InstanceConfig>>,
 }
 
-/// The features of the engine: the defaults of Singlepass (which has no multi-value), minus SIMD when `disallow_v128_declarations` is set.
+/// The features of the engine: the defaults of Singlepass (which has no multi-value), minus SIMD when `value_type_whitelist` is set.
 /// Setting features replaces those defaults, so they are rebuilt here instead of using
 /// `Features::default()`. The prepass already refuses `v128` everywhere, this makes the
 /// validator refuse the SIMD opcodes as well.
 fn engine_features(config: &InstanceConfig) -> Features {
     let mut features = Features::default();
     features.multi_value(false);
-    if config.disallow_v128_declarations {
+    if config.value_type_whitelist {
         features.simd(false);
     }
     features

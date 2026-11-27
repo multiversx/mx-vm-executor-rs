@@ -15,6 +15,35 @@ const MALFORMED_MODULE: &str = "malformed contract code";
 const NO_FRAME_WEIGHTS: &str = "no frame weights for the contract: stack limits cannot be applied";
 const FUNCTION_OVER_LIMIT: &str = "contract function is over the limits of the stack model";
 
+/// What a refused value type is, see [`InstanceCreationError::ValueTypeNotAllowed`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ValueTypeKind {
+    /// `f32` or `f64`.
+    Float,
+    /// `v128` (SIMD).
+    V128,
+    /// `funcref`, `externref` or `exnref`.
+    Reference,
+    /// A block, loop or if with a function type (multi-value).
+    MultiValueBlock,
+    /// Any other type: one that the parser reads where a value type is expected, or one that a
+    /// later wasmparser adds.
+    Other,
+}
+
+impl ValueTypeKind {
+    /// The name of the kind, in the long message.
+    pub fn name(self) -> &'static str {
+        match self {
+            ValueTypeKind::Float => "float",
+            ValueTypeKind::V128 => "v128",
+            ValueTypeKind::Reference => "reference type",
+            ValueTypeKind::MultiValueBlock => "multi-value block",
+            ValueTypeKind::Other => "other",
+        }
+    }
+}
+
 /// Creating an instance from wasm bytes (`ExecutorLegacy::new_instance`): the checks before
 /// compilation, compilation, then the steps shared with creation from the cache.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,14 +75,10 @@ pub enum InstanceCreationError {
     /// `start function is not allowed in smart contracts`
     StartFunctionNotAllowed,
 
-    /// `reference types in function signatures are not allowed in smart contracts`
-    RefTypesNotAllowed,
-
-    /// `v128 (SIMD) types are not allowed in smart contracts`
-    V128NotAllowed,
-
-    /// `float types are not allowed in smart contracts`
-    FloatNotAllowed,
+    /// With `value_type_whitelist`, which allows `i32` and `i64` only: a value type outside the
+    /// whitelist, or a block with a function type. One error, the kind tells which. Its legacy
+    /// message depends on the kind (the flag is not released: legacy never reaches it).
+    ValueTypeNotAllowed { kind: ValueTypeKind },
 
     /// `only function imports are allowed in smart contracts`
     NonFunctionImportNotAllowed,
@@ -174,11 +199,16 @@ impl InstanceCreationError {
             StartFunctionNotAllowed => {
                 f.write_str("start function is not allowed in smart contracts")
             }
-            RefTypesNotAllowed => f.write_str(
-                "reference types in function signatures are not allowed in smart contracts",
-            ),
-            V128NotAllowed => f.write_str("v128 (SIMD) types are not allowed in smart contracts"),
-            FloatNotAllowed => f.write_str("float types are not allowed in smart contracts"),
+            ValueTypeNotAllowed { kind } => f.write_str(match kind {
+                ValueTypeKind::Reference => {
+                    "reference types in function signatures are not allowed in smart contracts"
+                }
+                ValueTypeKind::V128 => "v128 (SIMD) types are not allowed in smart contracts",
+                ValueTypeKind::Float => "float types are not allowed in smart contracts",
+                ValueTypeKind::MultiValueBlock | ValueTypeKind::Other => {
+                    "value type is not allowed in smart contracts"
+                }
+            }),
             NonFunctionImportNotAllowed => {
                 f.write_str("only function imports are allowed in smart contracts")
             }
@@ -223,6 +253,7 @@ impl InstanceCreationError {
             | NoFrameWeights(message)
             | Compilation(message) => Some(message.0.clone()),
             UnknownSection { id } => Some(format!("id {id}")),
+            ValueTypeNotAllowed { kind } => Some(kind.name().to_string()),
             OperatorNotAllowed { operator } => Some(operator.0.clone()),
             FunctionOverLimit {
                 function,
@@ -258,9 +289,7 @@ impl CodedError for InstanceCreationError {
             UnknownSection { .. } => ErrorCode::UnknownSection,
             ModuleLinkingSection => ErrorCode::ModuleLinkingSection,
             StartFunctionNotAllowed => ErrorCode::StartFunctionNotAllowed,
-            RefTypesNotAllowed => ErrorCode::RefTypesNotAllowed,
-            V128NotAllowed => ErrorCode::V128NotAllowed,
-            FloatNotAllowed => ErrorCode::FloatNotAllowed,
+            ValueTypeNotAllowed { .. } => ErrorCode::ValueTypeNotAllowed,
             NonFunctionImportNotAllowed => ErrorCode::NonFunctionImportNotAllowed,
             TableElementTypeNotFuncref => ErrorCode::TableElementTypeNotFuncref,
             TableMaximumMissing => ErrorCode::TableMaximumMissing,
@@ -287,9 +316,7 @@ impl CodedError for InstanceCreationError {
             UnknownSection { .. } => "unknown section",
             ModuleLinkingSection => "module linking not allowed",
             StartFunctionNotAllowed => "start function not allowed",
-            RefTypesNotAllowed => "reference types not allowed",
-            V128NotAllowed => "simd types not allowed",
-            FloatNotAllowed => "float types not allowed",
+            ValueTypeNotAllowed { .. } => "value type not allowed",
             NonFunctionImportNotAllowed => "non-function import not allowed",
             TableElementTypeNotFuncref => "invalid table element type",
             TableMaximumMissing => "table maximum missing",
@@ -360,16 +387,34 @@ mod tests {
                 "start function is not allowed in smart contracts",
             ),
             (
-                RefTypesNotAllowed,
+                ValueTypeNotAllowed {
+                    kind: ValueTypeKind::Reference,
+                },
                 "reference types in function signatures are not allowed in smart contracts",
             ),
             (
-                V128NotAllowed,
+                ValueTypeNotAllowed {
+                    kind: ValueTypeKind::V128,
+                },
                 "v128 (SIMD) types are not allowed in smart contracts",
             ),
             (
-                FloatNotAllowed,
+                ValueTypeNotAllowed {
+                    kind: ValueTypeKind::Float,
+                },
                 "float types are not allowed in smart contracts",
+            ),
+            (
+                ValueTypeNotAllowed {
+                    kind: ValueTypeKind::MultiValueBlock,
+                },
+                "value type is not allowed in smart contracts",
+            ),
+            (
+                ValueTypeNotAllowed {
+                    kind: ValueTypeKind::Other,
+                },
+                "value type is not allowed in smart contracts",
             ),
             (
                 NonFunctionImportNotAllowed,

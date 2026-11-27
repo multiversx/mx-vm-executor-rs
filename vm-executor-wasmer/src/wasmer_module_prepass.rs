@@ -25,19 +25,16 @@
 //! * the **start function** (section id 8), when `InstanceConfig::disallow_start_function` is
 //!   set. The engine runs it as part of instantiation, so it must never get that far. Found
 //!   here, it also saves compiling a module that is refused anyway.
-//! * **reference types in function signatures** (`funcref`, `externref`), when
-//!   `InstanceConfig::disallow_ref_params` is set. Singlepass hits a `todo!` panic compiling a
-//!   function or import with such a signature (wasmer #5309, fixed upstream by #5419). Locals of
-//!   such a type (`(local externref)`) are refused too, with the same flag: they are a feature of
-//!   the same proposal, and a contract has no use for them.
-//! * **`v128`** (SIMD), when `InstanceConfig::disallow_v128_declarations` is set, wherever a value type can appear: function and import signatures,
-//!   globals, locals, block types and typed `select`. No SIMD opcode is on the whitelist, but a
-//!   module can declare the type without using an opcode, and Singlepass does not handle it:
-//!   it panics on some declarations, and on arm64 even compiles differently from x86_64
-//!   (the trampoline of an unused `v128` signature panics only there). SIMD is also turned off in
-//!   the features of the engine, with the same flag. Like the float opcodes, `v128` has no place in a contract.
-//! * **`f32`/`f64`**, when `InstanceConfig::disallow_float_declarations` is set, in the same places as
-//!   `v128`. The float opcodes are not on the whitelist, so a declared float is never used.
+//! * the **value types**, when `InstanceConfig::value_type_whitelist` is set: only `i32` and
+//!   `i64`, wherever a value type can appear (function and import signatures, globals, locals,
+//!   block results and typed `select`), and a block has no result or one of these, never a
+//!   function type (multi-value). Everything else is refused, including types that a later
+//!   wasmparser adds. One error, `ValueTypeNotAllowed`, whose kind tells which (a float, `v128`,
+//!   a reference type, a multi-value block, or another type). These types have no use in a contract, and only
+//!   expose the compiler to code it does not handle: Singlepass panics on reference-typed
+//!   signatures (wasmer #5309) and on some `v128` declarations (an unused `v128` signature
+//!   compiles on x86_64 but panics on arm64). SIMD is also turned off in the features of the
+//!   engine, with the same flag.
 //! * **imports other than functions** (table, memory, global), when
 //!   `InstanceConfig::disallow_non_function_imports` is set. The import object only provides
 //!   functions, so instantiation refuses them anyway ("unknown import"), which is what happens
@@ -86,7 +83,7 @@
 use crate::executor_interface::ModuleStackModel;
 use crate::executor_interface::{
     ForeignMessage, InstanceConfig, InstanceCreationError, InstanceSetupError,
-    MAX_MEMORY_GROW_INSTRUCTIONS, MAX_TABLE_ELEMENTS, StackModelVersion,
+    MAX_MEMORY_GROW_INSTRUCTIONS, MAX_TABLE_ELEMENTS, StackModelVersion, ValueTypeKind,
 };
 use crate::wasmer_stack_frames::FrameTableBuilderAdapter;
 use crate::{Cost, get_opcode_cost};
@@ -100,47 +97,48 @@ use wasmparser::{
 /// The magic (`\0asm`) and the version (1) that every binary module starts with.
 const WASM_BINARY_HEADER: [u8; 8] = *b"\0asm\x01\0\0\0";
 
-fn is_ref_type(ty: &Type) -> bool {
-    matches!(ty, Type::FuncRef | Type::ExternRef | Type::ExnRef)
-}
-
-fn reject_float() -> InstanceCreationError {
-    trace!("Smart contract uses a float type, rejecting");
-    InstanceCreationError::FloatNotAllowed
-}
-
-fn reject_v128() -> InstanceCreationError {
-    trace!("Smart contract uses the v128 type, rejecting");
-    InstanceCreationError::V128NotAllowed
-}
-
-/// Checks a value type found in a signature, a global, a local, a block or a typed select.
+/// Checks a value type found in a signature, a global, a local or a typed select: with
+/// `value_type_whitelist`, only `i32` and `i64`. A whitelist: whatever is not listed is refused,
+/// including the types that a later wasmparser adds.
 fn check_value_type(
     ty: &Type,
     instance_config: &InstanceConfig,
 ) -> Result<(), InstanceCreationError> {
-    if instance_config.disallow_v128_declarations && *ty == Type::V128 {
-        return Err(reject_v128());
+    if !instance_config.value_type_whitelist {
+        return Ok(());
     }
-    if instance_config.disallow_float_declarations && matches!(ty, Type::F32 | Type::F64) {
-        return Err(reject_float());
-    }
-    if instance_config.disallow_ref_params && is_ref_type(ty) {
-        return Err(reject_ref_types());
-    }
-    Ok(())
+    let kind = match ty {
+        Type::I32 | Type::I64 => return Ok(()),
+        Type::F32 | Type::F64 => ValueTypeKind::Float,
+        Type::V128 => ValueTypeKind::V128,
+        Type::FuncRef | Type::ExternRef | Type::ExnRef => ValueTypeKind::Reference,
+        _ => ValueTypeKind::Other,
+    };
+    Err(reject_value_type(kind, &format!("{ty:?}")))
 }
 
-/// The value type that an operator declares, if any: the result of a block, loop or if, or
-/// the type of a typed select.
-fn operator_value_type<'a>(operator: &'a Operator) -> Option<&'a Type> {
-    match operator {
-        Operator::Block { ty } | Operator::Loop { ty } | Operator::If { ty } => match ty {
-            TypeOrFuncType::Type(ty) => Some(ty),
-            _ => None,
-        },
-        Operator::TypedSelect { ty } => Some(ty),
-        _ => None,
+fn reject_value_type(kind: ValueTypeKind, ty: &str) -> InstanceCreationError {
+    trace!(
+        "Smart contract uses the value type {ty} ({}), rejecting",
+        kind.name()
+    );
+    InstanceCreationError::ValueTypeNotAllowed { kind }
+}
+
+/// Checks the type of a block, a loop or an if: no result, or one value type that
+/// `check_value_type` accepts. A function type (multi-value) is refused with
+/// `value_type_whitelist`.
+fn check_block_type(
+    ty: &TypeOrFuncType,
+    instance_config: &InstanceConfig,
+) -> Result<(), InstanceCreationError> {
+    match ty {
+        TypeOrFuncType::Type(Type::EmptyBlockType) => Ok(()),
+        TypeOrFuncType::Type(ty) => check_value_type(ty, instance_config),
+        TypeOrFuncType::FuncType(index) if instance_config.value_type_whitelist => Err(
+            reject_value_type(ValueTypeKind::MultiValueBlock, &format!("type {index}")),
+        ),
+        TypeOrFuncType::FuncType(_) => Ok(()),
     }
 }
 
@@ -163,11 +161,6 @@ fn reject_malformed(error: impl std::fmt::Display) -> InstanceCreationError {
 fn reject_no_frame_weights(message: &dyn std::fmt::Display) -> InstanceCreationError {
     trace!("No frame weights for the module ({message}), rejecting");
     InstanceCreationError::NoFrameWeights(ForeignMessage::new(message))
-}
-
-fn reject_ref_types() -> InstanceCreationError {
-    trace!("Smart contract has reference types in a signature, rejecting");
-    InstanceCreationError::RefTypesNotAllowed
 }
 
 fn reject_non_function_import(kind: &str) -> InstanceCreationError {
@@ -364,8 +357,12 @@ pub(crate) fn prepass_module(
                 let mut operators = read_or_reject(body.get_operators_reader())?;
                 while !operators.eof() {
                     let operator = read_or_reject(operators.read())?;
-                    if let Some(ty) = operator_value_type(&operator) {
-                        check_value_type(ty, instance_config)?;
+                    match &operator {
+                        Operator::Block { ty } | Operator::Loop { ty } | Operator::If { ty } => {
+                            check_block_type(ty, instance_config)?;
+                        }
+                        Operator::TypedSelect { ty } => check_value_type(ty, instance_config)?,
+                        _ => {}
                     }
                     if matches!(get_opcode_cost(&operator, instance_config), Cost::Illegal) {
                         return Err(reject_operator(&operator));

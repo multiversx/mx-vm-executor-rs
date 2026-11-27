@@ -19,7 +19,7 @@
 //!   many functions it defines (import-only modules included).
 //!
 //! Each case is checked under every combination of `centralized_errors`, `disallow_text_format`,
-//! `disallow_start_function`, `disallow_ref_params`, opcode version and stack model version.
+//! `disallow_start_function`, `value_type_whitelist`, opcode version and stack model version.
 
 use multiversx_chain_vm_executor::CodedError;
 use multiversx_chain_vm_executor::{
@@ -116,7 +116,7 @@ fn unparsable(config: &InstanceConfig) -> &'static str {
 fn configs_with_text_flag(disallow_text_format: bool) -> Vec<InstanceConfig> {
     let mut configs = Vec::new();
     for disallow_start_function in [false, true] {
-        for disallow_ref_params in [false, true] {
+        for value_type_whitelist in [false, true] {
             for opcode_version in [OpcodeVersion::V1_0, OpcodeVersion::V1_1] {
                 for stack_model_version in
                     [StackModelVersion::Unconstrained, StackModelVersion::V1_0]
@@ -124,7 +124,7 @@ fn configs_with_text_flag(disallow_text_format: bool) -> Vec<InstanceConfig> {
                     configs.push(InstanceConfig {
                         disallow_text_format,
                         disallow_start_function,
-                        disallow_ref_params,
+                        value_type_whitelist,
                         opcode_version,
                         stack_model_version,
                         ..InstanceConfig::default()
@@ -161,7 +161,7 @@ fn assert_refused_with(config: &InstanceConfig, bytes: &[u8], expected: &str) {
             bytes.len(),
             config.disallow_text_format,
             config.disallow_start_function,
-            config.disallow_ref_params,
+            config.value_type_whitelist,
             config.stack_model_version,
         ),
     }
@@ -217,7 +217,7 @@ fn text_modules_are_assembled_then_checked_without_the_flag() {
             }
         }
         for text in text_variants(IMPORT_ONLY_REF_WAT) {
-            if config.disallow_ref_params {
+            if config.value_type_whitelist {
                 assert_refused_with(&config, text.as_bytes(), REF_REFUSED);
             }
         }
@@ -232,7 +232,7 @@ fn text_modules_are_assembled_then_checked_without_the_flag() {
 fn text_modules_behave_like_their_binary_without_the_flag() {
     for config in configs_with_text_flag(false) {
         for wat in ALL_WAT {
-            if wat == IMPORT_ONLY_REF_WAT && !config.disallow_ref_params {
+            if wat == IMPORT_ONLY_REF_WAT && !config.value_type_whitelist {
                 // Singlepass panics compiling it, binary or text (the reason for the flag)
                 continue;
             }
@@ -282,7 +282,7 @@ fn import_only_start_and_ref_modules_are_refused_in_binary() {
         if config.disallow_start_function {
             assert_refused_with(&config, &start, START_REFUSED);
         }
-        if config.disallow_ref_params {
+        if config.value_type_whitelist {
             assert_refused_with(&config, &ref_import, REF_REFUSED);
         }
     }

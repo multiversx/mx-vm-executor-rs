@@ -95,13 +95,13 @@ fn every_compilation_failure_is_the_same_error() {
 #[test]
 fn a_panic_of_the_compiler_is_the_same_error() {
     // Singlepass panics on the trampoline of an import with a reference type (wasmer #5309);
-    // with `disallow_ref_params` the prepass refuses it first, so it is off here
+    // with `value_type_whitelist` the prepass refuses it first, so it is off here
     let wat = r#"(module
       (import "env" "bigIntNew" (func (param externref)))
       (memory 1) (export "memory" (memory 0))
       (func (export "init")))"#;
     let config = InstanceConfig {
-        disallow_ref_params: false,
+        value_type_whitelist: false,
         ..InstanceConfig::default()
     };
     let without = catch_unwind(AssertUnwindSafe(|| compile_with(wat, config.clone())));

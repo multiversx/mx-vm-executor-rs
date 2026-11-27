@@ -56,23 +56,9 @@ fn changed_configs() -> Vec<(&'static str, InstanceConfig)> {
             },
         ),
         (
-            "disallow_ref_params",
+            "value_type_whitelist",
             InstanceConfig {
-                disallow_ref_params: true,
-                ..base.clone()
-            },
-        ),
-        (
-            "disallow_float_declarations",
-            InstanceConfig {
-                disallow_float_declarations: true,
-                ..base.clone()
-            },
-        ),
-        (
-            "disallow_v128_declarations",
-            InstanceConfig {
-                disallow_v128_declarations: true,
+                value_type_whitelist: true,
                 ..base.clone()
             },
         ),
