@@ -1,6 +1,6 @@
 extern crate cbindgen;
 
-use cbindgen::{Builder, Language, Style};
+use cbindgen::{Builder, Config, Language, RenameRule, Style};
 use std::{env, fs, path::PathBuf};
 
 const HEADER_FILE_NAME: &str = "libvmexeccapi";
@@ -16,14 +16,36 @@ fn main() {
 
     // Generate the C bindings in the `OUT_DIR`.
     out_wasmer_header_file.set_extension("h");
-    Builder::new()
-        .with_crate(crate_dir)
-        .with_language(Language::C)
+    let mut config = Config {
+        language: Language::C,
         // Keep the historical formatting: no line wrapping, `typedef struct { ... } name;`
         // without a tag. Both differ from the cbindgen defaults and would otherwise rewrite
         // the whole header on every re-generation.
-        .with_line_length(usize::MAX)
-        .with_style(Style::Both)
+        line_length: usize::MAX,
+        style: Style::Both,
+        ..Config::default()
+    };
+    // The error codes (`ErrorCode`, in `vm-executor`), as C constants: the host refers to them by
+    // name (`VM_EXEC_ERROR_CODE_EMPTY_CODE`), so a code that changes changes the header, and its
+    // hash (see below), which the host checks against the library. Only the file that defines
+    // them is read, not the whole crate, whose other public items have no place in the C API.
+    config.export.include = vec!["ErrorCode".to_string()];
+    config
+        .export
+        .rename
+        .insert("ErrorCode".to_string(), "vm_exec_error_code".to_string());
+    config.enumeration.rename_variants = RenameRule::ScreamingSnakeCase;
+    config.enumeration.prefix_with_name = true;
+    let error_codes = PathBuf::from(&crate_dir).join("../vm-executor/src/error/error_code.rs");
+    // naming one input turns off the default (rerun on any change in the package): name them all
+    println!("cargo:rerun-if-changed={}", error_codes.display());
+    println!("cargo:rerun-if-changed=src");
+    println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=Cargo.toml");
+    Builder::new()
+        .with_config(config)
+        .with_crate(&crate_dir)
+        .with_src(error_codes)
         .generate()
         .expect("Unable to generate C bindings")
         .write_to_file(out_wasmer_header_file.as_path());

@@ -19,7 +19,9 @@
 //! the range of that error.
 //!
 //! All the codes are the variants of one enum, [`ErrorCode`], with explicit discriminants: the
-//! compiler refuses two variants with the same number. The C API converts it to an integer.
+//! compiler refuses two variants with the same number. The C API converts it to an integer, and
+//! its header exports it (`enum vm_exec_error_code`, `VM_EXEC_ERROR_CODE_EMPTY_CODE`, ...: see
+//! `c-api/build.rs`), so the host takes the codes from the header rather than copying them.
 
 //!
 //! # Messages
