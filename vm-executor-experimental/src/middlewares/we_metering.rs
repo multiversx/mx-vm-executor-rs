@@ -1,8 +1,7 @@
 #![allow(unused)] // TODO: until we activate the local count mechanism
 
 use super::{
-    BREAKPOINT_VALUE_OUT_OF_GAS, Breakpoints, MiddlewareWithProtectedGlobals, get_local_cost,
-    get_opcode_cost,
+    BREAKPOINT_VALUE_OUT_OF_GAS, Breakpoints, MiddlewareWithProtectedGlobals, get_opcode_cost,
 };
 use crate::we_helpers::{
     create_global_index, get_global_value_u64, is_control_flow_operator, set_global_value_u64,

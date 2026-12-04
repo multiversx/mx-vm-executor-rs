@@ -69,6 +69,21 @@ pub fn u64_to_log_level(value: u64) -> Result<LevelFilter, &'static str> {
 #[cfg(test)]
 pub mod test {
     use super::*;
+    use std::sync::{Mutex, MutexGuard};
+
+    /// `log::max_level` is process-global and tests run in parallel threads,
+    /// so every test that reads or writes it must hold this lock.
+    static LOG_LEVEL_LOCK: Mutex<()> = Mutex::new(());
+
+    /// Acquires the lock (ignoring poisoning from a previously failed test)
+    /// and starts the test from a known `Off` state.
+    fn lock_log_level() -> MutexGuard<'static, ()> {
+        let guard = LOG_LEVEL_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        reset_log_level_to_off();
+        guard
+    }
 
     // Helper method used only for tests to reset the log level to Off
     // This way, we make surre it doesn't interfere with the other tests
@@ -78,6 +93,7 @@ pub mod test {
 
     #[test]
     fn test_init_only_once() {
+        let _lock = lock_log_level();
         init(LevelFilter::Off);
         init(LevelFilter::Error);
         init(LevelFilter::Warn);
@@ -89,6 +105,7 @@ pub mod test {
 
     #[test]
     fn test_set_log_level() {
+        let _lock = lock_log_level();
         init(LevelFilter::Off);
         assert_eq!(log::max_level(), LevelFilter::Off);
 
@@ -100,6 +117,7 @@ pub mod test {
 
     #[test]
     fn test_set_log_level_with_uninitialized_logger() {
+        let _lock = lock_log_level();
         set_log_level(LevelFilter::Warn);
         assert_eq!(log::max_level(), LevelFilter::Warn);
 

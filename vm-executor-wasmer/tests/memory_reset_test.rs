@@ -5,19 +5,24 @@
 
 mod common;
 
-use multiversx_chain_vm_executor_wasmer::executor_interface::CompilationOptionsLegacy;
+use multiversx_chain_vm_executor_wasmer::executor_interface::{
+    CompilationOptionsLegacy, InstanceConfig,
+};
 
 const WASM_PAGE: u32 = 65536;
 
 const COMPILATION_OPTIONS: CompilationOptionsLegacy = CompilationOptionsLegacy {
     gas_limit: 1_000_000_000,
-    unmetered_locals: 0,
-    max_memory_grow: 20,
-    max_memory_grow_delta: 10,
     opcode_trace: false,
-    metering: false,
-    runtime_breakpoints: false,
 };
+
+fn instance_config() -> InstanceConfig {
+    InstanceConfig {
+        max_memory_grow: 20,
+        max_memory_grow_delta: 10,
+        ..InstanceConfig::default()
+    }
+}
 
 /// Same module as `test/contracts/memory-reset` in mx-chain-vm-go.
 const MEMORY_RESET_WAT: &str = r#"
@@ -41,7 +46,11 @@ const MEMORY_RESET_WAT: &str = r#"
 
 #[test]
 fn reset_keeps_static_memory_guard_and_base() {
-    let instance = common::test_instance_with_options(MEMORY_RESET_WAT, &COMPILATION_OPTIONS);
+    let instance = common::test_instance_with_options(
+        MEMORY_RESET_WAT,
+        &COMPILATION_OPTIONS,
+        instance_config(),
+    );
     let base = instance.memory_ptr().unwrap();
     assert_eq!(instance.memory_length().unwrap(), WASM_PAGE as u64);
 
@@ -76,7 +85,7 @@ fn reset_keeps_static_memory_guard_and_base() {
             .call(endpoint)
             .expect_err("access past the current memory size must trap");
         assert!(
-            err.contains("out of bounds memory access"),
+            err.to_string().contains("out of bounds memory access"),
             "{endpoint}: unexpected error {err:?}"
         );
     }
@@ -93,7 +102,11 @@ fn reset_keeps_static_memory_guard_and_base() {
 
 #[test]
 fn reset_is_idempotent_at_minimum() {
-    let instance = common::test_instance_with_options(MEMORY_RESET_WAT, &COMPILATION_OPTIONS);
+    let instance = common::test_instance_with_options(
+        MEMORY_RESET_WAT,
+        &COMPILATION_OPTIONS,
+        instance_config(),
+    );
     let base = instance.memory_ptr().unwrap();
     instance.memory_store(100, &[0xAA, 0xBB]).unwrap();
 

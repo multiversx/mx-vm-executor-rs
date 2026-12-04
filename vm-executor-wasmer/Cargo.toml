@@ -24,24 +24,69 @@ version = "0.5.2"
 
 [dependencies.wasmer]
 git = "https://github.com/multiversx/wasmer"
-rev = "294849966131e5ae981d731b5212d97def2b95cf"
+rev = "7fb092d070b30b6428c20322120aace06f710445"
 default-features = false
+# No "wat": `Module::new` would assemble text behind the prepass. Text is handled before the
+# prepass instead (see `binary_module`), with the `wat` dependency below.
 features = [
     "singlepass",
     "sys",
     "universal",
-    "wat",
 ]
 
 [dependencies.wasmer-vm]
 git = "https://github.com/multiversx/wasmer"
-rev = "294849966131e5ae981d731b5212d97def2b95cf"
+rev = "7fb092d070b30b6428c20322120aace06f710445"
 
 [dependencies.wasmer-types]
 git = "https://github.com/multiversx/wasmer"
-rev = "294849966131e5ae981d731b5212d97def2b95cf"
+rev = "7fb092d070b30b6428c20322120aace06f710445"
+
+# For the kinds of link errors (`ImportError`), which `wasmer` does not re-export.
+[dependencies.wasmer-engine]
+git = "https://github.com/multiversx/wasmer"
+rev = "7fb092d070b30b6428c20322120aace06f710445"
+
+[dependencies.wasmparser]
+# Same fork and revision as the one used by the wasmer fork, so cargo unifies them.
+git = "https://github.com/multiversx/wasm-tools"
+rev = "90d489e90781320bdb6cffcb0a796138242c5a18"
+default-features = false
+
+[dependencies.wat]
+# Assembles text contracts while `InstanceConfig::disallow_text_format` is off (legacy). Pinned,
+# together with the crates below that parse, encode or render errors for it: which text is
+# accepted, what it assembles to, and the error text for what is refused (which can reach the
+# return message of a contract-initiated deploy) are all part of consensus until the flag is on.
+# These are the versions in the libraries of VM v1.5.53, where the wasmer fork's own "wat" feature
+# resolved them. Earlier releases drifted (v1.5.51 had wast 233, v1.5.52 wast 244), because
+# nothing pinned them. Never change them: the path goes away once the flag is on.
+version = "=1.261.0"
+
+[dependencies.wast]
+version = "=261.0.0"
+default-features = false
+
+[dependencies.wasm-encoder]
+version = "=0.261.0"
+default-features = false
+
+[dependencies.leb128fmt]
+version = "=0.1.0"
+default-features = false
+
+[dependencies.unicode-width]
+# the width of the source line before the error position, for the caret in the error text
+version = "=0.2.2"
+default-features = false
 
 [dependencies]
 log = "0.4"
 loupe = "0.1.3"
 thiserror = "2.0"
+
+[dev-dependencies.wasmparser-oracle]
+# A recent wasmparser, only for the oracle test of the operand stack heights (its validator
+# reports `operand_stack_height`). Renamed, so that it does not clash with the fork above.
+package = "wasmparser"
+version = "0.252"

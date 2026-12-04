@@ -1,0 +1,24 @@
+[package]
+name = "stack-weight-fuzz"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Checks the wasm stack frame weight model against the native stack that an engine really uses"
+
+[features]
+default = ["wasmer2"]
+# The engine used in production today: the MultiversX wasmer fork (2.2.1), Singlepass.
+wasmer2 = ["dep:multiversx-chain-vm-executor", "dep:multiversx-chain-vm-executor-wasmer"]
+# Future: a `wasmer7` feature with its own `Engine` implementation, to run the same cases on it.
+
+[dependencies]
+wat = "1.261"
+
+[dependencies.multiversx-chain-vm-executor]
+# Overridden to the local path by [patch.crates-io] in the workspace Cargo.toml.
+version = "0.5.2"
+optional = true
+
+[dependencies.multiversx-chain-vm-executor-wasmer]
+path = "../../vm-executor-wasmer"
+optional = true

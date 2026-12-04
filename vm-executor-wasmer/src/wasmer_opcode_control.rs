@@ -12,11 +12,19 @@ use wasmer_types::{GlobalIndex, ModuleInfo};
 
 use crate::{
     wasmer_breakpoints::{BREAKPOINT_VALUE_MEMORY_LIMIT, Breakpoints},
-    wasmer_helpers::{MiddlewareWithProtectedGlobals, create_global_index},
+    wasmer_helpers::{
+        MiddlewareWithProtectedGlobals, create_i32_global_index, create_i64_global_index,
+    },
 };
 
 const OPCODE_CONTROL_MEMORY_GROW_COUNT: &str = "opcode_control_memory_grow_count";
 const OPCODE_CONTROL_OPERAND_BACKUP: &str = "opcode_control_operand_backup";
+
+/// The error of a module with more `memory.grow` instructions than allowed. The prepass raises the
+/// same one, before compiling (see `wasmer_module_prepass`).
+pub(crate) use crate::executor_interface::{
+    MEMORY_GROW_LIMIT_EXCEEDED, MEMORY_GROW_LIMIT_MIDDLEWARE,
+};
 
 #[derive(Clone, Debug, MemoryUsage)]
 struct OpcodeControlGlobalIndexes {
@@ -99,12 +107,13 @@ impl ModuleMiddleware for OpcodeControl {
         let mut global_indexes = self.global_indexes.lock().unwrap();
 
         *global_indexes = Some(OpcodeControlGlobalIndexes {
-            memory_grow_count_global_index: create_global_index(
+            memory_grow_count_global_index: create_i64_global_index(
                 module_info,
                 OPCODE_CONTROL_MEMORY_GROW_COUNT,
                 0,
             ),
-            operand_backup_global_index: create_global_index(
+            // i32, like the `memory.grow` operand it backs up.
+            operand_backup_global_index: create_i32_global_index(
                 module_info,
                 OPCODE_CONTROL_OPERAND_BACKUP,
                 0,
@@ -133,6 +142,12 @@ struct FunctionOpcodeControl {
 }
 
 impl FunctionOpcodeControl {
+    /// The delta limit as the unsigned 32-bit value the `memory.grow` operand is compared with.
+    /// A limit above `u32::MAX` lets every operand through, as it did before.
+    fn max_memory_grow_delta_u32(&self) -> u32 {
+        u32::try_from(self.max_memory_grow_delta).unwrap_or(u32::MAX)
+    }
+
     fn inject_memory_grow_limit_check(&self, state: &mut MiddlewareReaderState) {
         state.extend(&[
             Operator::GlobalGet {
@@ -165,10 +180,10 @@ impl FunctionOpcodeControl {
             Operator::GlobalGet {
                 global_index: self.global_indexes.operand_backup_global_index.as_u32(),
             },
-            Operator::I64Const {
-                value: self.max_memory_grow_delta as i64,
+            Operator::I32Const {
+                value: self.max_memory_grow_delta_u32() as i32,
             },
-            Operator::I64GtU,
+            Operator::I32GtU,
         ]);
 
         self.breakpoints_middleware
@@ -209,8 +224,8 @@ impl FunctionMiddleware for FunctionOpcodeControl {
             *grow_count += 1;
             if *grow_count > self.max_memory_grow_count {
                 return Err(MiddlewareError::new(
-                    "MemoryGrowLimit",
-                    "memory.grow limit exceeded",
+                    MEMORY_GROW_LIMIT_MIDDLEWARE,
+                    MEMORY_GROW_LIMIT_EXCEEDED,
                 ));
             }
 

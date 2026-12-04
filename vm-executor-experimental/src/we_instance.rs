@@ -6,15 +6,15 @@ use crate::{ExperimentalError, ExperimentalVMHooksBuilder};
 use crate::{we_imports::generate_import_object, we_vm_hooks::VMHooksWrapper};
 use log::trace;
 use multiversx_chain_vm_executor::{
-    BreakpointValue, CompilationOptions, ExecutorError, Instance, InstanceCallResult, OpcodeCost,
-    ServiceError, VMHooksEarlyExit,
+    BreakpointValue, CompilationOptions, ExecutorError, Instance, InstanceCallResult,
+    MAX_MEMORY_GROW_INSTRUCTIONS, MAX_MEMORY_PAGES, OpcodeCost, ServiceError, VMHooksEarlyExit,
 };
 use rc_new_cyclic_fallible::rc_new_cyclic_fallible;
 use std::{rc::Rc, rc::Weak, sync::Arc};
 use wasmer::sys::{CompilerConfig, Singlepass};
 use wasmer::{Extern, Module, Pages, Store};
 
-const MAX_MEMORY_PAGES_ALLOWED: Pages = Pages(20);
+const MAX_MEMORY_PAGES_ALLOWED: Pages = Pages(MAX_MEMORY_PAGES);
 
 pub struct ExperimentalInstance {
     wasmer_store: wasmer::Store,
@@ -158,7 +158,7 @@ fn push_middlewares(
 
     // Create opcode_control middleware
     let opcode_control_middleware = Arc::new(OpcodeControl::new(
-        100, // TODO: should be compilation_options.max_memory_grow_count,
+        MAX_MEMORY_GROW_INSTRUCTIONS,
         compilation_options.max_memory_grow,
         compilation_options.max_memory_grow_delta,
         breakpoints_middleware.clone(),

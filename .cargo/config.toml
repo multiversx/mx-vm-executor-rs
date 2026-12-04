@@ -1,3 +1,6 @@
+# Local overrides (e.g. a patched wasmer fork, see scripts/wasmer-fork-patch.sh). Git-ignored, optional.
+# include = [{ path = "my-local.toml", optional = true }]
+
 # Disable debug assertions to prevent unsafe precondition check failures
 # from older wasmer versions that don't meet newer Rust safety requirements.
 # These checks are optional and the code works correctly despite triggering them.

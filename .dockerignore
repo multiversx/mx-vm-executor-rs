@@ -10,6 +10,7 @@ Docker/
 
 # Matches the .gitignore entries that never belong in a build.
 my-*
+**/my-*
 .claude/
 .vscode/
 **/.DS_Store

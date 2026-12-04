@@ -219,8 +219,6 @@ pub struct OpcodeCost {
     pub opcode_localset: u32,
     #[serde(rename = "LocalTee", default)]
     pub opcode_localtee: u32,
-    #[serde(rename = "LocalAllocate", default)]
-    pub opcode_localallocate: u32,
     #[serde(rename = "Loop", default)]
     pub opcode_loop: u32,
     #[serde(rename = "MemoryGrow", default)]
@@ -255,4 +253,138 @@ pub struct OpcodeCost {
     pub opcode_unreachable: u32,
     #[serde(rename = "Unwind", default)]
     pub opcode_unwind: u32,
+}
+
+impl OpcodeCost {
+    /// The number of bytes [`OpcodeCost::encode_to`] appends.
+    pub const ENCODED_LEN: usize = 122 * size_of::<u32>();
+
+    /// Appends every cost to `out`, in declaration order, as little-endian `u32`.
+    ///
+    /// Two schedules encode to the same bytes exactly when they are equal.
+    pub fn encode_to(&self, out: &mut Vec<u8>) {
+        out.reserve(Self::ENCODED_LEN);
+        out.extend_from_slice(&self.opcode_block.to_le_bytes());
+        out.extend_from_slice(&self.opcode_br.to_le_bytes());
+        out.extend_from_slice(&self.opcode_brif.to_le_bytes());
+        out.extend_from_slice(&self.opcode_brtable.to_le_bytes());
+        out.extend_from_slice(&self.opcode_call.to_le_bytes());
+        out.extend_from_slice(&self.opcode_callindirect.to_le_bytes());
+        out.extend_from_slice(&self.opcode_catch.to_le_bytes());
+        out.extend_from_slice(&self.opcode_catchall.to_le_bytes());
+        out.extend_from_slice(&self.opcode_delegate.to_le_bytes());
+        out.extend_from_slice(&self.opcode_drop.to_le_bytes());
+        out.extend_from_slice(&self.opcode_else.to_le_bytes());
+        out.extend_from_slice(&self.opcode_end.to_le_bytes());
+        out.extend_from_slice(&self.opcode_globalget.to_le_bytes());
+        out.extend_from_slice(&self.opcode_globalset.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i32add.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i32and.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i32clz.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i32const.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i32ctz.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i32divs.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i32divu.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i32eq.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i32eqz.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i32extend16s.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i32extend8s.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i32ges.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i32geu.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i32gts.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i32gtu.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i32les.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i32leu.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i32load.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i32load16s.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i32load16u.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i32load8s.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i32load8u.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i32lts.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i32ltu.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i32mul.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i32ne.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i32or.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i32popcnt.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i32rems.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i32remu.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i32rotl.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i32rotr.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i32shl.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i32shrs.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i32shru.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i32store.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i32store16.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i32store8.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i32sub.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i32wrapi64.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i32xor.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i64add.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i64and.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i64clz.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i64const.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i64ctz.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i64divs.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i64divu.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i64eq.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i64eqz.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i64extend16s.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i64extend32s.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i64extend8s.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i64extendi32s.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i64extendi32u.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i64ges.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i64geu.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i64gts.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i64gtu.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i64les.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i64leu.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i64load.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i64load16s.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i64load16u.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i64load32s.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i64load32u.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i64load8s.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i64load8u.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i64lts.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i64ltu.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i64mul.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i64ne.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i64or.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i64popcnt.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i64rems.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i64remu.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i64rotl.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i64rotr.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i64shl.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i64shrs.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i64shru.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i64store.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i64store16.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i64store32.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i64store8.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i64sub.to_le_bytes());
+        out.extend_from_slice(&self.opcode_i64xor.to_le_bytes());
+        out.extend_from_slice(&self.opcode_if.to_le_bytes());
+        out.extend_from_slice(&self.opcode_localget.to_le_bytes());
+        out.extend_from_slice(&self.opcode_localset.to_le_bytes());
+        out.extend_from_slice(&self.opcode_localtee.to_le_bytes());
+        out.extend_from_slice(&self.opcode_loop.to_le_bytes());
+        out.extend_from_slice(&self.opcode_memorygrow.to_le_bytes());
+        out.extend_from_slice(&self.opcode_memorysize.to_le_bytes());
+        out.extend_from_slice(&self.opcode_nop.to_le_bytes());
+        out.extend_from_slice(&self.opcode_reffunc.to_le_bytes());
+        out.extend_from_slice(&self.opcode_refisnull.to_le_bytes());
+        out.extend_from_slice(&self.opcode_refnull.to_le_bytes());
+        out.extend_from_slice(&self.opcode_rethrow.to_le_bytes());
+        out.extend_from_slice(&self.opcode_return.to_le_bytes());
+        out.extend_from_slice(&self.opcode_returncall.to_le_bytes());
+        out.extend_from_slice(&self.opcode_returncallindirect.to_le_bytes());
+        out.extend_from_slice(&self.opcode_select.to_le_bytes());
+        out.extend_from_slice(&self.opcode_throw.to_le_bytes());
+        out.extend_from_slice(&self.opcode_try.to_le_bytes());
+        out.extend_from_slice(&self.opcode_typedselect.to_le_bytes());
+        out.extend_from_slice(&self.opcode_unreachable.to_le_bytes());
+        out.extend_from_slice(&self.opcode_unwind.to_le_bytes());
+    }
 }

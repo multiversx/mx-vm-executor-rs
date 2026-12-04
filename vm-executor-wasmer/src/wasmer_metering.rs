@@ -1,10 +1,11 @@
-use crate::executor_interface::OpcodeCost;
+use crate::executor_interface::InstanceConfig;
+use crate::get_opcode_cost;
 use crate::wasmer_breakpoints::{BREAKPOINT_VALUE_OUT_OF_GAS, Breakpoints};
 use crate::wasmer_helpers::{
-    MiddlewareWithProtectedGlobals, create_global_index, get_global_value_u64,
+    MiddlewareWithProtectedGlobals, create_i64_global_index, get_global_value_u64,
     is_control_flow_operator, set_global_value_u64,
 };
-use crate::{get_local_cost, get_opcode_cost};
+use crate::wasmer_opcode_cost_type::Cost;
 use loupe::{MemoryUsage, MemoryUsageTracker};
 use std::mem;
 use std::sync::{Arc, Mutex};
@@ -29,7 +30,7 @@ struct MeteringGlobalIndexes {
 pub(crate) struct Metering {
     points_limit: u64,
     unmetered_locals: usize,
-    opcode_cost: Arc<Mutex<OpcodeCost>>,
+    instance_config: Arc<InstanceConfig>,
     breakpoints_middleware: Arc<Breakpoints>,
     global_indexes: Mutex<Option<MeteringGlobalIndexes>>,
 }
@@ -38,13 +39,13 @@ impl Metering {
     pub(crate) fn new(
         points_limit: u64,
         unmetered_locals: usize,
-        opcode_cost: Arc<Mutex<OpcodeCost>>,
+        instance_config: Arc<InstanceConfig>,
         breakpoints_middleware: Arc<Breakpoints>,
     ) -> Self {
         Self {
             points_limit,
             unmetered_locals,
-            opcode_cost,
+            instance_config,
             breakpoints_middleware,
             global_indexes: Mutex::new(None),
         }
@@ -86,8 +87,9 @@ impl ModuleMiddleware for Metering {
     ) -> Box<dyn FunctionMiddleware> {
         Box::new(FunctionMetering {
             accumulated_cost: Default::default(),
+            local_count: 0,
             unmetered_locals: self.unmetered_locals,
-            opcode_cost: self.opcode_cost.clone(),
+            instance_config: self.instance_config.clone(),
             breakpoints_middleware: self.breakpoints_middleware.clone(),
             global_indexes: self.global_indexes.lock().unwrap().clone().unwrap(),
         })
@@ -99,12 +101,12 @@ impl ModuleMiddleware for Metering {
         let points_limit = self.points_limit as i64;
 
         *global_indexes = Some(MeteringGlobalIndexes {
-            points_limit_global_index: create_global_index(
+            points_limit_global_index: create_i64_global_index(
                 module_info,
                 METERING_POINTS_LIMIT,
                 points_limit,
             ),
-            points_used_global_index: create_global_index(module_info, METERING_POINTS_USED, 0),
+            points_used_global_index: create_i64_global_index(module_info, METERING_POINTS_USED, 0),
         });
     }
 }
@@ -121,8 +123,10 @@ impl MiddlewareWithProtectedGlobals for Metering {
 #[derive(Debug)]
 struct FunctionMetering {
     accumulated_cost: u64,
+    /// The locals of this function fed so far, across all declaration groups.
+    local_count: u32,
     unmetered_locals: usize,
-    opcode_cost: Arc<Mutex<OpcodeCost>>,
+    instance_config: Arc<InstanceConfig>,
     breakpoints_middleware: Arc<Breakpoints>,
     global_indexes: MeteringGlobalIndexes,
 }
@@ -167,15 +171,15 @@ impl FunctionMiddleware for FunctionMetering {
         // Get the cost of the current operator, and add it to the accumulator.
         // This needs to be done before the metering logic, to prevent operators like `Call` from escaping metering in some
         // corner cases.
-        let option = get_opcode_cost(&operator, &self.opcode_cost.lock().unwrap());
-        match option {
-            Some(cost) => self.accumulated_cost += cost as u64,
-            None => {
+        let cost = get_opcode_cost(&operator, &self.instance_config);
+        match cost {
+            Cost::Illegal => {
                 return Err(MiddlewareError::new(
-                    "metering_middleware",
+                    crate::executor_interface::METERING_MIDDLEWARE,
                     format!("Unsupported operator: {operator:?}"),
                 ));
             }
+            Cost::Base(base) => self.accumulated_cost += base as u64,
         }
 
         if is_control_flow_operator(&operator) {
@@ -190,37 +194,74 @@ impl FunctionMiddleware for FunctionMetering {
         Ok(())
     }
 
+    /// Called once per local declaration group, with the number of locals in the group.
     fn feed_local_count(&mut self, count: u32) -> Result<(), MiddlewareError> {
         check_local_count_exceeded(count)?;
 
-        let unmetered_locals = self.unmetered_locals as u32;
-        if count > unmetered_locals {
-            let metered_locals = count - unmetered_locals;
-            let local_cost = get_local_cost(&self.opcode_cost.lock().unwrap());
-            let metered_locals_cost = metered_locals * local_cost;
-            self.accumulated_cost += metered_locals_cost as u64;
+        if self.instance_config.meter_locals_per_function {
+            self.meter_locals_per_function(count)
+        } else {
+            self.meter_locals_per_group(count);
+            Ok(())
         }
-
-        Ok(())
     }
 }
 
-pub(crate) fn set_points_limit(instance: &Instance, limit: u64) -> Result<(), String> {
+impl FunctionMetering {
+    /// Charges the locals of the function as one count, whatever the grouping: each group is
+    /// charged for the locals it adds beyond the function's unmetered allowance.
+    fn meter_locals_per_function(&mut self, count: u32) -> Result<(), MiddlewareError> {
+        let before = self.local_count;
+        let after = before.saturating_add(count);
+        check_local_count_exceeded(after)?;
+        self.local_count = after;
+
+        let unmetered_locals = self.unmetered_locals as u64;
+        let metered_before = (before as u64).saturating_sub(unmetered_locals);
+        let metered_after = (after as u64).saturating_sub(unmetered_locals);
+        let local_cost = self.instance_config.local_allocate_cost as u64;
+        self.accumulated_cost += (metered_after - metered_before) * local_cost;
+
+        Ok(())
+    }
+
+    /// Legacy: every group is charged on its own, with the full unmetered allowance. Kept
+    /// unchanged, since contracts compiled under it must keep their gas cost.
+    fn meter_locals_per_group(&mut self, count: u32) {
+        let unmetered_locals = self.unmetered_locals as u32;
+        if count > unmetered_locals {
+            let metered_locals = count - unmetered_locals;
+            let local_cost = self.instance_config.local_allocate_cost;
+            let metered_locals_cost = metered_locals * local_cost;
+            self.accumulated_cost += metered_locals_cost as u64;
+        }
+    }
+}
+
+pub(crate) fn set_points_limit(
+    instance: &Instance,
+    limit: u64,
+) -> Result<(), crate::executor_interface::GlobalAccessError> {
     set_global_value_u64(instance, METERING_POINTS_LIMIT, limit)
 }
 
-pub(crate) fn set_points_used(instance: &Instance, points: u64) -> Result<(), String> {
+pub(crate) fn set_points_used(
+    instance: &Instance,
+    points: u64,
+) -> Result<(), crate::executor_interface::GlobalAccessError> {
     set_global_value_u64(instance, METERING_POINTS_USED, points)
 }
 
-pub(crate) fn get_points_used(instance: &Instance) -> Result<u64, String> {
+pub(crate) fn get_points_used(
+    instance: &Instance,
+) -> Result<u64, crate::executor_interface::GlobalAccessError> {
     get_global_value_u64(instance, METERING_POINTS_USED)
 }
 
 fn check_local_count_exceeded(count: u32) -> Result<(), MiddlewareError> {
     if count > MAX_LOCAL_COUNT {
         return Err(MiddlewareError::new(
-            "metering_middleware",
+            crate::executor_interface::METERING_MIDDLEWARE,
             format!("maximum number of locals({MAX_LOCAL_COUNT}) exceeded({count})"),
         ));
     }

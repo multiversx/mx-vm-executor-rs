@@ -1,7 +1,7 @@
 use crate::WasmerInstance;
 use crate::executor_interface::{
-    CompilationOptionsLegacy, ExecutorError, ExecutorLegacy, InstanceLegacy, OpcodeCost,
-    ServiceError, VMHooksLegacy,
+    CompilationOptionsLegacy, ExecutorInitError, ExecutorLegacy, InstanceConfig,
+    InstanceCreationError, InstanceFromCacheError, InstanceLegacy, VMHooksLegacy,
 };
 use log::trace;
 use std::cell::RefCell;
@@ -19,31 +19,43 @@ pub fn force_sighandler_reinstall() {
 
 pub struct WasmerExecutorData {
     vm_hooks: Rc<dyn VMHooksLegacy>,
-    opcode_cost: Arc<Mutex<OpcodeCost>>,
+    instance_config: Arc<Mutex<InstanceConfig>>,
 }
 
 impl WasmerExecutorData {
     pub fn new(vm_hooks: Box<dyn VMHooksLegacy>) -> Self {
         Self {
             vm_hooks: Rc::from(vm_hooks),
-            opcode_cost: Arc::new(Mutex::new(OpcodeCost::default())),
+            instance_config: Arc::new(Mutex::new(InstanceConfig::default())),
         }
     }
 
-    fn set_vm_hooks_ptr(&mut self, vm_hooks_ptr: *mut c_void) -> Result<(), ExecutorError> {
+    fn set_vm_hooks_ptr(&mut self, vm_hooks_ptr: *mut c_void) -> Result<(), ExecutorInitError> {
         if let Some(vm_hooks) = Rc::get_mut(&mut self.vm_hooks) {
             vm_hooks.set_vm_hooks_ptr(vm_hooks_ptr);
             Ok(())
         } else {
-            Err(Box::new(ServiceError::new(
-                "WasmerExecutor already set vmhooks, further configuration not allowed",
-            )))
+            Err(ExecutorInitError::VMHooksAlreadySet)
         }
     }
 
-    pub fn set_opcode_cost(&mut self, opcode_cost: &OpcodeCost) -> Result<(), ExecutorError> {
-        self.opcode_cost.lock().unwrap().clone_from(opcode_cost);
-        Ok(())
+    pub fn set_instance_config(
+        &mut self,
+        instance_config: InstanceConfig,
+    ) -> Result<(), ExecutorInitError> {
+        match self.instance_config.lock() {
+            Ok(mut instance_config_ref) => {
+                *instance_config_ref = instance_config;
+                Ok(())
+            }
+            Err(err) => {
+                trace!(
+                    "Failed to acquire lock for setting instance config: {}",
+                    err
+                );
+                Err(ExecutorInitError::InstanceConfigWriteLock)
+            }
+        }
     }
 }
 
@@ -60,25 +72,28 @@ impl WasmerExecutor {
 }
 
 impl ExecutorLegacy for WasmerExecutor {
-    fn set_vm_hooks_ptr(&mut self, vm_hooks_ptr: *mut c_void) -> Result<(), ExecutorError> {
+    fn set_vm_hooks_ptr(&mut self, vm_hooks_ptr: *mut c_void) -> Result<(), ExecutorInitError> {
         trace!("Setting vmhooks ...");
         self.data.borrow_mut().set_vm_hooks_ptr(vm_hooks_ptr)
     }
 
-    fn set_opcode_cost(&mut self, opcode_cost: &OpcodeCost) -> Result<(), ExecutorError> {
-        trace!("Setting opcode cost...");
-        self.data.borrow_mut().set_opcode_cost(opcode_cost)
+    fn set_instance_config(
+        &mut self,
+        instance_config: InstanceConfig,
+    ) -> Result<(), ExecutorInitError> {
+        trace!("Setting instance config...");
+        self.data.borrow_mut().set_instance_config(instance_config)
     }
 
     fn new_instance(
         &self,
         wasm_bytes: &[u8],
         compilation_options: &CompilationOptionsLegacy,
-    ) -> Result<Box<dyn InstanceLegacy>, ExecutorError> {
+    ) -> Result<Box<dyn InstanceLegacy>, InstanceCreationError> {
         let data = self.data.borrow();
         let instance = WasmerInstance::try_new_instance(
             data.vm_hooks.clone(),
-            data.opcode_cost.clone(),
+            data.instance_config.clone(),
             wasm_bytes,
             compilation_options,
         )?;
@@ -89,11 +104,11 @@ impl ExecutorLegacy for WasmerExecutor {
         &self,
         cache_bytes: &[u8],
         compilation_options: &CompilationOptionsLegacy,
-    ) -> Result<Box<dyn InstanceLegacy>, ExecutorError> {
+    ) -> Result<Box<dyn InstanceLegacy>, InstanceFromCacheError> {
         let data = self.data.borrow();
         let instance = WasmerInstance::try_new_instance_from_cache(
             data.vm_hooks.clone(),
-            data.opcode_cost.clone(),
+            data.instance_config.clone(),
             cache_bytes,
             compilation_options,
         )?;

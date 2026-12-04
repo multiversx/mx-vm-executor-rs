@@ -11,12 +11,13 @@
 CI_LOCAL_DIR ?= target/ci-local
 
 # Passed to the Docker builds as the `wasmer-fork` named build context. Only
-# matters when vm-executor-wasmer/Cargo.toml has a `path = "../wasmer-fork/..."`
-# override in place of the usual git dependency: the container can't see paths
-# outside its build context, so the fork checkout has to be handed over
-# explicitly. Defaults to an empty directory so the plain git-dependency case
-# (no override) keeps working with no extra setup. Override with e.g.
-# `make ci-local WASMER_FORK_DIR=../wasmer-fork` when testing local fork changes.
+# matters for a local build with unreleased fork changes: the container can't
+# see paths outside its build context, so the fork checkout has to be handed
+# over explicitly, and the Dockerfile patches it in (scripts/wasmer-fork-patch.sh).
+# Defaults to an empty directory, which builds the pinned git dependency like CI.
+# For the native macOS builds, `.cargo/my-local.toml` does the same on the host
+# (generate it with the same script). Use both for a consistent set of libraries:
+# `make ci-local WASMER_FORK_DIR=../wasmer-fork-private`.
 WASMER_FORK_DIR ?= Docker/empty-context
 
 UNAME_S := $(shell uname -s)

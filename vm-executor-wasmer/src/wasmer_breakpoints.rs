@@ -10,7 +10,7 @@ use wasmer::{
 use wasmer_types::{GlobalIndex, ModuleInfo};
 
 use crate::wasmer_helpers::{
-    MiddlewareWithProtectedGlobals, create_global_index, get_global_value_u64,
+    MiddlewareWithProtectedGlobals, create_i64_global_index, get_global_value_u64,
     is_control_flow_operator, set_global_value_u64,
 };
 
@@ -19,6 +19,7 @@ const BREAKPOINT_VALUE: &str = "breakpoint_value";
 pub(crate) const BREAKPOINT_VALUE_NO_BREAKPOINT: u64 = 0;
 pub(crate) const BREAKPOINT_VALUE_OUT_OF_GAS: u64 = 4;
 pub(crate) const BREAKPOINT_VALUE_MEMORY_LIMIT: u64 = 5;
+pub(crate) const BREAKPOINT_VALUE_STACK_LIMIT: u64 = 6;
 
 #[derive(Clone, Debug, MemoryUsage)]
 struct BreakpointsGlobalIndex {
@@ -90,7 +91,7 @@ impl ModuleMiddleware for Breakpoints {
         let mut global_index = self.global_index.lock().unwrap();
 
         *global_index = Some(BreakpointsGlobalIndex {
-            breakpoint_value_global_index: create_global_index(
+            breakpoint_value_global_index: create_i64_global_index(
                 module_info,
                 BREAKPOINT_VALUE,
                 BREAKPOINT_VALUE_NO_BREAKPOINT as i64,
@@ -147,10 +148,15 @@ impl FunctionMiddleware for FunctionBreakpoints {
     }
 }
 
-pub(crate) fn set_breakpoint_value(instance: &Instance, value: u64) -> Result<(), String> {
+pub(crate) fn set_breakpoint_value(
+    instance: &Instance,
+    value: u64,
+) -> Result<(), crate::executor_interface::GlobalAccessError> {
     set_global_value_u64(instance, BREAKPOINT_VALUE, value)
 }
 
-pub(crate) fn get_breakpoint_value(instance: &Instance) -> Result<u64, String> {
+pub(crate) fn get_breakpoint_value(
+    instance: &Instance,
+) -> Result<u64, crate::executor_interface::GlobalAccessError> {
     get_global_value_u64(instance, BREAKPOINT_VALUE)
 }

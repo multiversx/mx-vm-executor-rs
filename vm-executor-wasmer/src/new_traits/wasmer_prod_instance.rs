@@ -1,6 +1,6 @@
 use crate::executor_interface::{
     BreakpointValue, BreakpointValueLegacy, ExecutorError, Instance, InstanceCallResult,
-    InstanceLegacy,
+    InstanceLegacy, InstanceRuntimeError,
 };
 use crate::{WasmerInstance, wasmer_metering::set_points_limit};
 
@@ -19,7 +19,7 @@ impl WasmerProdInstance {
     }
 }
 
-fn wrap_runtime_error(err: String) -> InstanceCallResult {
+fn wrap_runtime_error(err: InstanceRuntimeError) -> InstanceCallResult {
     InstanceCallResult::RuntimeError(WasmerExecutorError::InstanceCall(err).into())
 }
 
@@ -31,7 +31,7 @@ impl Instance for WasmerProdInstance {
 
         if let Err(err) = set_points_limit(&self.inner_instance_ref.wasmer_instance, points_limit) {
             return InstanceCallResult::RuntimeError(
-                WasmerExecutorError::SetPointsLimit(err).into(),
+                WasmerExecutorError::SetPointsLimit(err.into()).into(),
             );
         }
 
@@ -85,12 +85,12 @@ impl Instance for WasmerProdInstance {
     fn reset(&self) -> Result<(), ExecutorError> {
         self.inner_instance_ref
             .reset()
-            .map_err(|err| WasmerExecutorError::WrappedInstance(err).into())
+            .map_err(|err| WasmerExecutorError::WrappedInstanceReset(err).into())
     }
 
     fn cache(&self) -> Result<Vec<u8>, ExecutorError> {
         self.inner_instance_ref
             .cache()
-            .map_err(|err| WasmerExecutorError::WrappedInstance(err).into())
+            .map_err(|err| WasmerExecutorError::WrappedInstanceCache(err).into())
     }
 }
