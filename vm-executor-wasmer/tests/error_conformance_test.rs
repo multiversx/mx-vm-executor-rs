@@ -182,13 +182,11 @@ fn instance_config(hardened: bool) -> InstanceConfig {
     InstanceConfig {
         opcode_version: OpcodeVersion::V1_1,
         disallow_start_function: true,
-        disallow_ref_params: true,
-        disallow_v128_declarations: true,
-        disallow_float_declarations: true,
+        value_type_whitelist: true,
         disallow_text_format: true,
         meter_locals_per_function: true,
         stack_model_version: StackModelVersion::V1_0,
-        uniform_compile_error: true,
+        centralized_errors: true,
         ..legacy
     }
 }
