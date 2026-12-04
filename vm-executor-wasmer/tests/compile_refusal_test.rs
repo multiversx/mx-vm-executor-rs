@@ -1,9 +1,10 @@
-//! The error of a module that fails to compile (`InstanceConfig::uniform_compile_error`).
+//! The error of a module that fails to compile (`InstanceConfig::centralized_errors`).
 //! Singlepass compiles the functions in parallel, and when several fail, which error it returns
 //! depends on the threads. With the flag, every compilation failure, a panic of the compiler
 //! included, is the one error `COMPILATION_FAILED`. Without it, the compiler's own error comes
 //! back, as it always did. The errors of the prepass are deterministic and are kept either way.
 
+use multiversx_chain_vm_executor::CodedError;
 use multiversx_chain_vm_executor::{
     COMPILATION_FAILED, CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig,
     MAX_MEMORY_GROW_INSTRUCTIONS, VMHooksLegacyDefault,
@@ -25,14 +26,14 @@ fn compile_with(wat: &str, config: InstanceConfig) -> Result<(), String> {
     executor
         .new_instance(&wasm, &OPTIONS)
         .map(|_| ())
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.legacy_message())
 }
 
-fn compile(wat: &str, uniform_compile_error: bool) -> Result<(), String> {
+fn compile(wat: &str, centralized_errors: bool) -> Result<(), String> {
     compile_with(
         wat,
         InstanceConfig {
-            uniform_compile_error,
+            centralized_errors,
             ..InstanceConfig::default()
         },
     )
@@ -94,13 +95,13 @@ fn every_compilation_failure_is_the_same_error() {
 #[test]
 fn a_panic_of_the_compiler_is_the_same_error() {
     // Singlepass panics on the trampoline of an import with a reference type (wasmer #5309);
-    // with `disallow_ref_params` the prepass refuses it first, so it is off here
+    // with `value_type_whitelist` the prepass refuses it first, so it is off here
     let wat = r#"(module
       (import "env" "bigIntNew" (func (param externref)))
       (memory 1) (export "memory" (memory 0))
       (func (export "init")))"#;
     let config = InstanceConfig {
-        disallow_ref_params: false,
+        value_type_whitelist: false,
         ..InstanceConfig::default()
     };
     let without = catch_unwind(AssertUnwindSafe(|| compile_with(wat, config.clone())));
@@ -111,7 +112,7 @@ fn a_panic_of_the_compiler_is_the_same_error() {
     let error = compile_with(
         wat,
         InstanceConfig {
-            uniform_compile_error: true,
+            centralized_errors: true,
             ..config
         },
     )
@@ -136,8 +137,8 @@ fn the_errors_of_the_prepass_are_kept() {
         "(func {})",
         "(drop (memory.grow (i32.const 0))) ".repeat(MAX_MEMORY_GROW_INSTRUCTIONS + 1)
     );
-    for uniform_compile_error in [false, true] {
-        let error = compile(&module(&grows), uniform_compile_error).unwrap_err();
+    for centralized_errors in [false, true] {
+        let error = compile(&module(&grows), centralized_errors).unwrap_err();
         assert!(
             error.contains("memory.grow limit exceeded"),
             "unexpected error: {error}"

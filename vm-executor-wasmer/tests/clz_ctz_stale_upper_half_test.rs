@@ -95,13 +95,11 @@ fn run(op: &str, live: usize) -> u32 {
 }
 
 /// With 6 live operands the zero is in a slot, copied through a local into a register.
-#[ignore = "needs the wasmer fork fix, not in the pinned public rev yet"]
 #[test]
 fn clz_of_zero_with_stale_upper_half_is_32() {
     assert_eq!(run("clz", 6), 32);
 }
 
-#[ignore = "needs the wasmer fork fix, not in the pinned public rev yet"]
 #[test]
 fn ctz_of_zero_with_stale_upper_half_is_32() {
     assert_eq!(run("ctz", 6), 32);

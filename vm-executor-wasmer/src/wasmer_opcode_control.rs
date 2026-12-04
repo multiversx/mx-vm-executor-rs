@@ -22,8 +22,9 @@ const OPCODE_CONTROL_OPERAND_BACKUP: &str = "opcode_control_operand_backup";
 
 /// The error of a module with more `memory.grow` instructions than allowed. The prepass raises the
 /// same one, before compiling (see `wasmer_module_prepass`).
-pub(crate) const MEMORY_GROW_LIMIT_MIDDLEWARE: &str = "MemoryGrowLimit";
-pub(crate) const MEMORY_GROW_LIMIT_EXCEEDED: &str = "memory.grow limit exceeded";
+pub(crate) use crate::executor_interface::{
+    MEMORY_GROW_LIMIT_EXCEEDED, MEMORY_GROW_LIMIT_MIDDLEWARE,
+};
 
 #[derive(Clone, Debug, MemoryUsage)]
 struct OpcodeControlGlobalIndexes {

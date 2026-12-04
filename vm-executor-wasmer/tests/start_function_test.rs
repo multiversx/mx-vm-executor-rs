@@ -9,6 +9,7 @@
 //! compilation. A cached module is not checked again; the cache is refused
 //! instead when it was compiled under a different instance config.
 
+use multiversx_chain_vm_executor::CodedError;
 use multiversx_chain_vm_executor::{
     CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, InstanceLegacy, VMHooksLegacyDefault,
 };
@@ -70,7 +71,7 @@ fn try_new_instance(
     let wasm_bytes = wat2wasm(wat.as_bytes()).unwrap();
     executor
         .new_instance(&wasm_bytes, &COMPILATION_OPTIONS)
-        .map_err(|err| err.to_string())
+        .map_err(|err| err.legacy_message())
 }
 
 #[test]
@@ -124,7 +125,7 @@ fn cache_from_before_start_function_flag_change_is_rejected() {
         .new_instance_from_cache(&cache_bytes, &COMPILATION_OPTIONS)
         .err()
         .expect("a module cached before the flag change must be refused")
-        .to_string();
+        .legacy_message();
     assert!(
         err.contains("different instance config"),
         "unexpected error: {err:?}"

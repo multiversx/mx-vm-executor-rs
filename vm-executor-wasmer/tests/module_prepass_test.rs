@@ -1,7 +1,11 @@
 //! The raw-bytes check that runs before compilation (`wasmer_module_prepass.rs`): the opcode
 //! whitelist, the start function (when `disallow_start_function` is set) and the reference types
-//! in signatures (when `disallow_ref_params` is set), in one pass.
+//! in signatures (when `value_type_whitelist` is set), in one pass.
+//!
+//! Under `centralized_errors`: without it (legacy), the validator of the compiler reads the module
+//! first, and its errors come first (see `binary_format_test.rs`).
 
+use multiversx_chain_vm_executor::CodedError;
 use multiversx_chain_vm_executor::{
     CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, OpcodeVersion, VMHooksLegacyDefault,
 };
@@ -18,21 +22,22 @@ const REF_TYPES: &str = "reference types in function signatures are not allowed"
 const START_FUNCTION: &str = "start function is not allowed";
 const UNSUPPORTED: &str = "Error in middleware metering_middleware: Unsupported operator";
 
-fn executor(opcode_version: OpcodeVersion, disallow_ref_params: bool) -> WasmerExecutor {
-    executor_with(opcode_version, disallow_ref_params, false)
+fn executor(opcode_version: OpcodeVersion, value_type_whitelist: bool) -> WasmerExecutor {
+    executor_with(opcode_version, value_type_whitelist, false)
 }
 
 fn executor_with(
     opcode_version: OpcodeVersion,
-    disallow_ref_params: bool,
+    value_type_whitelist: bool,
     disallow_start_function: bool,
 ) -> WasmerExecutor {
     let mut executor = WasmerExecutor::new(Box::new(VMHooksLegacyDefault));
     executor
         .set_instance_config(InstanceConfig {
             opcode_version,
-            disallow_ref_params,
+            value_type_whitelist,
             disallow_start_function,
+            centralized_errors: true,
             ..InstanceConfig::default()
         })
         .unwrap();
@@ -43,7 +48,7 @@ fn compile_bytes(executor: &WasmerExecutor, wasm: &[u8]) -> Result<(), String> {
     executor
         .new_instance(wasm, &OPTIONS)
         .map(|_| ())
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.legacy_message())
 }
 
 fn compile(executor: &WasmerExecutor, wat: &str) -> Result<(), String> {
@@ -94,7 +99,7 @@ fn whitelist_error_comes_before_the_validator_error() {
 fn forbidden_opcode_keeps_the_module_away_from_the_compiler() {
     // An import with a reference type in its signature panics Singlepass while compiling
     // (wasmer #5309). The whitelist finds `ref.null` in the body first, so the compiler
-    // is never reached, even with `disallow_ref_params` off.
+    // is never reached, even with `value_type_whitelist` off.
     let wat = module(
         r#"(import "env" "bigIntNew" (func (param externref)))"#,
         REF_NULL_BODY,
@@ -136,8 +141,8 @@ fn opcode_version_selects_the_whitelist() {
 fn allowed_module_is_not_affected() {
     let wat = module("", "(drop (i32.add (i32.const 1) (i32.const 2)))");
     for version in [OpcodeVersion::V1_0, OpcodeVersion::V1_1] {
-        for disallow_ref_params in [false, true] {
-            compile(&executor(version, disallow_ref_params), &wat).unwrap();
+        for value_type_whitelist in [false, true] {
+            compile(&executor(version, value_type_whitelist), &wat).unwrap();
         }
     }
 }
@@ -158,8 +163,9 @@ fn malformed_bytes_are_refused_by_the_prepass() {
     executor
         .set_instance_config(InstanceConfig {
             opcode_version: OpcodeVersion::V1_1,
-            disallow_ref_params: true,
+            value_type_whitelist: true,
             disallow_text_format: true,
+            centralized_errors: true,
             ..InstanceConfig::default()
         })
         .unwrap();

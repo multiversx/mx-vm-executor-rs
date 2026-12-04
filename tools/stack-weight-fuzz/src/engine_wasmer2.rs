@@ -60,7 +60,7 @@ impl Engine for Wasmer2 {
             let instance = executor
                 .new_instance(&wasm, &options())
                 .map_err(|e| e.to_string())?;
-            instance.call("run")?;
+            instance.call("run").map_err(|e| e.to_string())?;
             match used.get() {
                 0 => Err("the probe was never called".to_string()),
                 a => Ok(a),
@@ -83,7 +83,7 @@ impl Engine for Wasmer2 {
             let instance = new_executor(stack_model)?
                 .new_instance(&nesting.wasm, &options())
                 .map_err(|e| e.to_string())?;
-            instance.call("run")?;
+            instance.call("run").map_err(|e| e.to_string())?;
             if nesting.failed.get() {
                 return Err("a nested level failed".to_string());
             }
@@ -132,7 +132,7 @@ fn install_nested_hook(nesting: &Rc<Nesting>) {
                 e.new_instance(&nesting.wasm, &options())
                     .map_err(|e| e.to_string())
             })
-            .and_then(|i| i.call("run").map(|_| ()));
+            .and_then(|i| i.call("run").map_err(|e| e.to_string()));
         if ran.is_err() {
             nesting.failed.set(true);
         }

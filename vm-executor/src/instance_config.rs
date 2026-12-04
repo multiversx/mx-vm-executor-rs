@@ -48,30 +48,21 @@ pub struct InstanceConfig {
     /// deserialization) but before instantiation.
     pub disallow_start_function: bool,
 
-    /// When set, the executor rejects modules where a function type declares a
-    /// reference-typed (`funcref`, `externref`) parameter or result.
+    /// When set, the executor only accepts the value types `i32` and `i64`, wherever a value type
+    /// can be declared: function and import signatures, globals, locals, block results and typed
+    /// `select`. Everything else is refused, including types a later wasmparser adds. A block may
+    /// still have no result, but not a function type (multi-value). It also turns the SIMD
+    /// feature off in the engine.
     ///
-    /// Singlepass cannot compile such signatures: it panics (`todo!`) while
-    /// compiling them (wasmer #5309). The check therefore parses the type
-    /// section of the raw bytes and runs before compilation.
-    pub disallow_ref_params: bool,
-
-    /// When set, the executor rejects modules that declare the `v128` (SIMD) type anywhere
-    /// (function and import signatures, globals, locals, block types, typed `select`), and
-    /// turns the SIMD feature off in the engine.
+    /// The other types have no use in a contract (no float or SIMD opcode is on the opcode
+    /// whitelist), and only expose the compiler to code it does not handle: Singlepass panics on
+    /// reference-typed signatures (wasmer #5309) and on some `v128` declarations (an unused `v128`
+    /// signature compiles on x86_64 but panics on arm64), and floats are where architectures
+    /// differ most.
     ///
-    /// No SIMD opcode is allowed, but a module can declare the type without using one, and
-    /// Singlepass does not handle it: some declarations panic, and an unused `v128` signature
-    /// compiles on x86_64 but panics on arm64.
-    pub disallow_v128_declarations: bool,
-
-    /// When set, the executor rejects modules that declare the `f32` or `f64` type anywhere
-    /// (function and import signatures, globals, locals, block types, typed `select`).
-    ///
-    /// The float opcodes are not on the whitelist, so a declared float can never be computed
-    /// with. Like `v128`, such a declaration only exposes the compiler to types it does not need
-    /// (floats are also where architectures differ most).
-    pub disallow_float_declarations: bool,
+    /// When not set (the legacy behaviour), any value type that the validator accepts is
+    /// accepted.
+    pub value_type_whitelist: bool,
 
     /// When set, the executor only accepts modules in the binary format: bytes that do not start
     /// with the wasm magic and version 1 are rejected before anything else.
@@ -91,19 +82,37 @@ pub struct InstanceConfig {
     /// The model is generated code, selected by its version.
     pub stack_model_version: StackModelVersion,
 
-    /// When set, a module that fails to compile is refused with one fixed error,
-    /// [`COMPILATION_FAILED`], whatever the reason: a validation error, a refusal of a middleware
-    /// or of the code generator, a panic of the compiler. The details are only logged.
+    /// When set, the errors of the creation of an instance are the executor's own, and
+    /// deterministic:
     ///
-    /// Singlepass compiles the functions of a module in parallel, and when several fail, which
-    /// error it returns depends on the threads; the error text, which the host may pass on to
-    /// contracts, must not. When not set (the legacy behaviour), the compiler's error is returned
-    /// as it is, and a compiler panic is not caught. The checks that run before compiling (the
-    /// prepass) and instantiation are not affected: their errors are deterministic.
-    pub uniform_compile_error: bool,
+    /// * the prepass (the executor's own checks on the raw bytes) runs first, on bytes that
+    ///   nothing has read before: it refuses what it does not accept, whatever else is wrong with
+    ///   the module, and it fails closed on bytes it cannot parse;
+    /// * a module that fails to compile is refused with one fixed error, [`COMPILATION_FAILED`],
+    ///   whatever the reason: a validation error, a refusal of a middleware or of the code
+    ///   generator, a panic of the compiler. The details are only logged. Singlepass compiles the
+    ///   functions of a module in parallel, and when several fail, which error it returns depends
+    ///   on the threads; the error text, which the host may pass on to contracts, must not.
+    ///
+    /// When not set (the legacy behaviour), the errors are those of the released VM: the
+    /// validator of the compiler runs first, where there was no prepass, so a module that the
+    /// validator refuses gets the validator's error ("Validation error: ..."), and one that it
+    /// cannot parse its parse error, before any check of the prepass (the module is then
+    /// validated a second time, when it is compiled); the compiler's error is returned as it is,
+    /// and a compiler panic is not caught. The errors of the prepass and of instantiation are
+    /// deterministic either way.
+    pub centralized_errors: bool,
+
+    /// When set, the prepass refuses a module that imports anything other than functions (a
+    /// table, a memory, a global).
+    ///
+    /// When not set (the legacy behaviour), such a module gets to instantiation, which refuses it
+    /// anyway, since the import object only provides functions, with Wasmer's error ("Error while
+    /// importing ...: unknown import ..."), as in the released VM.
+    pub disallow_non_function_imports: bool,
 }
 
-/// The error of a module that fails to compile, with [`InstanceConfig::uniform_compile_error`].
+/// The error of a module that fails to compile, with [`InstanceConfig::centralized_errors`].
 pub const COMPILATION_FAILED: &str = "contract compilation failed";
 
 impl InstanceConfig {
@@ -124,12 +133,11 @@ impl InstanceConfig {
         out.extend_from_slice(&self.max_memory_grow.to_le_bytes());
         out.extend_from_slice(&self.max_memory_grow_delta.to_le_bytes());
         out.push(self.disallow_start_function as u8);
-        out.push(self.disallow_ref_params as u8);
-        out.push(self.disallow_v128_declarations as u8);
-        out.push(self.disallow_float_declarations as u8);
+        out.push(self.value_type_whitelist as u8);
         out.push(self.disallow_text_format as u8);
         out.extend_from_slice(&self.stack_model_version.to_u32().to_le_bytes());
-        out.push(self.uniform_compile_error as u8);
+        out.push(self.centralized_errors as u8);
+        out.push(self.disallow_non_function_imports as u8);
         out
     }
 }
@@ -145,12 +153,11 @@ impl Default for InstanceConfig {
             max_memory_grow: 0,
             max_memory_grow_delta: 0,
             disallow_start_function: false,
-            disallow_ref_params: false,
-            disallow_v128_declarations: false,
-            disallow_float_declarations: false,
+            value_type_whitelist: false,
             disallow_text_format: false,
             stack_model_version: StackModelVersion::Unconstrained,
-            uniform_compile_error: false,
+            centralized_errors: false,
+            disallow_non_function_imports: false,
         }
     }
 }

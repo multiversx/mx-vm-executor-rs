@@ -10,6 +10,7 @@
 mod common;
 
 use common::{assert_rejected, compile_under_every_opcode_version as compile};
+use multiversx_chain_vm_executor::CodedError;
 use multiversx_chain_vm_executor::{
     CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, MAX_BR_TABLE_TARGETS,
     MAX_DATA_SEGMENTS, MAX_FUNCTION_LOCALS, MAX_FUNCTION_NAME_LENGTH, MAX_FUNCTION_PARAMS,
@@ -108,7 +109,7 @@ fn compile_metered(wat: &str) -> Result<(), String> {
     executor
         .new_instance(&wasm, &options)
         .map(|_| ())
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.legacy_message())
 }
 
 fn with_function(signature: &str, body: &str) -> String {

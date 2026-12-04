@@ -24,7 +24,7 @@ version = "0.5.2"
 
 [dependencies.wasmer]
 git = "https://github.com/multiversx/wasmer"
-rev = "294849966131e5ae981d731b5212d97def2b95cf"
+rev = "7fb092d070b30b6428c20322120aace06f710445"
 default-features = false
 # No "wat": `Module::new` would assemble text behind the prepass. Text is handled before the
 # prepass instead (see `binary_module`), with the `wat` dependency below.
@@ -36,11 +36,16 @@ features = [
 
 [dependencies.wasmer-vm]
 git = "https://github.com/multiversx/wasmer"
-rev = "294849966131e5ae981d731b5212d97def2b95cf"
+rev = "7fb092d070b30b6428c20322120aace06f710445"
 
 [dependencies.wasmer-types]
 git = "https://github.com/multiversx/wasmer"
-rev = "294849966131e5ae981d731b5212d97def2b95cf"
+rev = "7fb092d070b30b6428c20322120aace06f710445"
+
+# For the kinds of link errors (`ImportError`), which `wasmer` does not re-export.
+[dependencies.wasmer-engine]
+git = "https://github.com/multiversx/wasmer"
+rev = "7fb092d070b30b6428c20322120aace06f710445"
 
 [dependencies.wasmparser]
 # Same fork and revision as the one used by the wasmer fork, so cargo unifies them.

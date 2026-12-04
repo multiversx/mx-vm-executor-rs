@@ -7,6 +7,7 @@
 //!
 //! On either failure the Go host falls back to compiling the contract again.
 
+use multiversx_chain_vm_executor::CodedError;
 use multiversx_chain_vm_executor::{
     CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, InstanceLegacy, OpcodeVersion,
     StackModelVersion, VMHooksLegacyDefault,
@@ -55,23 +56,9 @@ fn changed_configs() -> Vec<(&'static str, InstanceConfig)> {
             },
         ),
         (
-            "disallow_ref_params",
+            "value_type_whitelist",
             InstanceConfig {
-                disallow_ref_params: true,
-                ..base.clone()
-            },
-        ),
-        (
-            "disallow_float_declarations",
-            InstanceConfig {
-                disallow_float_declarations: true,
-                ..base.clone()
-            },
-        ),
-        (
-            "disallow_v128_declarations",
-            InstanceConfig {
-                disallow_v128_declarations: true,
+                value_type_whitelist: true,
                 ..base.clone()
             },
         ),
@@ -90,9 +77,16 @@ fn changed_configs() -> Vec<(&'static str, InstanceConfig)> {
             },
         ),
         (
-            "uniform_compile_error",
+            "centralized_errors",
             InstanceConfig {
-                uniform_compile_error: true,
+                centralized_errors: true,
+                ..base.clone()
+            },
+        ),
+        (
+            "disallow_non_function_imports",
+            InstanceConfig {
+                disallow_non_function_imports: true,
                 ..base.clone()
             },
         ),
@@ -158,16 +152,13 @@ fn load_from_cache(
 ) -> Result<Box<dyn InstanceLegacy>, String> {
     executor
         .new_instance_from_cache(cache_bytes, &COMPILATION_OPTIONS)
-        .map_err(|err| err.to_string())
+        .map_err(|err| err.legacy_message())
 }
 
 fn assert_err_contains<T>(result: Result<T, String>, expected: &str, context: &str) {
     match result {
         Ok(_) => panic!("{context}: expected an error containing {expected:?}"),
-        Err(err) => assert!(
-            err.contains(expected),
-            "{context}: unexpected error {err:?}"
-        ),
+        Err(err) => assert!(err.contains(expected), "{context}: unexpected error {err}"),
     }
 }
 
@@ -196,7 +187,11 @@ fn reset_fails_after_config_change() {
         let instance = new_instance(&executor);
 
         executor.set_instance_config(changed).unwrap();
-        assert_err_contains(instance.reset(), CONFIG_CHANGED, name);
+        assert_err_contains(
+            instance.reset().map_err(|err| err.legacy_message()),
+            CONFIG_CHANGED,
+            name,
+        );
 
         // equality, not history: setting the same config again makes the instance valid again
         executor.set_instance_config(base_config()).unwrap();
@@ -264,7 +259,11 @@ fn cached_instance_reset_fails_after_config_change() {
     let instance = load_from_cache(&executor, &cache_bytes).unwrap();
 
     executor.set_instance_config(changed).unwrap();
-    assert_err_contains(instance.reset(), CONFIG_CHANGED, name);
+    assert_err_contains(
+        instance.reset().map_err(|err| err.legacy_message()),
+        CONFIG_CHANGED,
+        name,
+    );
 }
 
 #[test]

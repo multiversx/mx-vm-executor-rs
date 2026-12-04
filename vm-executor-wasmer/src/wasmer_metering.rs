@@ -175,7 +175,7 @@ impl FunctionMiddleware for FunctionMetering {
         match cost {
             Cost::Illegal => {
                 return Err(MiddlewareError::new(
-                    "metering_middleware",
+                    crate::executor_interface::METERING_MIDDLEWARE,
                     format!("Unsupported operator: {operator:?}"),
                 ));
             }
@@ -238,22 +238,30 @@ impl FunctionMetering {
     }
 }
 
-pub(crate) fn set_points_limit(instance: &Instance, limit: u64) -> Result<(), String> {
+pub(crate) fn set_points_limit(
+    instance: &Instance,
+    limit: u64,
+) -> Result<(), crate::executor_interface::GlobalAccessError> {
     set_global_value_u64(instance, METERING_POINTS_LIMIT, limit)
 }
 
-pub(crate) fn set_points_used(instance: &Instance, points: u64) -> Result<(), String> {
+pub(crate) fn set_points_used(
+    instance: &Instance,
+    points: u64,
+) -> Result<(), crate::executor_interface::GlobalAccessError> {
     set_global_value_u64(instance, METERING_POINTS_USED, points)
 }
 
-pub(crate) fn get_points_used(instance: &Instance) -> Result<u64, String> {
+pub(crate) fn get_points_used(
+    instance: &Instance,
+) -> Result<u64, crate::executor_interface::GlobalAccessError> {
     get_global_value_u64(instance, METERING_POINTS_USED)
 }
 
 fn check_local_count_exceeded(count: u32) -> Result<(), MiddlewareError> {
     if count > MAX_LOCAL_COUNT {
         return Err(MiddlewareError::new(
-            "metering_middleware",
+            crate::executor_interface::METERING_MIDDLEWARE,
             format!("maximum number of locals({MAX_LOCAL_COUNT}) exceeded({count})"),
         ));
     }

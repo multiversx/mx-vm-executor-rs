@@ -9,7 +9,7 @@ pub enum FunctionLimit {
 }
 
 impl FunctionLimit {
-    fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             FunctionLimit::FrameWeight => "frame weight",
             FunctionLimit::ControlDepth => "control depth",

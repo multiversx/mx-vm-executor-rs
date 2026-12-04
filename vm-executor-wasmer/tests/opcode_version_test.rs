@@ -4,6 +4,7 @@
 //! ones are already rejected earlier, by the validator, under both versions (see
 //! `tail_calls_are_rejected_under_every_version`).
 
+use multiversx_chain_vm_executor::CodedError;
 use multiversx_chain_vm_executor::{
     CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, OpcodeVersion, VMHooksLegacyDefault,
 };
@@ -68,7 +69,7 @@ fn compile(executor: &WasmerExecutor, wat: &str) -> Result<(), String> {
     executor
         .new_instance(&wasm_bytes, &COMPILATION_OPTIONS)
         .map(|_| ())
-        .map_err(|err| err.to_string())
+        .map_err(|err| err.legacy_message())
 }
 
 #[test]
@@ -112,18 +113,38 @@ fn tail_call_modules() -> Vec<(&'static str, String)> {
 
 #[test]
 fn tail_calls_are_rejected_under_every_version() {
-    for (version, expected) in [
-        (OpcodeVersion::V1_0, "tail calls support is not enabled"),
-        (OpcodeVersion::V1_1, "Unsupported operator"),
+    // `V1_1` has no tail call opcode, so the whitelist of the prepass refuses them, when it runs
+    // first; otherwise the validator does, where tail calls are not enabled (with the fixed error
+    // of a failed compilation, under `centralized_errors`)
+    for (version, centralized_errors, expected) in [
+        (
+            OpcodeVersion::V1_0,
+            false,
+            "tail calls support is not enabled",
+        ),
+        (OpcodeVersion::V1_0, true, "contract compilation failed"),
+        (
+            OpcodeVersion::V1_1,
+            false,
+            "tail calls support is not enabled",
+        ),
+        (OpcodeVersion::V1_1, true, "Unsupported operator"),
     ] {
-        let executor = new_executor(version);
+        let mut executor = WasmerExecutor::new(Box::new(VMHooksLegacyDefault));
+        executor
+            .set_instance_config(InstanceConfig {
+                opcode_version: version,
+                centralized_errors,
+                ..InstanceConfig::default()
+            })
+            .unwrap();
         for (opcode, wat) in tail_call_modules() {
             let err = compile(&executor, &wat)
                 .err()
                 .unwrap_or_else(|| panic!("{opcode} accepted by {version:?}"));
             assert!(
                 err.contains(expected),
-                "{opcode} under {version:?}: unexpected error {err:?}"
+                "{opcode} under {version:?}, centralized_errors {centralized_errors}: unexpected error {err:?}"
             );
         }
     }
@@ -164,7 +185,7 @@ fn cache_from_before_opcode_version_change_is_rejected() {
         .unwrap_or_else(|| {
             panic!("{opcode}: an artifact compiled under V1_0 must not load under V1_1")
         })
-        .to_string();
+        .legacy_message();
     assert!(
         err.contains("different instance config"),
         "{opcode}: unexpected error {err:?}"
