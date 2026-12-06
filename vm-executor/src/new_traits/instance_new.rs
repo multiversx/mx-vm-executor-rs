@@ -1,6 +1,6 @@
 use std::fmt;
 
-use crate::{BreakpointValue, ExecutorError, VMHooksEarlyExit};
+use crate::{BreakpointValue, CallOptions, ExecutorError, VMHooksEarlyExit};
 
 pub enum InstanceCallResult {
     Ok,
@@ -41,7 +41,10 @@ pub trait InstanceStopHandle: Send + Sync + fmt::Debug {
 /// The new instance trait, only used for configuring & calling the wasmer instance.
 pub trait Instance {
     /// Calls an exported function of a WebAssembly instance by `name`.
-    fn call(&mut self, func_name: &str, points_limit: u64) -> InstanceCallResult;
+    ///
+    /// Everything that is per call arrives in `options`, and is applied before the function
+    /// runs, whatever the previous call or a reset left behind.
+    fn call(&mut self, func_name: &str, options: &CallOptions) -> InstanceCallResult;
 
     /// Checks that all public module functions (SC endpoints) have no arguments or results.
     fn check_signatures(&self) -> bool;

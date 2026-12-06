@@ -1,6 +1,6 @@
 use crate::WasmerInstance;
 use crate::executor_interface::{
-    CompilationOptions, Executor, ExecutorError, ExecutorRuntime, Instance, InstanceConfig,
+    CompilationOptionsLegacy, Executor, ExecutorError, ExecutorRuntime, Instance, InstanceConfig,
     VMHooksLegacy, VMHooksLegacyAdapter, check_missing_wasm,
 };
 use rc_new_cyclic_fallible::rc_new_cyclic_fallible;
@@ -15,6 +15,7 @@ use super::{WasmerExecutorError, WasmerProdInstance, WasmerProdInstanceState};
 /// Executor implementation that produces wasmer instances with correctly injected VM hooks from runtime.
 pub struct WasmerProdExecutor {
     runtime: Arc<dyn ExecutorRuntime>,
+    opcode_trace: bool,
 }
 
 impl fmt::Debug for WasmerProdExecutor {
@@ -25,7 +26,30 @@ impl fmt::Debug for WasmerProdExecutor {
 
 impl WasmerProdExecutor {
     pub fn new(runtime: Arc<dyn ExecutorRuntime>) -> Self {
-        WasmerProdExecutor { runtime }
+        WasmerProdExecutor {
+            runtime,
+            opcode_trace: false,
+        }
+    }
+
+    /// Compiles every instance this executor makes with the opcode tracer middleware, which logs
+    /// executed operators. Off by default. Debugging aid only; should be off in production.
+    ///
+    /// Instances loaded from cache are unaffected: the middlewares run at compile time, so an
+    /// artifact traces if and only if the instance it was cached from did.
+    pub fn with_opcode_trace(mut self, opcode_trace: bool) -> Self {
+        self.opcode_trace = opcode_trace;
+        self
+    }
+
+    /// The legacy instance takes its tracer flag and an initial gas limit at creation. The gas
+    /// limit is a placeholder: under the new traits it is set by every
+    /// [`Instance::call`](crate::executor_interface::Instance::call), from its `CallOptions`.
+    fn legacy_options(&self) -> CompilationOptionsLegacy {
+        CompilationOptionsLegacy {
+            gas_limit: 0,
+            opcode_trace: self.opcode_trace,
+        }
     }
 
     /// Builds an instance from either source.
@@ -56,22 +80,22 @@ impl WasmerProdExecutor {
 }
 
 /// The 2.2 instance wants the config behind a `Mutex`, which is how the legacy executor swaps
-/// it under a live executor. Nothing mutates it here: the config arrives per instance in the
-/// compilation options, so this is a private copy that no one else holds a handle to.
-fn private_instance_config(compilation_options: &CompilationOptions) -> Arc<Mutex<InstanceConfig>> {
-    Arc::new(Mutex::new((*compilation_options.instance_config).clone()))
+/// it under a live executor. Nothing mutates it here: the config arrives with each new
+/// instance, so this is a private copy that no one else holds a handle to.
+fn private_instance_config(instance_config: &InstanceConfig) -> Arc<Mutex<InstanceConfig>> {
+    Arc::new(Mutex::new(instance_config.clone()))
 }
 
 impl Executor for WasmerProdExecutor {
     fn new_instance(
         &self,
         wasm_bytes: &[u8],
-        compilation_options: &CompilationOptions,
+        instance_config: Arc<InstanceConfig>,
     ) -> Result<Box<dyn Instance>, ExecutorError> {
         check_missing_wasm(wasm_bytes)?;
 
-        let instance_config = private_instance_config(compilation_options);
-        let legacy = compilation_options.to_legacy();
+        let instance_config = private_instance_config(&instance_config);
+        let legacy = self.legacy_options();
         self.new_instance_with(|vm_hooks| {
             Ok(WasmerInstance::try_new_instance(
                 vm_hooks,
@@ -90,14 +114,14 @@ impl Executor for WasmerProdExecutor {
     fn new_instance_from_cache(
         &self,
         cache_bytes: &[u8],
-        compilation_options: &CompilationOptions,
+        instance_config: Arc<InstanceConfig>,
     ) -> Result<Box<dyn Instance>, ExecutorError> {
         if cache_bytes.is_empty() {
             return Err(WasmerExecutorError::EmptyCacheArtifact.into());
         }
 
-        let instance_config = private_instance_config(compilation_options);
-        let legacy = compilation_options.to_legacy();
+        let instance_config = private_instance_config(&instance_config);
+        let legacy = self.legacy_options();
         self.new_instance_with(|vm_hooks| {
             Ok(WasmerInstance::try_new_instance_from_cache(
                 vm_hooks,

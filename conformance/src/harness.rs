@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use multiversx_chain_vm_executor::{
-    CompilationOptions, Executor, ExecutorFactory, ExecutorFactoryArgs, ExecutorRuntimeDefault,
-    Instance, InstanceCallResult, InstanceConfig, OperatorCostTable,
+    CallOptions, Executor, ExecutorFactory, ExecutorFactoryArgs, ExecutorRuntimeDefault, Instance,
+    InstanceCallResult, InstanceConfig, OperatorCostTable,
 };
 
 pub(crate) const POINTS_LIMIT: u64 = 1_000_000;
@@ -38,19 +38,19 @@ impl<'a> Backend<'a> {
     pub(crate) fn instance_with(
         &self,
         wat: &str,
-        options: &CompilationOptions,
+        config: Arc<InstanceConfig>,
     ) -> Box<dyn Instance> {
         self.executor()
-            .new_instance(&wasm(wat), options)
+            .new_instance(&wasm(wat), config)
             .unwrap_or_else(|err| panic!("[{}] instance creation failed: {err}", self.name()))
     }
 
     pub(crate) fn instance(&self, wat: &str) -> Box<dyn Instance> {
-        self.instance_with(wat, &options())
+        self.instance_with(wat, config())
     }
 
     pub(crate) fn call_ok(&self, instance: &mut Box<dyn Instance>, func: &str) {
-        let result = instance.call(func, POINTS_LIMIT);
+        let result = instance.call(func, &call_options());
         if !matches!(result, InstanceCallResult::Ok) {
             panic!(
                 "[{}] expected {func} to succeed, got {}",
@@ -67,7 +67,12 @@ impl<'a> Backend<'a> {
     }
 }
 
-fn instance_config() -> InstanceConfig {
+/// The options every call in the suite runs under, unless a test is about the limit itself.
+pub(crate) fn call_options() -> CallOptions {
+    CallOptions::new(POINTS_LIMIT)
+}
+
+fn base_config() -> InstanceConfig {
     InstanceConfig {
         max_memory_grow: 10,
         max_memory_grow_delta: 10,
@@ -75,29 +80,23 @@ fn instance_config() -> InstanceConfig {
     }
 }
 
-pub(crate) fn options() -> CompilationOptions {
-    CompilationOptions {
-        instance_config: Arc::new(instance_config()),
-        ..Default::default()
-    }
+pub(crate) fn config() -> Arc<InstanceConfig> {
+    Arc::new(base_config())
 }
 
-/// Priced options. The default gas schedule is all zeros, which would make every gas
+/// A priced config. The default gas schedule is all zeros, which would make every gas
 /// assertion vacuously true.
-pub(crate) fn metered_options() -> CompilationOptions {
-    CompilationOptions {
-        instance_config: Arc::new(InstanceConfig {
-            operator_cost_table: OperatorCostTable {
-                opcode_globalset: 10,
-                opcode_globalget: 10,
-                opcode_i32add: 10,
-                opcode_i32const: 10,
-                ..Default::default()
-            },
-            ..instance_config()
-        }),
-        ..Default::default()
-    }
+pub(crate) fn metered_config() -> Arc<InstanceConfig> {
+    Arc::new(InstanceConfig {
+        operator_cost_table: OperatorCostTable {
+            opcode_globalset: 10,
+            opcode_globalget: 10,
+            opcode_i32add: 10,
+            opcode_i32const: 10,
+            ..Default::default()
+        },
+        ..base_config()
+    })
 }
 
 pub(crate) fn wasm(wat: &str) -> Vec<u8> {

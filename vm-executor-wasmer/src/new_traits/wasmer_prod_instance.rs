@@ -1,6 +1,6 @@
 use crate::executor_interface::{
-    BreakpointValue, BreakpointValueLegacy, ExecutorError, Instance, InstanceCallResult,
-    InstanceLegacy, InstanceRuntimeError, InstanceStopHandle,
+    BreakpointValue, BreakpointValueLegacy, CallOptions, ExecutorError, Instance,
+    InstanceCallResult, InstanceLegacy, InstanceRuntimeError, InstanceStopHandle,
 };
 use crate::wasmer_breakpoints::{
     BREAKPOINT_VALUE_HOST_REQUESTED_STOP, get_breakpoint_value, set_breakpoint_value,
@@ -56,12 +56,15 @@ impl InstanceStopHandle for WasmerProdStopHandle {
 }
 
 impl Instance for WasmerProdInstance {
-    fn call(&mut self, func_name: &str, points_limit: u64) -> InstanceCallResult {
+    fn call(&mut self, func_name: &str, options: &CallOptions) -> InstanceCallResult {
         if !self.inner_instance_ref.has_function(func_name) {
             return InstanceCallResult::FunctionNotFound;
         }
 
-        if let Err(err) = set_points_limit(&self.inner_instance_ref.wasmer_instance, points_limit) {
+        if let Err(err) = set_points_limit(
+            &self.inner_instance_ref.wasmer_instance,
+            options.points_limit,
+        ) {
             return InstanceCallResult::RuntimeError(
                 WasmerExecutorError::SetPointsLimit(err.into()).into(),
             );

@@ -5,9 +5,9 @@
 /// converted into this struct field by field. This struct is therefore free
 /// to change shape; the C ABI is defined by the mirror.
 ///
-/// For the newer executor interface, see
-/// [`CompilationOptions`](crate::CompilationOptions), which converts to this
-/// struct via `to_legacy`.
+/// The newer executor interface has no compilation options: the gas limit is per call, in
+/// [`CallOptions`](crate::CallOptions), and the opcode tracer is set on the executor, in
+/// [`ExecutorFactoryArgs`](crate::ExecutorFactoryArgs).
 ///
 /// The unmetered locals and the `memory.grow` limits are compiled into the instance, so they are
 /// part of [`InstanceConfig`](crate::InstanceConfig), not of these options. Gas metering and

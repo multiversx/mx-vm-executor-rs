@@ -3,7 +3,7 @@
 use multiversx_chain_vm_executor::ExecutorFactory;
 use multiversx_chain_vm_executor_conformance_macros::conformance_test;
 
-use crate::harness::{Backend, CONTRACT, metered_options, options, wasm};
+use crate::harness::{Backend, CONTRACT, config, metered_config, wasm};
 
 #[conformance_test]
 pub fn an_artifact_round_trips(factory: &dyn ExecutorFactory) {
@@ -27,7 +27,7 @@ pub fn an_artifact_round_trips(factory: &dyn ExecutorFactory) {
 
     let mut restored = backend
         .executor()
-        .new_instance_from_cache(&artifact, &options())
+        .new_instance_from_cache(&artifact, config())
         .unwrap_or_else(|err| panic!("[{}] restoring from cache failed: {err}", backend.name()));
 
     backend.call_ok(&mut restored, "doNothing");
@@ -45,7 +45,7 @@ pub fn a_restored_instance_is_metered_like_a_compiled_one(factory: &dyn Executor
     // artifact. If it were re-applied at instantiation, or looked up through state the
     // artifact does not carry, a restored instance would run for free.
     let backend = Backend::new(factory);
-    let mut compiled = backend.instance_with(CONTRACT, &metered_options());
+    let mut compiled = backend.instance_with(CONTRACT, metered_config());
     backend.call_ok(&mut compiled, "bump");
     let cost = compiled.get_points_used().unwrap();
     assert!(cost > 0);
@@ -53,7 +53,7 @@ pub fn a_restored_instance_is_metered_like_a_compiled_one(factory: &dyn Executor
     let artifact = compiled.cache().unwrap();
     let mut restored = backend
         .executor()
-        .new_instance_from_cache(&artifact, &metered_options())
+        .new_instance_from_cache(&artifact, metered_config())
         .unwrap_or_else(|err| panic!("[{}] restoring from cache failed: {err}", backend.name()));
 
     backend.call_ok(&mut restored, "bump");
@@ -71,7 +71,7 @@ pub fn bytes_that_are_not_an_artifact_are_refused(factory: &dyn ExecutorFactory)
     let backend = Backend::new(factory);
     let result = backend
         .executor()
-        .new_instance_from_cache(&wasm(CONTRACT), &options());
+        .new_instance_from_cache(&wasm(CONTRACT), config());
 
     assert!(
         result.is_err(),

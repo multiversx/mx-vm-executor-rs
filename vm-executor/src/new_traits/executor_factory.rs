@@ -8,22 +8,33 @@ use crate::{Executor, ExecutorError, ExecutorRuntime};
 /// once: there is nothing to set afterwards, and therefore no window in which an executor
 /// exists but is not yet usable.
 ///
-/// It holds one field today. Under the new traits, everything that used to be executor
-/// configuration — the opcode version, the gas costs, the memory limits — is compilation
-/// configuration, and travels per instance in [`crate::CompilationOptions`]. What is left is
-/// the one thing that really is constant for an executor's whole life: the host behind it.
+/// Under the new traits, everything that used to be executor configuration — the opcode
+/// version, the gas costs, the memory limits — is execution logic, and travels per instance in
+/// the [`crate::InstanceConfig`]. What is left here is constant for an executor's whole life
+/// and has no bearing on what a contract computes or costs: the host behind it, and debugging
+/// aids.
 pub struct ExecutorFactoryArgs {
     /// The host behind the executor: supplied once, never replaced.
     ///
     /// Shared rather than owned because every instance the executor makes reaches the host
     /// through it, and because the host usually has exactly one.
     pub runtime: Arc<dyn ExecutorRuntime>,
+
+    /// Compiles every instance with the opcode tracer middleware, which logs executed
+    /// operators. Debugging aid only; should be off in production.
+    ///
+    /// On the executor rather than in the [`crate::InstanceConfig`], because it changes
+    /// nothing a contract computes or is charged.
+    pub opcode_trace: bool,
 }
 
 impl ExecutorFactoryArgs {
-    /// The common case: a runtime and nothing else to decide.
+    /// The common case: a runtime, and no debugging aids.
     pub fn new(runtime: Arc<dyn ExecutorRuntime>) -> Self {
-        ExecutorFactoryArgs { runtime }
+        ExecutorFactoryArgs {
+            runtime,
+            opcode_trace: false,
+        }
     }
 }
 

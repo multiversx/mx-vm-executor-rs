@@ -4,10 +4,10 @@ use crate::{InstanceState, VMHooks, VMHooksDefault};
 
 /// The host behind an executor: one reference, for the executor's whole life.
 ///
-/// This is the only thing an executor needs from its host that is not in the wasm and not in
-/// the compilation options. It is supplied once, at executor construction, and never
-/// replaced — which is what lets an executor be configured at once and then treated as
-/// immutable.
+/// This is the only thing an executor needs from its host that is not in the wasm, the
+/// [`crate::InstanceConfig`] or the [`crate::CallOptions`]. It is supplied once, at executor
+/// construction, and never replaced — which is what lets an executor be configured at once and
+/// then treated as immutable.
 pub trait ExecutorRuntime: Send + Sync {
     /// Builds the VM hooks servicing one host call, around the instance state for that call,
     /// and lends them to `f` — which implementations must call exactly once.

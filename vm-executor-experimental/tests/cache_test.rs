@@ -8,8 +8,8 @@
 //! every other test here would still pass.
 
 use multiversx_chain_vm_executor::{
-    CompilationOptions, Executor, ExecutorError, ExecutorRuntimeDefault, Instance,
-    InstanceCallResult, InstanceConfig,
+    CallOptions, Executor, ExecutorError, ExecutorRuntimeDefault, Instance, InstanceCallResult,
+    InstanceConfig,
 };
 use multiversx_chain_vm_executor_wasmer_experimental::ExperimentalExecutor;
 use std::sync::Arc;
@@ -22,15 +22,12 @@ const NUM_LOCALS: usize = 20;
 /// Locals are the only priced opcode, so `points_used` after `init` is exactly
 /// `NUM_LOCALS * LOCAL_ALLOCATE_COST` — a number that is wrong in an obvious way if the
 /// metering middleware is missing (it would be 0) rather than merely different.
-fn metered_options() -> CompilationOptions {
-    CompilationOptions {
-        instance_config: Arc::new(InstanceConfig {
-            unmetered_locals: 0,
-            local_allocate_cost: LOCAL_ALLOCATE_COST,
-            ..Default::default()
-        }),
+fn metered_config() -> Arc<InstanceConfig> {
+    Arc::new(InstanceConfig {
+        unmetered_locals: 0,
+        local_allocate_cost: LOCAL_ALLOCATE_COST,
         ..Default::default()
-    }
+    })
 }
 
 fn metered_wasm() -> Vec<u8> {
@@ -67,23 +64,23 @@ fn executor() -> ExperimentalExecutor {
 
 fn call_init(instance: &mut Box<dyn Instance>) -> u64 {
     assert!(matches!(
-        instance.call("init", POINTS_LIMIT),
+        instance.call("init", &CallOptions::new(POINTS_LIMIT)),
         InstanceCallResult::Ok
     ));
     instance.get_points_used().unwrap()
 }
 
 fn from_cache(cache_bytes: &[u8]) -> Result<Box<dyn Instance>, ExecutorError> {
-    executor().new_instance_from_cache(cache_bytes, &metered_options())
+    executor().new_instance_from_cache(cache_bytes, metered_config())
 }
 
 /// The load-bearing one. Everything else here is a guard around it.
 #[test]
 fn cached_module_meters_identically() {
     let wasm = metered_wasm();
-    let options = metered_options();
+    let config = metered_config();
 
-    let mut compiled = executor().new_instance(&wasm, &options).unwrap();
+    let mut compiled = executor().new_instance(&wasm, config).unwrap();
     let compiled_points = call_init(&mut compiled);
 
     // Not merely "equal to itself": the expected value is derived from the gas schedule, so a
@@ -102,13 +99,13 @@ fn cached_module_meters_identically() {
 #[test]
 fn cached_module_keeps_its_endpoints_and_imports() {
     let wasm = imports_wasm();
-    let options = CompilationOptions::default();
+    let config = Arc::<InstanceConfig>::default();
 
-    let compiled = executor().new_instance(&wasm, &options).unwrap();
+    let compiled = executor().new_instance(&wasm, config.clone()).unwrap();
     let artifact = compiled.cache().unwrap();
 
     let restored = executor()
-        .new_instance_from_cache(&artifact, &options)
+        .new_instance_from_cache(&artifact, config)
         .unwrap();
 
     assert_eq!(
@@ -131,7 +128,7 @@ fn cached_module_keeps_its_endpoints_and_imports() {
 #[test]
 fn cached_module_starts_fresh_each_time() {
     let artifact = executor()
-        .new_instance(&metered_wasm(), &metered_options())
+        .new_instance(&metered_wasm(), metered_config())
         .unwrap()
         .cache()
         .unwrap();
@@ -142,7 +139,7 @@ fn cached_module_starts_fresh_each_time() {
     // Run one of them twice over, so "fresh" is a claim about the second instance rather than
     // about an artifact that has simply not been used yet.
     let first_points = call_init(&mut first);
-    let _ = first.call("init", POINTS_LIMIT);
+    let _ = first.call("init", &CallOptions::new(POINTS_LIMIT));
 
     assert_eq!(call_init(&mut second), first_points);
 }
@@ -152,7 +149,7 @@ fn cached_module_starts_fresh_each_time() {
 #[test]
 fn cached_module_can_be_cached_again() {
     let artifact = executor()
-        .new_instance(&metered_wasm(), &metered_options())
+        .new_instance(&metered_wasm(), metered_config())
         .unwrap()
         .cache()
         .unwrap();
@@ -172,7 +169,7 @@ fn cached_module_can_be_cached_again() {
 fn artifact_is_not_the_wasm() {
     let wasm = metered_wasm();
     let artifact = executor()
-        .new_instance(&wasm, &metered_options())
+        .new_instance(&wasm, metered_config())
         .unwrap()
         .cache()
         .unwrap();

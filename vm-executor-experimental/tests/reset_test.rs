@@ -17,8 +17,8 @@
 //! should be, and the assertion is on the call's outcome.
 
 use multiversx_chain_vm_executor::{
-    CompilationOptions, Executor, ExecutorRuntimeDefault, Instance, InstanceCallResult,
-    InstanceConfig, OperatorCostTable,
+    CallOptions, Executor, ExecutorRuntimeDefault, Instance, InstanceCallResult, InstanceConfig,
+    OperatorCostTable,
 };
 use multiversx_chain_vm_executor_wasmer_experimental::ExperimentalExecutor;
 use std::sync::Arc;
@@ -38,21 +38,18 @@ fn instance_config() -> InstanceConfig {
     }
 }
 
-fn options() -> CompilationOptions {
-    CompilationOptions {
-        instance_config: Arc::new(instance_config()),
-        ..Default::default()
-    }
+fn config() -> Arc<InstanceConfig> {
+    Arc::new(instance_config())
 }
 
 fn instance(wat: &str) -> Box<dyn Instance> {
     let wasm = wat2wasm(wat.as_bytes()).unwrap().into_owned();
-    executor().new_instance(&wasm, &options()).unwrap()
+    executor().new_instance(&wasm, config()).unwrap()
 }
 
 /// The contract's own assertion passed.
 fn call_ok(instance: &mut Box<dyn Instance>, func: &str) {
-    match instance.call(func, POINTS_LIMIT) {
+    match instance.call(func, &CallOptions::new(POINTS_LIMIT)) {
         InstanceCallResult::Ok => {}
         other => panic!("expected {func} to succeed, got {}", describe(&other)),
     }
@@ -60,7 +57,7 @@ fn call_ok(instance: &mut Box<dyn Instance>, func: &str) {
 
 /// The contract's own assertion failed, by trapping.
 fn call_traps(instance: &mut Box<dyn Instance>, func: &str) {
-    match instance.call(func, POINTS_LIMIT) {
+    match instance.call(func, &CallOptions::new(POINTS_LIMIT)) {
         InstanceCallResult::RuntimeError(_) => {}
         other => panic!("expected {func} to trap, got {}", describe(&other)),
     }
@@ -159,25 +156,22 @@ fn reset_restores_the_memory_length() {
     call_ok(&mut instance, "expect_one_page");
 }
 
-/// Priced options, since the default schedule is free and would make any gas assertion
+/// A priced config, since the default schedule is free and would make any gas assertion
 /// vacuous. `global.set` is what `bump` does, so that is the one opcode that needs a cost.
-fn metered_options() -> CompilationOptions {
-    CompilationOptions {
-        instance_config: Arc::new(InstanceConfig {
-            operator_cost_table: OperatorCostTable {
-                opcode_globalset: 10,
-                ..Default::default()
-            },
-            ..instance_config()
-        }),
-        ..Default::default()
-    }
+fn metered_config() -> Arc<InstanceConfig> {
+    Arc::new(InstanceConfig {
+        operator_cost_table: OperatorCostTable {
+            opcode_globalset: 10,
+            ..Default::default()
+        },
+        ..instance_config()
+    })
 }
 
 #[test]
 fn reset_clears_the_gas_counter() {
     let wasm = wat2wasm(COUNTER_WAT.as_bytes()).unwrap().into_owned();
-    let mut instance = executor().new_instance(&wasm, &metered_options()).unwrap();
+    let mut instance = executor().new_instance(&wasm, metered_config()).unwrap();
 
     call_ok(&mut instance, "bump");
     assert!(
@@ -230,13 +224,13 @@ fn reset_is_repeatable() {
 fn reset_works_on_an_instance_from_cache() {
     let wasm = wat2wasm(COUNTER_WAT.as_bytes()).unwrap().into_owned();
     let artifact = executor()
-        .new_instance(&wasm, &options())
+        .new_instance(&wasm, config())
         .unwrap()
         .cache()
         .unwrap();
 
     let mut instance = executor()
-        .new_instance_from_cache(&artifact, &options())
+        .new_instance_from_cache(&artifact, config())
         .unwrap();
 
     call_ok(&mut instance, "bump");

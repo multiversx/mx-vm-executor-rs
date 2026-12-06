@@ -9,7 +9,7 @@
 use multiversx_chain_vm_executor::ExecutorFactory;
 use multiversx_chain_vm_executor_conformance_macros::conformance_test;
 
-use crate::harness::{Backend, CONTRACT, metered_options};
+use crate::harness::{Backend, CONTRACT, metered_config};
 
 #[conformance_test]
 pub fn reset_clears_an_unexported_mutable_global(factory: &dyn ExecutorFactory) {
@@ -44,7 +44,7 @@ pub fn reset_restores_the_memory_image(factory: &dyn ExecutorFactory) {
 #[conformance_test]
 pub fn reset_clears_the_gas_counter(factory: &dyn ExecutorFactory) {
     let backend = Backend::new(factory);
-    let mut instance = backend.instance_with(CONTRACT, &metered_options());
+    let mut instance = backend.instance_with(CONTRACT, metered_config());
 
     backend.call_ok(&mut instance, "bump");
     assert!(instance.get_points_used().unwrap() > 0);

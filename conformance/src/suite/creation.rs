@@ -3,7 +3,7 @@
 use multiversx_chain_vm_executor::{ExecutorFactory, InstanceCallResult};
 use multiversx_chain_vm_executor_conformance_macros::conformance_test;
 
-use crate::harness::{Backend, CONTRACT, POINTS_LIMIT, describe, options};
+use crate::harness::{Backend, CONTRACT, call_options, config, describe};
 
 #[conformance_test]
 pub fn a_contract_compiles_and_runs(factory: &dyn ExecutorFactory) {
@@ -17,7 +17,7 @@ pub fn invalid_wasm_is_refused(factory: &dyn ExecutorFactory) {
     let backend = Backend::new(factory);
     let result = backend
         .executor()
-        .new_instance(b"this is not wasm", &options());
+        .new_instance(b"this is not wasm", config());
     assert!(
         result.is_err(),
         "[{}] arbitrary bytes were accepted as a module",
@@ -92,7 +92,7 @@ pub fn a_missing_function_is_not_an_error(factory: &dyn ExecutorFactory) {
     // Distinct from a trap on purpose: the host turns this into a return code, not a failure.
     assert!(
         matches!(
-            instance.call("noSuchFunction", POINTS_LIMIT),
+            instance.call("noSuchFunction", &call_options()),
             InstanceCallResult::FunctionNotFound
         ),
         "[{}] calling a missing function should report FunctionNotFound",
@@ -110,7 +110,7 @@ pub fn a_trap_is_reported_as_a_runtime_error(factory: &dyn ExecutorFactory) {
 
     let backend = Backend::new(factory);
     let mut instance = backend.instance(TRAPS);
-    let result = instance.call("boom", POINTS_LIMIT);
+    let result = instance.call("boom", &call_options());
 
     assert!(
         matches!(result, InstanceCallResult::RuntimeError(_)),

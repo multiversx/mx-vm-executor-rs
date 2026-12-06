@@ -106,6 +106,16 @@ mod gas {
     fn points_set_between_calls_count_toward_the_limit() {
         suite::points_set_between_calls_count_toward_the_limit(&factory());
     }
+
+    #[test]
+    fn a_lower_limit_on_a_later_call_applies() {
+        suite::a_lower_limit_on_a_later_call_applies(&factory());
+    }
+
+    #[test]
+    fn a_reset_does_not_restore_an_earlier_limit() {
+        suite::a_reset_does_not_restore_an_earlier_limit(&factory());
+    }
 }
 
 #[rustfmt::skip]

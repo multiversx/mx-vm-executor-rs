@@ -15,12 +15,12 @@ use std::{
 };
 
 use multiversx_chain_vm_executor::{
-    CompilationOptions, ExecutorFactory, Instance, InstanceCallResult, InstanceConfig,
-    InstanceStopHandle, OperatorCostTable,
+    CallOptions, ExecutorFactory, Instance, InstanceCallResult, InstanceConfig, InstanceStopHandle,
+    OperatorCostTable,
 };
 use multiversx_chain_vm_executor_conformance_macros::conformance_test;
 
-use crate::harness::{Backend, describe, options};
+use crate::harness::{Backend, config, describe};
 
 /// `forever` loops until something outside stops it. Every iteration costs gas, so that a
 /// stop that never lands ends the call with out-of-gas, eventually, instead of hanging the
@@ -41,17 +41,14 @@ const LOOPING_CONTRACT: &str = r#"
 /// test in seconds.
 const FOREVER_POINTS_LIMIT: u64 = 10_000_000_000;
 
-fn looping_options() -> CompilationOptions {
-    CompilationOptions {
-        instance_config: Arc::new(InstanceConfig {
-            operator_cost_table: OperatorCostTable {
-                opcode_i32const: 10,
-                ..Default::default()
-            },
-            ..(*options().instance_config).clone()
-        }),
-        ..options()
-    }
+fn looping_config() -> Arc<InstanceConfig> {
+    Arc::new(InstanceConfig {
+        operator_cost_table: OperatorCostTable {
+            opcode_i32const: 10,
+            ..Default::default()
+        },
+        ..(*config()).clone()
+    })
 }
 
 /// Calls `forever` while another thread keeps requesting a stop, until the call returns.
@@ -74,7 +71,7 @@ fn call_forever_while_stopping(
         }
     });
 
-    let result = instance.call("forever", FOREVER_POINTS_LIMIT);
+    let result = instance.call("forever", &CallOptions::new(FOREVER_POINTS_LIMIT));
 
     done.store(true, Ordering::Relaxed);
     stopper.join().expect("the stopping thread panicked");
@@ -85,7 +82,7 @@ fn call_forever_while_stopping(
 #[conformance_test]
 pub fn a_stop_request_ends_a_running_call(factory: &dyn ExecutorFactory) {
     let backend = Backend::new(factory);
-    let mut instance = backend.instance_with(LOOPING_CONTRACT, &looping_options());
+    let mut instance = backend.instance_with(LOOPING_CONTRACT, looping_config());
     let handle = instance.stop_handle();
 
     let result = call_forever_while_stopping(&mut instance, handle);
@@ -101,7 +98,7 @@ pub fn a_stop_request_ends_a_running_call(factory: &dyn ExecutorFactory) {
 #[conformance_test]
 pub fn a_stop_request_with_no_call_running_is_a_no_op(factory: &dyn ExecutorFactory) {
     let backend = Backend::new(factory);
-    let mut instance = backend.instance_with(LOOPING_CONTRACT, &looping_options());
+    let mut instance = backend.instance_with(LOOPING_CONTRACT, looping_config());
 
     // Nothing is running, so this must not linger and stop the next call.
     instance.stop_handle().request_stop();
@@ -112,7 +109,7 @@ pub fn a_stop_request_with_no_call_running_is_a_no_op(factory: &dyn ExecutorFact
 #[conformance_test]
 pub fn an_instance_runs_again_after_being_stopped(factory: &dyn ExecutorFactory) {
     let backend = Backend::new(factory);
-    let mut instance = backend.instance_with(LOOPING_CONTRACT, &looping_options());
+    let mut instance = backend.instance_with(LOOPING_CONTRACT, looping_config());
 
     let handle = instance.stop_handle();
     let result = call_forever_while_stopping(&mut instance, handle);
@@ -123,7 +120,15 @@ pub fn an_instance_runs_again_after_being_stopped(factory: &dyn ExecutorFactory)
         describe(&result)
     );
 
-    backend.call_ok(&mut instance, "doNothing");
+    // Under the same generous limit as the stopped call: the points it spent stay on the
+    // instance's counter, and how many that is depends on how quickly the stop landed.
+    let result = instance.call("doNothing", &CallOptions::new(FOREVER_POINTS_LIMIT));
+    assert!(
+        matches!(result, InstanceCallResult::Ok),
+        "[{}] expected doNothing to succeed, got {}",
+        backend.name(),
+        describe(&result)
+    );
 }
 
 #[conformance_test]
@@ -131,7 +136,7 @@ pub fn a_stop_handle_taken_before_a_reset_still_works(factory: &dyn ExecutorFact
     // Wasmer 7 rebuilds the store on reset, and an interrupter names one store: a handle that
     // kept pointing at the old one would silently stop nothing.
     let backend = Backend::new(factory);
-    let mut instance = backend.instance_with(LOOPING_CONTRACT, &looping_options());
+    let mut instance = backend.instance_with(LOOPING_CONTRACT, looping_config());
 
     let handle = instance.stop_handle();
     backend.reset(&mut instance);

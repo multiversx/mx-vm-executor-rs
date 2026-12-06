@@ -1,5 +1,5 @@
 mod breakpoint_value_new;
-mod compilation_options_new;
+mod call_options;
 mod executor_factory;
 mod executor_new;
 mod executor_runtime;
@@ -11,7 +11,7 @@ mod vm_hooks_legacy_adapter;
 mod vm_hooks_new;
 
 pub use breakpoint_value_new::{BreakpointValue, UnknownBreakpointValueError};
-pub use compilation_options_new::CompilationOptions;
+pub use call_options::CallOptions;
 pub use executor_factory::{ExecutorFactory, ExecutorFactoryArgs};
 pub use executor_new::Executor;
 pub use executor_runtime::{ExecutorRuntime, ExecutorRuntimeDefault, with_vm_hooks_once};

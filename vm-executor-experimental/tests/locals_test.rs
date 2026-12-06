@@ -1,5 +1,5 @@
 use multiversx_chain_vm_executor::{
-    CompilationOptions, ExecutorError, ExecutorRuntimeDefault, Instance, InstanceCallResult,
+    CallOptions, ExecutorError, ExecutorRuntimeDefault, Instance, InstanceCallResult,
     InstanceConfig, MAX_FUNCTION_LOCALS,
 };
 use multiversx_chain_vm_executor_wasmer_experimental::ExperimentalInstance;
@@ -22,7 +22,7 @@ fn try_instance(num_locals: usize) -> Result<Box<dyn Instance>, ExecutorError> {
     ExperimentalInstance::try_new_instance(
         Arc::new(ExecutorRuntimeDefault),
         &wasm_bytes,
-        &CompilationOptions::default(),
+        Arc::default(),
     )
     .map(|instance| Box::new(instance) as Box<dyn Instance>)
 }
@@ -48,23 +48,20 @@ fn points_used_with_locals(num_locals: usize, unmetered_locals: u32) -> u64 {
 
 fn points_used(wat: &str, unmetered_locals: u32) -> u64 {
     let wasm_bytes = wat2wasm(wat.as_bytes()).unwrap();
-    let options = CompilationOptions {
-        instance_config: Arc::new(InstanceConfig {
-            unmetered_locals,
-            local_allocate_cost: LOCAL_ALLOCATE_COST,
-            ..Default::default()
-        }),
+    let config = Arc::new(InstanceConfig {
+        unmetered_locals,
+        local_allocate_cost: LOCAL_ALLOCATE_COST,
         ..Default::default()
-    };
+    });
 
     let mut instance = ExperimentalInstance::try_new_instance(
         Arc::new(ExecutorRuntimeDefault),
         &wasm_bytes,
-        &options,
+        config,
     )
     .unwrap();
     assert!(matches!(
-        instance.call("init", POINTS_LIMIT),
+        instance.call("init", &CallOptions::new(POINTS_LIMIT)),
         InstanceCallResult::Ok
     ));
     instance.get_points_used().unwrap()

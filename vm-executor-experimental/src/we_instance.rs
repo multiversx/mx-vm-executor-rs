@@ -6,8 +6,8 @@ use crate::middlewares::{
 use crate::{we_imports::generate_import_object, we_vm_hooks::VMHooksWrapper};
 use log::trace;
 use multiversx_chain_vm_executor::{
-    BreakpointValue, CompilationOptions, ExecutorError, ExecutorRuntime, Instance,
-    InstanceCallResult, InstanceStopHandle, MAX_MEMORY_GROW_INSTRUCTIONS, MAX_MEMORY_PAGES,
+    BreakpointValue, CallOptions, ExecutorError, ExecutorRuntime, Instance, InstanceCallResult,
+    InstanceConfig, InstanceStopHandle, MAX_MEMORY_GROW_INSTRUCTIONS, MAX_MEMORY_PAGES,
     ServiceError, VMHooksEarlyExit,
 };
 use rc_new_cyclic_fallible::rc_new_cyclic_fallible;
@@ -181,23 +181,35 @@ fn prepare_wasmer_instance_inner(
 /// keeps its global indexes in a `Mutex<Option<..>>` filled in during compilation, so
 /// compiling a second contract through the same engine would overwrite the first one's. See
 /// `PLAN-rust-vm-caching.md`, 1.1.
-fn new_store(compilation_options: &CompilationOptions) -> Store {
+fn new_store(instance_config: &Arc<InstanceConfig>, opcode_trace: bool) -> Store {
     // Use Singlepass compiler with the default settings
     let mut compiler = Singlepass::default();
 
     // Push middlewares
-    push_middlewares(&mut compiler, compilation_options);
+    push_middlewares(&mut compiler, instance_config, opcode_trace);
 
     Store::new(compiler)
 }
 
 impl ExperimentalInstance {
+    /// Compiles and instantiates `wasm_bytes`, without the opcode tracer.
     pub fn try_new_instance(
         runtime: Arc<dyn ExecutorRuntime>,
         wasm_bytes: &[u8],
-        compilation_options: &CompilationOptions,
+        instance_config: Arc<InstanceConfig>,
     ) -> Result<Self, ExecutorError> {
-        let store = new_store(compilation_options);
+        Self::try_new_instance_traced(runtime, wasm_bytes, instance_config, false)
+    }
+
+    /// [`Self::try_new_instance`], with the opcode tracer when `opcode_trace` is set. Reached
+    /// through [`crate::ExperimentalExecutor::with_opcode_trace`].
+    pub(crate) fn try_new_instance_traced(
+        runtime: Arc<dyn ExecutorRuntime>,
+        wasm_bytes: &[u8],
+        instance_config: Arc<InstanceConfig>,
+        opcode_trace: bool,
+    ) -> Result<Self, ExecutorError> {
+        let store = new_store(&instance_config, opcode_trace);
 
         trace!("Compiling module ...");
         let module = Module::new(&store, wasm_bytes)?;
@@ -222,12 +234,15 @@ impl ExperimentalInstance {
     /// refuses on mismatch. So an upgrade invalidates a persisted cache loudly, as an error
     /// here, rather than silently — but a cache that outlives an upgrade still has to be
     /// keyed by Wasmer version or purged, because every entry in it will fail this way.
+    ///
+    /// Takes no tracer flag: the middlewares only run when a module is compiled, so whether a
+    /// cached module traces was settled when it was compiled.
     pub fn try_new_instance_from_cache(
         runtime: Arc<dyn ExecutorRuntime>,
         cache_bytes: &[u8],
-        compilation_options: &CompilationOptions,
+        instance_config: Arc<InstanceConfig>,
     ) -> Result<Self, ExecutorError> {
-        let store = new_store(compilation_options);
+        let store = new_store(&instance_config, false);
 
         trace!("Deserializing module ...");
         // SAFETY: see the trust note above — the caller vouches for the artifact's origin.
@@ -303,12 +318,15 @@ fn validate_memory(memory: &wasmer::Memory, store: &wasmer::Store) -> Result<(),
     Ok(())
 }
 
-fn push_middlewares(compiler: &mut Singlepass, compilation_options: &CompilationOptions) {
+fn push_middlewares(
+    compiler: &mut Singlepass,
+    instance_config: &Arc<InstanceConfig>,
+    opcode_trace: bool,
+) {
     // Create breakpoints middleware
     let breakpoints_middleware = Arc::new(Breakpoints::new());
 
     // Create opcode_control middleware
-    let instance_config = &compilation_options.instance_config;
     let opcode_control_middleware = Arc::new(OpcodeControl::new(
         MAX_MEMORY_GROW_INSTRUCTIONS,
         instance_config.max_memory_grow as usize,
@@ -337,7 +355,7 @@ fn push_middlewares(compiler: &mut Singlepass, compilation_options: &Compilation
     trace!("Adding breakpoints middleware ...");
     compiler.push_middleware(breakpoints_middleware);
 
-    if compilation_options.opcode_trace {
+    if opcode_trace {
         // Create opcode_tracer middleware
         let opcode_tracer_middleware = Arc::new(OpcodeTracer::new());
         trace!("Adding opcode_tracer middleware ...");
@@ -346,7 +364,7 @@ fn push_middlewares(compiler: &mut Singlepass, compilation_options: &Compilation
 }
 
 impl Instance for ExperimentalInstance {
-    fn call(&mut self, func_name: &str, points_limit: u64) -> InstanceCallResult {
+    fn call(&mut self, func_name: &str, options: &CallOptions) -> InstanceCallResult {
         trace!("Rust instance call: {func_name}");
 
         let Ok(func) = self.inner.wasmer_instance.exports.get_function(func_name) else {
@@ -356,7 +374,7 @@ impl Instance for ExperimentalInstance {
         if let Err(err) = set_points_limit(
             &self.inner.wasmer_instance,
             &mut self.wasmer_store,
-            points_limit,
+            options.points_limit,
         ) {
             return InstanceCallResult::RuntimeError(err);
         }

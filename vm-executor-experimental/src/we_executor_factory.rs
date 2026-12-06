@@ -8,7 +8,9 @@ pub struct ExperimentalExecutorFactory;
 
 impl ExecutorFactory for ExperimentalExecutorFactory {
     fn new_executor(&self, args: ExecutorFactoryArgs) -> Result<Box<dyn Executor>, ExecutorError> {
-        Ok(Box::new(ExperimentalExecutor::new(args.runtime)))
+        Ok(Box::new(
+            ExperimentalExecutor::new(args.runtime).with_opcode_trace(args.opcode_trace),
+        ))
     }
 
     fn backend_name(&self) -> &'static str {
