@@ -1,6 +1,9 @@
 use std::fmt;
 
-use crate::{BreakpointValue, CallOptions, ExecutorError, VMHooksEarlyExit};
+use crate::{
+    BreakpointValue, CallOptions, InstanceCacheError, InstanceResetError, InstanceRuntimeError,
+    VMHooksEarlyExit,
+};
 
 /// How a call to [`Instance::call`] ended.
 ///
@@ -17,8 +20,9 @@ pub enum InstanceCallResult {
 
     /// The call failed for a reason the contract did not choose and no limit explains: a wasm
     /// trap (`unreachable`, an out-of-bounds access, a division by zero), or a failure of the
-    /// executor itself, such as setting up the call.
-    RuntimeError(ExecutorError),
+    /// executor itself, such as setting up the call. A trap is
+    /// [`InstanceRuntimeError::CallFailed`].
+    RuntimeError(InstanceRuntimeError),
 
     /// A VM hook ended the call, and handed back why.
     ///
@@ -88,7 +92,7 @@ pub trait Instance {
     fn get_imported_function_names(&self) -> Vec<String>;
 
     /// Returns the number of points(gas) used by the given instance.
-    fn get_points_used(&mut self) -> Result<u64, ExecutorError>;
+    fn get_points_used(&mut self) -> Result<u64, InstanceRuntimeError>;
 
     /// Overwrites the number of points (gas) used by the given instance.
     ///
@@ -104,7 +108,7 @@ pub trait Instance {
     /// middleware compares against the limit on the next call.
     ///
     /// [`InstanceState::set_points_used`]: crate::InstanceState::set_points_used
-    fn set_points_used(&mut self, points: u64) -> Result<(), ExecutorError>;
+    fn set_points_used(&mut self, points: u64) -> Result<(), InstanceRuntimeError>;
 
     /// Returns the instance to the state it was in immediately after creation, so that it can
     /// serve another execution.
@@ -121,10 +125,10 @@ pub trait Instance {
     ///
     /// A backend that cannot offer this returns an error, and the host is expected to discard
     /// the instance and build a fresh one.
-    fn reset(&mut self) -> Result<(), ExecutorError>;
+    fn reset(&mut self) -> Result<(), InstanceResetError>;
 
     /// Caches an instance.
-    fn cache(&self) -> Result<Vec<u8>, ExecutorError>;
+    fn cache(&self) -> Result<Vec<u8>, InstanceCacheError>;
 
     /// Returns a handle that can stop a call on this instance from another thread.
     ///

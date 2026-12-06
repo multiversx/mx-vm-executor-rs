@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use crate::{Executor, ExecutorError, ExecutorRuntime};
+use crate::{Executor, ExecutorInitError, ExecutorRuntime};
 
 /// Everything an executor is constructed with.
 ///
@@ -48,7 +48,10 @@ impl ExecutorFactoryArgs {
 /// the caller not to know which type came back.
 pub trait ExecutorFactory {
     /// Builds an executor.
-    fn new_executor(&self, args: ExecutorFactoryArgs) -> Result<Box<dyn Executor>, ExecutorError>;
+    fn new_executor(
+        &self,
+        args: ExecutorFactoryArgs,
+    ) -> Result<Box<dyn Executor>, ExecutorInitError>;
 
     /// Which backend this factory produces, for test output and error messages.
     fn backend_name(&self) -> &'static str;

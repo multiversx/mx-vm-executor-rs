@@ -1,4 +1,6 @@
-use multiversx_chain_vm_executor::{Executor, ExecutorError, ExecutorFactory, ExecutorFactoryArgs};
+use multiversx_chain_vm_executor::{
+    Executor, ExecutorFactory, ExecutorFactoryArgs, ExecutorInitError,
+};
 
 use crate::ExperimentalExecutor;
 
@@ -7,7 +9,10 @@ use crate::ExperimentalExecutor;
 pub struct ExperimentalExecutorFactory;
 
 impl ExecutorFactory for ExperimentalExecutorFactory {
-    fn new_executor(&self, args: ExecutorFactoryArgs) -> Result<Box<dyn Executor>, ExecutorError> {
+    fn new_executor(
+        &self,
+        args: ExecutorFactoryArgs,
+    ) -> Result<Box<dyn Executor>, ExecutorInitError> {
         Ok(Box::new(
             ExperimentalExecutor::new(args.runtime).with_opcode_trace(args.opcode_trace),
         ))

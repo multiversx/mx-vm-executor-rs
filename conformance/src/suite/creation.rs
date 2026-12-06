@@ -1,6 +1,8 @@
 //! Creation and introspection.
 
-use multiversx_chain_vm_executor::{ExecutorFactory, InstanceCallResult};
+use multiversx_chain_vm_executor::{
+    ExecutorFactory, InstanceCallResult, InstanceCreationError, InstanceRuntimeError,
+};
 use multiversx_chain_vm_executor_conformance_macros::conformance_test;
 
 use crate::harness::{Backend, CONTRACT, call_options, config, describe};
@@ -23,6 +25,34 @@ pub fn invalid_wasm_is_refused(factory: &dyn ExecutorFactory) {
         "[{}] arbitrary bytes were accepted as a module",
         backend.name()
     );
+}
+
+/// Test frameworks put a `MISSING:{path}` placeholder where a wasm file could not be found.
+/// Every backend reports it as the contract not being available, rather than trying to compile
+/// it: a host that composes executors relies on that to try the next one.
+#[conformance_test]
+pub fn a_missing_contract_placeholder_is_not_available(factory: &dyn ExecutorFactory) {
+    let backend = Backend::new(factory);
+    let result = backend
+        .executor()
+        .new_instance(b"MISSING:\"contract.wasm\"", config());
+
+    match result {
+        Err(InstanceCreationError::ContractNotAvailable(message)) => assert_eq!(
+            message.0,
+            "Contract MISSING:\"contract.wasm\"",
+            "[{}] unexpected message",
+            backend.name()
+        ),
+        Err(err) => panic!(
+            "[{}] expected ContractNotAvailable, got {err}",
+            backend.name()
+        ),
+        Ok(_) => panic!(
+            "[{}] a placeholder was accepted as a module",
+            backend.name()
+        ),
+    }
 }
 
 #[conformance_test]
@@ -113,8 +143,11 @@ pub fn a_trap_is_reported_as_a_runtime_error(factory: &dyn ExecutorFactory) {
     let result = instance.call("boom", &call_options());
 
     assert!(
-        matches!(result, InstanceCallResult::RuntimeError(_)),
-        "[{}] expected a runtime error, got {}",
+        matches!(
+            result,
+            InstanceCallResult::RuntimeError(InstanceRuntimeError::CallFailed(_))
+        ),
+        "[{}] expected a failed call, got {}",
         backend.name(),
         describe(&result)
     );

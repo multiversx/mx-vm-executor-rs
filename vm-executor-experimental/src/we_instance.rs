@@ -1,14 +1,16 @@
-use crate::ExperimentalError;
 use crate::middlewares::{
     Breakpoints, Metering, OpcodeControl, OpcodeTracer, ProtectedGlobals, get_breakpoint_value,
     get_points_used, set_points_limit, set_points_used,
 };
-use crate::{we_imports::generate_import_object, we_vm_hooks::VMHooksWrapper};
+use crate::{
+    we_helpers::export_error, we_imports::generate_import_object, we_vm_hooks::VMHooksWrapper,
+};
 use log::trace;
 use multiversx_chain_vm_executor::{
-    BreakpointValue, CallOptions, ExecutorError, ExecutorRuntime, Instance, InstanceCallResult,
-    InstanceConfig, InstanceStopHandle, MAX_MEMORY_GROW_INSTRUCTIONS, MAX_MEMORY_PAGES,
-    ServiceError, VMHooksEarlyExit,
+    BreakpointValue, CallOptions, ExecutorRuntime, ForeignMessage, GlobalAccessError, Instance,
+    InstanceCacheError, InstanceCallResult, InstanceConfig, InstanceCreationError,
+    InstanceFromCacheError, InstanceResetError, InstanceRuntimeError, InstanceSetupError,
+    InstanceStopHandle, MAX_MEMORY_GROW_INSTRUCTIONS, MAX_MEMORY_PAGES, VMHooksEarlyExit,
 };
 use rc_new_cyclic_fallible::rc_new_cyclic_fallible;
 use std::{
@@ -127,12 +129,11 @@ pub struct ExperimentalInstanceInner {
 
 impl ExperimentalInstanceInner {
     /// The contract's memory, by the name recorded at instantiation.
-    pub fn get_memory_ref(&self) -> Result<&wasmer::Memory, String> {
-        let result = self.wasmer_instance.exports.get_memory(&self.memory_name);
-        match result {
-            Ok(memory) => Ok(memory),
-            Err(err) => Err(err.to_string()),
-        }
+    pub fn get_memory_ref(&self) -> Result<&wasmer::Memory, GlobalAccessError> {
+        self.wasmer_instance
+            .exports
+            .get_memory(&self.memory_name)
+            .map_err(|err| export_error(&self.memory_name, err))
     }
 }
 
@@ -141,7 +142,7 @@ fn prepare_wasmer_instance_inner(
     module: &Module,
     store: &mut Store,
     weak: &Weak<ExperimentalInstanceInner>,
-) -> Result<ExperimentalInstanceInner, ExecutorError> {
+) -> Result<ExperimentalInstanceInner, InstanceSetupError> {
     // Create an empty import object.
     trace!("Generating imports ...");
     let vm_hooks_wrapper = VMHooksWrapper {
@@ -151,7 +152,8 @@ fn prepare_wasmer_instance_inner(
     let import_object = generate_import_object(store, vm_hooks_wrapper);
 
     trace!("Instantiating WasmerInstance ...");
-    let wasmer_instance = wasmer::Instance::new(store, module, &import_object)?;
+    let wasmer_instance =
+        wasmer::Instance::new(store, module, &import_object).map_err(instantiation_error)?;
 
     // Check that there is exactly one memory in the smart contract, no more, no less
     let memories = get_memories(&wasmer_instance);
@@ -199,7 +201,7 @@ impl ExperimentalInstance {
         runtime: Arc<dyn ExecutorRuntime>,
         wasm_bytes: &[u8],
         instance_config: Arc<InstanceConfig>,
-    ) -> Result<Self, ExecutorError> {
+    ) -> Result<Self, InstanceCreationError> {
         Self::try_new_instance_traced(runtime, wasm_bytes, instance_config, false)
     }
 
@@ -210,13 +212,19 @@ impl ExperimentalInstance {
         wasm_bytes: &[u8],
         instance_config: Arc<InstanceConfig>,
         opcode_trace: bool,
-    ) -> Result<Self, ExecutorError> {
+    ) -> Result<Self, InstanceCreationError> {
         let store = new_store(&instance_config, opcode_trace);
 
         trace!("Compiling module ...");
-        let module = Module::new(&store, wasm_bytes)?;
+        let module = Module::new(&store, wasm_bytes).map_err(|err| {
+            if instance_config.centralized_errors {
+                InstanceCreationError::CompilationFailed
+            } else {
+                InstanceCreationError::Compilation(ForeignMessage::new(err))
+            }
+        })?;
 
-        Self::try_from_module(runtime, store, module)
+        Ok(Self::try_from_module(runtime, store, module)?)
     }
 
     /// Instantiates a module from a previously serialized artifact, skipping compilation.
@@ -243,14 +251,15 @@ impl ExperimentalInstance {
         runtime: Arc<dyn ExecutorRuntime>,
         cache_bytes: &[u8],
         instance_config: Arc<InstanceConfig>,
-    ) -> Result<Self, ExecutorError> {
+    ) -> Result<Self, InstanceFromCacheError> {
         let store = new_store(&instance_config, false);
 
         trace!("Deserializing module ...");
         // SAFETY: see the trust note above — the caller vouches for the artifact's origin.
-        let module = unsafe { Module::deserialize(&store, cache_bytes)? };
+        let module = unsafe { Module::deserialize(&store, cache_bytes) }
+            .map_err(|err| InstanceFromCacheError::CacheDeserialize(ForeignMessage::new(err)))?;
 
-        Self::try_from_module(runtime, store, module)
+        Ok(Self::try_from_module(runtime, store, module)?)
     }
 
     /// The half the two entry points share: everything after there is a `Module`.
@@ -258,7 +267,7 @@ impl ExperimentalInstance {
         runtime: Arc<dyn ExecutorRuntime>,
         mut store: Store,
         module: Module,
-    ) -> Result<Self, ExecutorError> {
+    ) -> Result<Self, InstanceSetupError> {
         let inner = rc_new_cyclic_fallible(|weak| {
             prepare_wasmer_instance_inner(runtime.clone(), &module, &mut store, weak)
         })?;
@@ -272,11 +281,29 @@ impl ExperimentalInstance {
         })
     }
 
-    fn get_breakpoint_value(&mut self) -> Result<BreakpointValue, ExecutorError> {
+    fn get_breakpoint_value(&mut self) -> Result<BreakpointValue, InstanceRuntimeError> {
         let value = get_breakpoint_value(&self.inner.wasmer_instance, &mut self.wasmer_store)?;
-        value
-            .try_into()
-            .map_err(|_| ExperimentalError::UnknownBreakpointValue(value).into())
+        value.try_into().map_err(|_| {
+            trace!("Unknown breakpoint value: {value}");
+            InstanceRuntimeError::UnknownBreakpointValue
+        })
+    }
+}
+
+/// The error of a failed instantiation: the link errors of imports are told apart, the message
+/// is Wasmer's in every case. The same split as the Wasmer 2.2 backend's.
+fn instantiation_error(error: wasmer::InstantiationError) -> InstanceSetupError {
+    use wasmer::{InstantiationError, LinkError};
+    use wasmer_types::ImportError;
+    let message = ForeignMessage::new(&error);
+    match error {
+        InstantiationError::Link(LinkError::Import(_, _, ImportError::UnknownImport(_))) => {
+            InstanceSetupError::UnknownImport(message)
+        }
+        InstantiationError::Link(LinkError::Import(_, _, ImportError::IncompatibleType(..))) => {
+            InstanceSetupError::IncompatibleImport(message)
+        }
+        _ => InstanceSetupError::Instantiation(message),
     }
 }
 
@@ -288,22 +315,21 @@ fn get_memories(wasmer_instance: &wasmer::Instance) -> Vec<(&String, &wasmer::Me
         .collect::<Vec<_>>()
 }
 
-fn validate_memories(memories: &[(&String, &wasmer::Memory)]) -> Result<(), ExecutorError> {
+fn validate_memories(memories: &[(&String, &wasmer::Memory)]) -> Result<(), InstanceSetupError> {
     if memories.is_empty() {
-        return Err(Box::new(ServiceError::new(
-            "no memory declared in smart contract",
-        )));
+        return Err(InstanceSetupError::NoMemory);
     }
     if memories.len() > 1 {
-        return Err(Box::new(ServiceError::new(
-            "more than one memory declared in smart contract",
-        )));
+        return Err(InstanceSetupError::MultipleMemories);
     }
 
     Ok(())
 }
 
-fn validate_memory(memory: &wasmer::Memory, store: &wasmer::Store) -> Result<(), ExecutorError> {
+fn validate_memory(
+    memory: &wasmer::Memory,
+    store: &wasmer::Store,
+) -> Result<(), InstanceSetupError> {
     let memory_type = memory.ty(store);
     let max_memory_pages = memory_type.maximum.unwrap_or(memory_type.minimum);
 
@@ -312,9 +338,7 @@ fn validate_memory(memory: &wasmer::Memory, store: &wasmer::Store) -> Result<(),
             "Memory size exceeds maximum allowed: {:#?} > {:#?}",
             max_memory_pages, MAX_MEMORY_PAGES_ALLOWED
         );
-        return Err(Box::new(ServiceError::new(
-            "memory size exceeds maximum allowed",
-        )));
+        return Err(InstanceSetupError::MemoryTooLarge);
     }
 
     Ok(())
@@ -378,7 +402,7 @@ impl Instance for ExperimentalInstance {
             &mut self.wasmer_store,
             options.points_limit,
         ) {
-            return InstanceCallResult::RuntimeError(err);
+            return InstanceCallResult::RuntimeError(err.into());
         }
 
         match func.call(&mut self.wasmer_store, &[]) {
@@ -405,9 +429,9 @@ impl Instance for ExperimentalInstance {
                         if breakpoint != BreakpointValue::None {
                             InstanceCallResult::Breakpoint(breakpoint)
                         } else {
-                            InstanceCallResult::RuntimeError(
-                                ExperimentalError::InstanceCall(other_error).into(),
-                            )
+                            InstanceCallResult::RuntimeError(InstanceRuntimeError::CallFailed(
+                                ForeignMessage::new(other_error),
+                            ))
                         }
                     }
                 }
@@ -461,12 +485,19 @@ impl Instance for ExperimentalInstance {
             .collect()
     }
 
-    fn get_points_used(&mut self) -> Result<u64, ExecutorError> {
-        get_points_used(&self.inner.wasmer_instance, &mut self.wasmer_store)
+    fn get_points_used(&mut self) -> Result<u64, InstanceRuntimeError> {
+        Ok(get_points_used(
+            &self.inner.wasmer_instance,
+            &mut self.wasmer_store,
+        )?)
     }
 
-    fn set_points_used(&mut self, points: u64) -> Result<(), ExecutorError> {
-        set_points_used(&self.inner.wasmer_instance, &mut self.wasmer_store, points)
+    fn set_points_used(&mut self, points: u64) -> Result<(), InstanceRuntimeError> {
+        Ok(set_points_used(
+            &self.inner.wasmer_instance,
+            &mut self.wasmer_store,
+            points,
+        )?)
     }
 
     /// Re-instantiates the module into a fresh store, in place.
@@ -492,7 +523,9 @@ impl Instance for ExperimentalInstance {
     ///
     /// On failure the instance is left untouched rather than half-rebuilt, since the new
     /// store and inner are only swapped in once both exist.
-    fn reset(&mut self) -> Result<(), ExecutorError> {
+    ///
+    /// A failure is [`InstanceResetError::Failed`], with the text of the instantiation error.
+    fn reset(&mut self) -> Result<(), InstanceResetError> {
         // Same engine, so the already-compiled module is still valid in the new store.
         let mut store = Store::new(self.wasmer_store.engine().clone());
 
@@ -500,7 +533,8 @@ impl Instance for ExperimentalInstance {
         let module = self.module.clone();
         let inner = rc_new_cyclic_fallible(|weak| {
             prepare_wasmer_instance_inner(runtime, &module, &mut store, weak)
-        })?;
+        })
+        .map_err(|err| InstanceResetError::Failed(ForeignMessage::new(err)))?;
 
         // Dropping the old store releases the old instance's memory and globals, and with
         // them the import object holding the previous `Weak` back-reference.
@@ -516,9 +550,12 @@ impl Instance for ExperimentalInstance {
         Ok(())
     }
 
-    fn cache(&self) -> Result<Vec<u8>, ExecutorError> {
+    fn cache(&self) -> Result<Vec<u8>, InstanceCacheError> {
         let module = self.inner.wasmer_instance.module();
-        Ok(module.serialize()?.to_vec())
+        let bytes = module
+            .serialize()
+            .map_err(|err| InstanceCacheError::Serialize(ForeignMessage::new(err)))?;
+        Ok(bytes.to_vec())
     }
 
     fn stop_handle(&self) -> Box<dyn InstanceStopHandle> {

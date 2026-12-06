@@ -1,11 +1,9 @@
-use multiversx_chain_vm_executor::ExecutorError;
+use multiversx_chain_vm_executor::{ForeignMessage, GlobalAccessError};
 use wasmer::{
-    AsStoreMut, ExportIndex, GlobalInit, GlobalType, Instance, Mutability, Type,
+    AsStoreMut, ExportError, ExportIndex, GlobalInit, GlobalType, Instance, Mutability, Type,
     wasmparser::Operator,
 };
 use wasmer_types::{GlobalIndex, ModuleInfo};
-
-use crate::ExperimentalError;
 
 /// Creates and exports a fresh mutable i64 global in the module and initializes it.
 pub(crate) fn create_i64_global_index(
@@ -55,19 +53,27 @@ pub(crate) fn is_control_flow_operator(operator: &Operator) -> bool {
     )
 }
 
+/// The error of looking up an export: a middleware's global, or the memory.
+pub(crate) fn export_error(name: &str, error: ExportError) -> GlobalAccessError {
+    match error {
+        ExportError::Missing(_) => GlobalAccessError::Missing {
+            name: name.to_string(),
+        },
+        ExportError::IncompatibleType => GlobalAccessError::IncompatibleType,
+    }
+}
+
 pub(crate) fn get_global_value_u64(
     instance: &Instance,
     store: &mut impl AsStoreMut,
     global_name: &'static str,
-) -> Result<u64, ExecutorError> {
+) -> Result<u64, GlobalAccessError> {
     let global = instance
         .exports
         .get_global(global_name)
-        .map_err(|err| ExperimentalError::GlobalAccess(global_name, err))?;
+        .map_err(|err| export_error(global_name, err))?;
     let value = global.get(store);
-    value
-        .try_into()
-        .map_err(|err| ExperimentalError::ParseGlobalValue(global_name, err).into())
+    value.try_into().map_err(|_| GlobalAccessError::NotI64)
 }
 
 pub(crate) fn set_global_value_u64(
@@ -75,12 +81,12 @@ pub(crate) fn set_global_value_u64(
     store: &mut impl AsStoreMut,
     global_name: &'static str,
     value: u64,
-) -> Result<(), ExecutorError> {
+) -> Result<(), GlobalAccessError> {
     let global = instance
         .exports
         .get_global(global_name)
-        .map_err(|err| ExperimentalError::GlobalAccess(global_name, err))?;
+        .map_err(|err| export_error(global_name, err))?;
     global
         .set(store, value.into())
-        .map_err(|err| ExperimentalError::SetGlobalValue(global_name, err).into())
+        .map_err(|err| GlobalAccessError::Set(ForeignMessage::new(err)))
 }

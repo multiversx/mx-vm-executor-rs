@@ -1,7 +1,8 @@
 use crate::WasmerInstance;
 use crate::executor_interface::{
-    CompilationOptionsLegacy, Executor, ExecutorError, ExecutorRuntime, Instance, InstanceConfig,
-    VMHooksLegacy, VMHooksLegacyAdapter, check_missing_wasm,
+    CompilationOptionsLegacy, Executor, ExecutorRuntime, Instance, InstanceConfig,
+    InstanceCreationError, InstanceFromCacheError, VMHooksLegacy, VMHooksLegacyAdapter,
+    check_missing_wasm,
 };
 use rc_new_cyclic_fallible::rc_new_cyclic_fallible;
 use std::{
@@ -10,7 +11,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use super::{WasmerExecutorError, WasmerProdInstance, WasmerProdInstanceState};
+use super::{WasmerProdInstance, WasmerProdInstanceState};
 
 /// Executor implementation that produces wasmer instances with correctly injected VM hooks from runtime.
 pub struct WasmerProdExecutor {
@@ -58,11 +59,11 @@ impl WasmerProdExecutor {
     ///
     /// The two paths differ only in how the `WasmerInstance` is constructed — compile, or
     /// deserialize — and everything around that is identical: the cyclic hook wiring and the
-    /// wrapper. So `build` is the one thing passed in.
-    fn new_instance_with(
+    /// wrapper. So `build` is the one thing passed in, and its error is the one returned.
+    fn new_instance_with<E>(
         &self,
-        build: impl FnOnce(Rc<dyn VMHooksLegacy>) -> Result<WasmerInstance, ExecutorError>,
-    ) -> Result<Box<dyn Instance>, ExecutorError> {
+        build: impl FnOnce(Rc<dyn VMHooksLegacy>) -> Result<WasmerInstance, E>,
+    ) -> Result<Box<dyn Instance>, E> {
         let inner_instance_ref = rc_new_cyclic_fallible(|weak| {
             // The legacy import object wants a hooks object for the instance's life, while
             // the runtime lends hooks per call; the adapter is the join. The hooks an
@@ -93,18 +94,13 @@ impl Executor for WasmerProdExecutor {
         &self,
         wasm_bytes: &[u8],
         instance_config: Arc<InstanceConfig>,
-    ) -> Result<Box<dyn Instance>, ExecutorError> {
+    ) -> Result<Box<dyn Instance>, InstanceCreationError> {
         check_missing_wasm(wasm_bytes)?;
 
         let instance_config = private_instance_config(&instance_config);
         let legacy = self.legacy_options();
         self.new_instance_with(|vm_hooks| {
-            Ok(WasmerInstance::try_new_instance(
-                vm_hooks,
-                instance_config,
-                wasm_bytes,
-                &legacy,
-            )?)
+            WasmerInstance::try_new_instance(vm_hooks, instance_config, wasm_bytes, &legacy)
         })
     }
 
@@ -117,20 +113,20 @@ impl Executor for WasmerProdExecutor {
         &self,
         cache_bytes: &[u8],
         instance_config: Arc<InstanceConfig>,
-    ) -> Result<Box<dyn Instance>, ExecutorError> {
+    ) -> Result<Box<dyn Instance>, InstanceFromCacheError> {
         if cache_bytes.is_empty() {
-            return Err(WasmerExecutorError::EmptyCacheArtifact.into());
+            return Err(InstanceFromCacheError::CacheArtifactEmpty);
         }
 
         let instance_config = private_instance_config(&instance_config);
         let legacy = self.legacy_options();
         self.new_instance_with(|vm_hooks| {
-            Ok(WasmerInstance::try_new_instance_from_cache(
+            WasmerInstance::try_new_instance_from_cache(
                 vm_hooks,
                 instance_config,
                 cache_bytes,
                 &legacy,
-            )?)
+            )
         })
     }
 }

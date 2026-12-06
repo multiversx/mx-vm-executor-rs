@@ -1,4 +1,6 @@
-use crate::executor_interface::{Executor, ExecutorError, ExecutorFactory, ExecutorFactoryArgs};
+use crate::executor_interface::{
+    Executor, ExecutorFactory, ExecutorFactoryArgs, ExecutorInitError,
+};
 
 use super::WasmerProdExecutor;
 
@@ -7,7 +9,10 @@ use super::WasmerProdExecutor;
 pub struct WasmerProdExecutorFactory;
 
 impl ExecutorFactory for WasmerProdExecutorFactory {
-    fn new_executor(&self, args: ExecutorFactoryArgs) -> Result<Box<dyn Executor>, ExecutorError> {
+    fn new_executor(
+        &self,
+        args: ExecutorFactoryArgs,
+    ) -> Result<Box<dyn Executor>, ExecutorInitError> {
         Ok(Box::new(
             WasmerProdExecutor::new(args.runtime).with_opcode_trace(args.opcode_trace),
         ))

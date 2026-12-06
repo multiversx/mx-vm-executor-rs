@@ -8,8 +8,8 @@
 //! every other test here would still pass.
 
 use multiversx_chain_vm_executor::{
-    CallOptions, Executor, ExecutorError, ExecutorRuntimeDefault, Instance, InstanceCallResult,
-    InstanceConfig,
+    CallOptions, Executor, ExecutorRuntimeDefault, Instance, InstanceCallResult, InstanceConfig,
+    InstanceFromCacheError,
 };
 use multiversx_chain_vm_executor_wasmer_experimental::ExperimentalExecutor;
 use std::sync::Arc;
@@ -70,7 +70,7 @@ fn call_init(instance: &mut Box<dyn Instance>) -> u64 {
     instance.get_points_used().unwrap()
 }
 
-fn from_cache(cache_bytes: &[u8]) -> Result<Box<dyn Instance>, ExecutorError> {
+fn from_cache(cache_bytes: &[u8]) -> Result<Box<dyn Instance>, InstanceFromCacheError> {
     executor().new_instance_from_cache(cache_bytes, metered_config())
 }
 
@@ -181,7 +181,7 @@ fn artifact_is_not_the_wasm() {
 #[test]
 fn empty_artifact_is_rejected() {
     let err = from_cache(&[]).err().unwrap();
-    assert!(err.to_string().contains("empty"), "unexpected error: {err}");
+    assert_eq!(err, InstanceFromCacheError::CacheArtifactEmpty);
 }
 
 /// Deserialization is unchecked in the sense that it does not *validate* the code, but it does
@@ -191,12 +191,18 @@ fn empty_artifact_is_rejected() {
 #[test]
 fn non_artifact_bytes_are_rejected() {
     let err = from_cache(b"not a wasmer artifact").err().unwrap();
-    assert!(!err.to_string().is_empty());
+    assert!(
+        matches!(err, InstanceFromCacheError::CacheDeserialize(_)),
+        "unexpected error: {err}"
+    );
 }
 
 /// The wasm itself is not an artifact. The two reach the executor through different entry
 /// points, so feeding one to the other has to fail rather than quietly work.
 #[test]
 fn wasm_bytes_are_not_a_valid_artifact() {
-    assert!(from_cache(&metered_wasm()).is_err());
+    assert!(matches!(
+        from_cache(&metered_wasm()),
+        Err(InstanceFromCacheError::CacheDeserialize(_))
+    ));
 }

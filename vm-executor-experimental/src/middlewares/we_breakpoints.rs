@@ -1,6 +1,6 @@
 use std::sync::Mutex;
 
-use multiversx_chain_vm_executor::ExecutorError;
+use multiversx_chain_vm_executor::GlobalAccessError;
 use wasmer::sys::{FunctionMiddleware, MiddlewareReaderState, ModuleMiddleware};
 use wasmer::wasmparser::Operator;
 use wasmer::{AsStoreMut, Instance, LocalFunctionIndex};
@@ -133,6 +133,6 @@ impl<'a> FunctionMiddleware<'a> for FunctionBreakpoints {
 pub(crate) fn get_breakpoint_value(
     instance: &Instance,
     store: &mut impl AsStoreMut,
-) -> Result<u64, ExecutorError> {
+) -> Result<u64, GlobalAccessError> {
     get_global_value_u64(instance, store, BREAKPOINT_VALUE)
 }

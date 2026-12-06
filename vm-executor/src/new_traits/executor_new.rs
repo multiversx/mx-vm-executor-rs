@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use crate::{ExecutorError, Instance, InstanceConfig};
+use crate::{Instance, InstanceConfig, InstanceCreationError, InstanceFromCacheError};
 
 /// Creates instances, and nothing else.
 ///
@@ -22,7 +22,7 @@ pub trait Executor {
         &self,
         wasm_bytes: &[u8],
         instance_config: Arc<InstanceConfig>,
-    ) -> Result<Box<dyn Instance>, ExecutorError>;
+    ) -> Result<Box<dyn Instance>, InstanceCreationError>;
 
     /// Instantiates a module serialized by [`Instance::cache`].
     ///
@@ -32,5 +32,5 @@ pub trait Executor {
         &self,
         cache_bytes: &[u8],
         instance_config: Arc<InstanceConfig>,
-    ) -> Result<Box<dyn Instance>, ExecutorError>;
+    ) -> Result<Box<dyn Instance>, InstanceFromCacheError>;
 }

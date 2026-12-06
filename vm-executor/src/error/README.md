@@ -61,6 +61,7 @@ Every short message (a setup error, 3xx, has one per operation it is part of):
 | 218 | `could not create wasmer instance: memory minimum over maximum` |
 | 230 | `could not create wasmer instance: compilation failed` |
 | 231 | `could not create wasmer instance: compiler error` |
+| 240 | `could not create wasmer instance: contract not available` |
 | 303 | `could not create wasmer instance: no memory` |
 | 301 | `could not create wasmer instance: config lock poisoned` |
 | 302 | `could not create wasmer instance: instantiation failed` |
@@ -78,11 +79,14 @@ Every short message (a setup error, 3xx, has one per operation it is part of):
 | 403 | `could not load cached wasmer instance: cache header corrupted` |
 | 404 | `could not load cached wasmer instance: cache config mismatch` |
 | 405 | `could not load cached wasmer instance: deserialization failed` |
+| 406 | `could not load cached wasmer instance: cache artifact empty` |
 | 302 | `could not load cached wasmer instance: instantiation failed` |
 | 501 | `wasmer instance runtime error: function not found` |
 | 502 | `wasmer instance runtime error: call failed` |
 | 503 | `wasmer instance runtime error: unknown breakpoint` |
 | 504 | `wasmer instance runtime error: memory grow failed` |
+| 505 | `wasmer instance runtime error: instance dropped` |
+| 506 | `wasmer instance runtime error: early exit not supported` |
 | 511 | `wasmer instance runtime error: missing export` |
 | 512 | `wasmer instance runtime error: incompatible export type` |
 | 513 | `wasmer instance runtime error: export value not i64` |
@@ -91,6 +95,10 @@ Every short message (a setup error, 3xx, has one per operation it is part of):
 | 522 | `wasmer instance runtime error: stack counter type mismatch` |
 | 523 | `wasmer instance runtime error: stack counter not i64` |
 | 524 | `wasmer instance runtime error: stack counter set failed` |
+| 531 | `wasmer instance runtime error: memory bad bounds` |
+| 532 | `wasmer instance runtime error: memory bad bounds (lower)` |
+| 533 | `wasmer instance runtime error: memory bad bounds (upper)` |
+| 534 | `wasmer instance runtime error: memory negative length` |
 | 601 | `could not reset wasmer instance: config lock poisoned` |
 | 602 | `could not reset wasmer instance: config changed` |
 | 603 | `could not reset wasmer instance: reset failed` |
@@ -98,13 +106,13 @@ Every short message (a setup error, 3xx, has one per operation it is part of):
 
 | Type | File | Returned by |
 |---|---|---|
-| `ExecutorInitError` | `executor_init_error.rs` | `ExecutorService::new_executor`, `ExecutorLegacy::set_vm_hooks_ptr`, `ExecutorLegacy::set_instance_config` |
-| `InstanceCreationError` | `instance_creation_error.rs` | `ExecutorLegacy::new_instance` |
-| `InstanceFromCacheError` | `instance_from_cache_error.rs` | `ExecutorLegacy::new_instance_from_cache` |
+| `ExecutorInitError` | `executor_init_error.rs` | `ExecutorService::new_executor`, `ExecutorLegacy::set_vm_hooks_ptr`, `ExecutorLegacy::set_instance_config`, `ExecutorFactory::new_executor` |
+| `InstanceCreationError` | `instance_creation_error.rs` | `ExecutorLegacy::new_instance`, `Executor::new_instance` |
+| `InstanceFromCacheError` | `instance_from_cache_error.rs` | `ExecutorLegacy::new_instance_from_cache`, `Executor::new_instance_from_cache` |
 | `InstanceSetupError` | `instance_setup_error.rs` | nested in both of the above: the steps they share (reading the config, instantiation, checks on the instance) |
-| `InstanceRuntimeError` | `instance_runtime_error.rs` | every fallible method of `InstanceLegacy` except `reset` and `cache` |
-| `InstanceResetError` | `instance_reset_error.rs` | `InstanceLegacy::reset` |
-| `InstanceCacheError` | `instance_cache_error.rs` | `InstanceLegacy::cache` |
+| `InstanceRuntimeError` | `instance_runtime_error.rs` | every fallible method of `InstanceLegacy` except `reset` and `cache`; in the new traits, `Instance::get_points_used` and `set_points_used`, `InstanceCallResult::RuntimeError`, and every method of `InstanceState` |
+| `InstanceResetError` | `instance_reset_error.rs` | `InstanceLegacy::reset`, `Instance::reset` |
+| `InstanceCacheError` | `instance_cache_error.rs` | `InstanceLegacy::cache`, `Instance::cache` |
 | `GlobalAccessError` | `global_access_error.rs` | nested in the other errors: access to the middlewares' globals and to the memory |
 | `ForeignMessage` | `foreign_message.rs` | nested: text that this crate does not control |
 
@@ -128,7 +136,13 @@ test pins every code):
 
 A `GlobalAccessError` takes a range of 10 in the range of the error that contains it: 311-314 in
 `InstanceSetupError::Global`, 511-514 in `InstanceRuntimeError::Global`, 521-524 in
-`InstanceRuntimeError::StackCounterReset`.
+`InstanceRuntimeError::StackCounterReset`. A `MemoryError` takes 531-534, in
+`InstanceRuntimeError::Memory`.
+
+Some variants are only reached through the new traits (`Executor`, `Instance`, `InstanceState`),
+never through the C API: `ContractNotAvailable` (240), `CacheArtifactEmpty` (406),
+`InstanceDropped` (505), `EarlyExitNotSupported` (506) and `Memory` (531-534). Their legacy
+message is not frozen by a released VM; it is pinned all the same.
 
 ## Open and closed errors
 
@@ -179,6 +193,12 @@ text. "Contract text" means that the contract's author chooses part of the messa
 | `CompilationFailed` | 230 | `contract compilation failed` | closed: any compilation failure or panic, when `centralized_errors` is on | yes |
 | `Compilation` | 231 | Wasmer's `CompileError`, when `centralized_errors` is off | **open**: text from the validator, a middleware or Singlepass | **no**: Singlepass compiles functions in parallel, so which error is reported depends on thread timing |
 
+### The host
+
+| Variant | Code | Message | Kind | Same on every node |
+|---|---|---|---|---|
+| `ContractNotAvailable` | 240 | `{message}`: the host has only a placeholder for the contract, e.g. `Contract MISSING:{path}` from `check_missing_wasm` | **open**: the host's text | not reached on nodes: only test hosts have placeholders |
+
 ### Shared steps
 
 | Variant | Code | Message | Kind | Same on every node |
@@ -197,6 +217,7 @@ even for the closed ones.
 | `CacheHeaderCorrupted` | 403 | `cached module header is corrupted` | closed | **no**: same reason |
 | `CacheConfigMismatch` | 404 | `cached module was compiled under a different instance config` | closed | **no**: same reason |
 | `CacheDeserialize` | 405 | Wasmer's `DeserializeError` | **open** | **no**: same reason |
+| `CacheArtifactEmpty` | 406 | `cache artifact is empty` | closed: the host passed no bytes, a bug of the host. New traits only | **no**: same reason |
 | `Setup` | 3xx | `{error}` (an `InstanceSetupError`, see below) | as the inner error | **no**: same reason |
 
 ## `InstanceSetupError`
@@ -227,6 +248,9 @@ the table. The legacy text is reported as is, with no prefix.
 | `StackCounterReset` | 521-524 | `stack counter cannot be reset: {error}` (a `GlobalAccessError`), at the start of a call | as the inner error | yes |
 | `UnknownBreakpointValue` | 503 | `unknown breakpoint` | closed | yes |
 | `MemoryGrow` | 504 | Wasmer's `MemoryError`, for example `The memory could not grow: current size {} pages, requested increase: {} pages` | **open** | **no** for the `Region` case, which includes the OS error from the allocation |
+| `Memory` | 531-534 | the Go VM's text, by `MemoryError`: `bad bounds` (531), `bad bounds (lower)` (532), `bad bounds (upper)` (533), `negative length` (534) | closed. New traits only: a hook's range outside the instance memory | yes |
+| `InstanceDropped` | 505 | `instance was dropped` | closed. New traits only: a hook reached for an instance that no longer exists | yes |
+| `EarlyExitNotSupported` | 506 | `early exit via breakpoint is only supported by the legacy Wasmer 2.2 backend` | closed. New traits only: the default of `InstanceState::handle_early_exit_legacy` | yes |
 
 ## `InstanceResetError`
 
@@ -269,9 +293,9 @@ single operation, these variants can produce the same text:
 - **`Malformed` versus `UnknownSection` and `ModuleLinkingSection`.** All three start with
   `malformed contract code: `. `Malformed` continues with wasmparser's text, which is not guaranteed
   to differ from our own.
-- **The open variants with no prefix.** `Compilation`, `CacheDeserialize`, `Instantiation`,
-  `GlobalAccessError::Set`, `CallFailed`, `MemoryGrow`, `InstanceResetError::Failed` and
-  `InstanceCacheError::Serialize` print the foreign text alone. In practice Wasmer's texts differ
+- **The open variants with no prefix.** `Compilation`, `ContractNotAvailable`,
+  `CacheDeserialize`, `Instantiation`, `GlobalAccessError::Set`, `CallFailed`, `MemoryGrow`,
+  `InstanceResetError::Failed` and `InstanceCacheError::Serialize` print the foreign text alone. In practice Wasmer's texts differ
   from each other and from ours, but nothing guarantees it.
 
 The same text also appears in two types: `InstanceConfigReadLock` is in both `InstanceSetupError`

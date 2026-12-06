@@ -1,6 +1,7 @@
-use crate::{ExperimentalError, ExperimentalInstance};
+use crate::ExperimentalInstance;
 use multiversx_chain_vm_executor::{
-    Executor, ExecutorError, ExecutorRuntime, Instance, InstanceConfig, check_missing_wasm,
+    Executor, ExecutorRuntime, Instance, InstanceConfig, InstanceCreationError,
+    InstanceFromCacheError, check_missing_wasm,
 };
 use std::{fmt, sync::Arc};
 
@@ -42,7 +43,7 @@ impl Executor for ExperimentalExecutor {
         &self,
         wasm_bytes: &[u8],
         instance_config: Arc<InstanceConfig>,
-    ) -> Result<Box<dyn Instance>, ExecutorError> {
+    ) -> Result<Box<dyn Instance>, InstanceCreationError> {
         check_missing_wasm(wasm_bytes)?;
 
         let instance = ExperimentalInstance::try_new_instance_traced(
@@ -59,9 +60,9 @@ impl Executor for ExperimentalExecutor {
         &self,
         cache_bytes: &[u8],
         instance_config: Arc<InstanceConfig>,
-    ) -> Result<Box<dyn Instance>, ExecutorError> {
+    ) -> Result<Box<dyn Instance>, InstanceFromCacheError> {
         if cache_bytes.is_empty() {
-            return Err(ExperimentalError::EmptyCacheArtifact.into());
+            return Err(InstanceFromCacheError::CacheArtifactEmpty);
         }
 
         let instance = ExperimentalInstance::try_new_instance_from_cache(

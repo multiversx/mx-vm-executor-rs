@@ -1,6 +1,7 @@
 use crate::executor_interface::{
-    BreakpointValue, BreakpointValueLegacy, CallOptions, ExecutorError, Instance,
-    InstanceCallResult, InstanceLegacy, InstanceRuntimeError, InstanceStopHandle,
+    BreakpointValue, BreakpointValueLegacy, CallOptions, Instance, InstanceCacheError,
+    InstanceCallResult, InstanceLegacy, InstanceResetError, InstanceRuntimeError,
+    InstanceStopHandle,
 };
 use crate::wasmer_breakpoints::{
     BREAKPOINT_VALUE_HOST_REQUESTED_STOP, get_breakpoint_value, set_breakpoint_value,
@@ -8,8 +9,6 @@ use crate::wasmer_breakpoints::{
 use crate::{WasmerInstance, wasmer_metering::set_points_limit};
 
 use std::{rc::Rc, sync::Mutex};
-
-use super::WasmerExecutorError;
 
 /// A Wasmer 2.2 instance, seen through the new [`Instance`] trait.
 ///
@@ -29,7 +28,7 @@ impl WasmerProdInstance {
 }
 
 fn wrap_runtime_error(err: InstanceRuntimeError) -> InstanceCallResult {
-    InstanceCallResult::RuntimeError(WasmerExecutorError::InstanceCall(err).into())
+    InstanceCallResult::RuntimeError(err)
 }
 
 /// Stops a 2.2 instance by writing its breakpoint global, which the breakpoints middleware
@@ -71,9 +70,7 @@ impl Instance for WasmerProdInstance {
             &self.inner_instance_ref.wasmer_instance,
             options.points_limit,
         ) {
-            return InstanceCallResult::RuntimeError(
-                WasmerExecutorError::SetPointsLimit(err.into()).into(),
-            );
+            return wrap_runtime_error(err.into());
         }
 
         // Clear the breakpoint global, so the instance is armed for this call rather than
@@ -150,28 +147,20 @@ impl Instance for WasmerProdInstance {
         self.inner_instance_ref.get_imported_function_names()
     }
 
-    fn get_points_used(&mut self) -> Result<u64, ExecutorError> {
-        self.inner_instance_ref
-            .get_points_used()
-            .map_err(|err| WasmerExecutorError::WrappedInstance(err).into())
+    fn get_points_used(&mut self) -> Result<u64, InstanceRuntimeError> {
+        self.inner_instance_ref.get_points_used()
     }
 
-    fn set_points_used(&mut self, points: u64) -> Result<(), ExecutorError> {
-        self.inner_instance_ref
-            .set_points_used(points)
-            .map_err(|err| WasmerExecutorError::WrappedInstance(err).into())
+    fn set_points_used(&mut self, points: u64) -> Result<(), InstanceRuntimeError> {
+        self.inner_instance_ref.set_points_used(points)
     }
 
-    fn reset(&mut self) -> Result<(), ExecutorError> {
-        self.inner_instance_ref
-            .reset()
-            .map_err(|err| WasmerExecutorError::WrappedInstanceReset(err).into())
+    fn reset(&mut self) -> Result<(), InstanceResetError> {
+        self.inner_instance_ref.reset()
     }
 
-    fn cache(&self) -> Result<Vec<u8>, ExecutorError> {
-        self.inner_instance_ref
-            .cache()
-            .map_err(|err| WasmerExecutorError::WrappedInstanceCache(err).into())
+    fn cache(&self) -> Result<Vec<u8>, InstanceCacheError> {
+        self.inner_instance_ref.cache()
     }
 
     fn stop_handle(&self) -> Box<dyn InstanceStopHandle> {

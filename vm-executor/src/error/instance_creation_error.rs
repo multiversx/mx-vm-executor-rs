@@ -147,6 +147,18 @@ pub enum InstanceCreationError {
     Compilation(ForeignMessage),
 
     // ---------------------------------------------------------------------------------------------
+    // The host
+    // ---------------------------------------------------------------------------------------------
+    /// OPEN: the host has no contract to give the executor, only a placeholder for it: a wasm
+    /// file a test names but that does not exist (see [`crate::check_missing_wasm`]), or a
+    /// contract that an executor of a test framework does not know. The message says which
+    /// contract, in the host's words.
+    ///
+    /// Never reached by the released VM, which always has the code. A host that composes
+    /// several executors matches on it to try the next one.
+    ContractNotAvailable(ForeignMessage),
+
+    // ---------------------------------------------------------------------------------------------
     // Instantiation and the checks on the instance
     // ---------------------------------------------------------------------------------------------
     /// `{error}`: reading the config, instantiation, and the checks on the instance.
@@ -162,7 +174,8 @@ impl InstanceCreationError {
             | Malformed(_)
             | OperatorNotAllowed { .. }
             | NoFrameWeights(_)
-            | Compilation(_) => false,
+            | Compilation(_)
+            | ContractNotAvailable(_) => false,
             Setup(error) => error.is_closed(),
             _ => true,
         }
@@ -252,6 +265,8 @@ impl InstanceCreationError {
             CompilationFailed => f.write_str(COMPILATION_FAILED),
             Compilation(message) => message.fmt(f),
 
+            ContractNotAvailable(message) => message.fmt(f),
+
             Setup(error) => error.fmt_legacy(f),
         }
     }
@@ -263,7 +278,8 @@ impl InstanceCreationError {
             WatConversion(message)
             | Malformed(message)
             | NoFrameWeights(message)
-            | Compilation(message) => Some(message.0.clone()),
+            | Compilation(message)
+            | ContractNotAvailable(message) => Some(message.0.clone()),
             UnknownSection { id } => Some(format!("id {id}")),
             OperatorNotAllowed { operator } => Some(operator.0.clone()),
             FunctionOverLimit {
@@ -313,6 +329,7 @@ impl CodedError for InstanceCreationError {
             NoFrameWeights(_) => ErrorCode::NoFrameWeights,
             CompilationFailed => ErrorCode::CompilationFailed,
             Compilation(_) => ErrorCode::Compilation,
+            ContractNotAvailable(_) => ErrorCode::ContractNotAvailable,
             Setup(error) => error.code(),
         }
     }
@@ -340,6 +357,7 @@ impl CodedError for InstanceCreationError {
             NoFrameWeights(_) => "stack model not applicable",
             CompilationFailed => "compilation failed",
             Compilation(_) => "compiler error",
+            ContractNotAvailable(_) => "contract not available",
             Setup(error) => error.reason(),
         };
         ShortMessage {
@@ -472,6 +490,10 @@ mod tests {
             (
                 Compilation(foreign("Validation error: x")),
                 "Validation error: x",
+            ),
+            (
+                ContractNotAvailable(foreign("Contract MISSING:x.wasm")),
+                "Contract MISSING:x.wasm",
             ),
             (
                 Setup(InstanceSetupError::NoMemory),

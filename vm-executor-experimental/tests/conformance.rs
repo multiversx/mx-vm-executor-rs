@@ -26,6 +26,11 @@ mod caching {
     }
 
     #[test]
+    fn an_empty_artifact_is_refused() {
+        suite::an_empty_artifact_is_refused(&factory());
+    }
+
+    #[test]
     fn bytes_that_are_not_an_artifact_are_refused() {
         suite::bytes_that_are_not_an_artifact_are_refused(&factory());
     }
@@ -44,6 +49,11 @@ mod creation {
     #[test]
     fn invalid_wasm_is_refused() {
         suite::invalid_wasm_is_refused(&factory());
+    }
+
+    #[test]
+    fn a_missing_contract_placeholder_is_not_available() {
+        suite::a_missing_contract_placeholder_is_not_available(&factory());
     }
 
     #[test]

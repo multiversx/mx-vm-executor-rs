@@ -3,7 +3,7 @@ use crate::we_helpers::{
     create_i64_global_index, get_global_value_u64, is_control_flow_operator, set_global_value_u64,
 };
 use multiversx_chain_vm_executor::OperatorCost;
-use multiversx_chain_vm_executor::{ExecutorError, InstanceConfig, MAX_FUNCTION_LOCALS};
+use multiversx_chain_vm_executor::{GlobalAccessError, InstanceConfig, MAX_FUNCTION_LOCALS};
 use std::sync::{Arc, Mutex};
 use wasmer::sys::{FunctionMiddleware, MiddlewareReaderState, ModuleMiddleware};
 use wasmer::wasmparser::{Operator, ValType};
@@ -189,7 +189,7 @@ impl<'a> FunctionMiddleware<'a> for FunctionMetering {
 pub(crate) fn get_points_limit(
     instance: &Instance,
     store: &mut impl AsStoreMut,
-) -> Result<u64, ExecutorError> {
+) -> Result<u64, GlobalAccessError> {
     get_global_value_u64(instance, store, METERING_POINTS_LIMIT)
 }
 
@@ -197,14 +197,14 @@ pub(crate) fn set_points_limit(
     instance: &Instance,
     store: &mut impl AsStoreMut,
     limit: u64,
-) -> Result<(), ExecutorError> {
+) -> Result<(), GlobalAccessError> {
     set_global_value_u64(instance, store, METERING_POINTS_LIMIT, limit)
 }
 
 pub(crate) fn get_points_used(
     instance: &Instance,
     store: &mut impl AsStoreMut,
-) -> Result<u64, ExecutorError> {
+) -> Result<u64, GlobalAccessError> {
     get_global_value_u64(instance, store, METERING_POINTS_USED)
 }
 
@@ -212,7 +212,7 @@ pub(crate) fn set_points_used(
     instance: &Instance,
     store: &mut impl AsStoreMut,
     points: u64,
-) -> Result<(), ExecutorError> {
+) -> Result<(), GlobalAccessError> {
     set_global_value_u64(instance, store, METERING_POINTS_USED, points)
 }
 

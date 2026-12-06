@@ -1,6 +1,6 @@
 use multiversx_chain_vm_executor::{
-    CallOptions, ExecutorError, ExecutorRuntimeDefault, Instance, InstanceCallResult,
-    InstanceConfig, MAX_FUNCTION_LOCALS,
+    CallOptions, ExecutorRuntimeDefault, Instance, InstanceCallResult, InstanceConfig,
+    InstanceCreationError, MAX_FUNCTION_LOCALS,
 };
 use multiversx_chain_vm_executor_wasmer_experimental::ExperimentalInstance;
 use std::sync::Arc;
@@ -16,7 +16,7 @@ fn wat_with_locals(num_locals: usize) -> String {
     )
 }
 
-fn try_instance(num_locals: usize) -> Result<Box<dyn Instance>, ExecutorError> {
+fn try_instance(num_locals: usize) -> Result<Box<dyn Instance>, InstanceCreationError> {
     let wat = wat_with_locals(num_locals);
     let wasm_bytes = wat2wasm(wat.as_bytes()).unwrap();
     ExperimentalInstance::try_new_instance(
@@ -34,7 +34,11 @@ fn deploy_maximum_locals_ok() {
 
 #[test]
 fn deploy_more_than_maximum_locals_fails() {
-    assert!(try_instance(MAX_FUNCTION_LOCALS as usize + 1).is_err());
+    // The metering middleware refuses it while compiling.
+    assert!(matches!(
+        try_instance(MAX_FUNCTION_LOCALS as usize + 1),
+        Err(InstanceCreationError::Compilation(_))
+    ));
 }
 
 const LOCAL_ALLOCATE_COST: u32 = 5;

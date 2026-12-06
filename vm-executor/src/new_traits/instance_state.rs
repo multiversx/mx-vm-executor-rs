@@ -1,31 +1,36 @@
-use crate::{ExecutorError, MemLength, MemPtr, ServiceError, VMHooksEarlyExit, clamped_load_len};
+use crate::{InstanceRuntimeError, MemLength, MemPtr, VMHooksEarlyExit, clamped_load_len};
 
 /// The interface through which VM hooks update the instance state.
 ///
 /// All accesses are validated by the executor, which is the only side that knows the real
 /// extent of the instance memory. The load and store methods are **strict**: a range that
-/// does not fit entirely inside the memory is rejected with a [`crate::MemoryError`]. The one
+/// does not fit entirely inside the memory is rejected with a [`crate::MemoryError`], as
+/// [`InstanceRuntimeError::Memory`]. The one
 /// exception is [`InstanceState::memory_load_clamped`], which reproduces the Go VM's
 /// historical truncating behaviour; see its documentation.
 pub trait InstanceState {
     /// Returns the number of points(gas) used by the given instance.
-    fn get_points_used(&mut self) -> Result<u64, ExecutorError>;
+    fn get_points_used(&mut self) -> Result<u64, InstanceRuntimeError>;
 
     /// Sets the number of points(gas) for the given instance.
-    fn set_points_used(&mut self, points: u64) -> Result<(), ExecutorError>;
+    fn set_points_used(&mut self, points: u64) -> Result<(), InstanceRuntimeError>;
 
     /// Gets the size in bytes of the instance memory.
-    fn memory_length(&self) -> Result<u64, ExecutorError>;
+    fn memory_length(&self) -> Result<u64, InstanceRuntimeError>;
 
     /// Grows the instance memory by the given number of pages (of 64Kb each).
     ///
     /// Returns the number of pages the memory had before growing.
-    fn memory_grow(&mut self, by_num_pages: u32) -> Result<u32, ExecutorError>;
+    fn memory_grow(&mut self, by_num_pages: u32) -> Result<u32, InstanceRuntimeError>;
 
     /// Loads data from instance memory into the given slice.
     ///
     /// The requested range must fit entirely inside the memory.
-    fn memory_load_to_slice(&self, mem_ptr: MemPtr, dest: &mut [u8]) -> Result<(), ExecutorError>;
+    fn memory_load_to_slice(
+        &self,
+        mem_ptr: MemPtr,
+        dest: &mut [u8],
+    ) -> Result<(), InstanceRuntimeError>;
 
     /// Copies data from instance memory to a new owned buffer.
     ///
@@ -34,12 +39,12 @@ pub trait InstanceState {
         &self,
         mem_ptr: MemPtr,
         mem_length: MemLength,
-    ) -> Result<Vec<u8>, ExecutorError>;
+    ) -> Result<Vec<u8>, InstanceRuntimeError>;
 
     /// Writes to instance memory.
     ///
     /// The requested range must fit entirely inside the memory.
-    fn memory_store(&self, mem_ptr: MemPtr, data: &[u8]) -> Result<(), ExecutorError>;
+    fn memory_store(&self, mem_ptr: MemPtr, data: &[u8]) -> Result<(), InstanceRuntimeError>;
 
     /// Copies data from instance memory to a new owned buffer, truncating the range at the
     /// end of the memory instead of rejecting it.
@@ -54,7 +59,7 @@ pub trait InstanceState {
         &self,
         mem_ptr: MemPtr,
         mem_length: MemLength,
-    ) -> Result<Vec<u8>, ExecutorError> {
+    ) -> Result<Vec<u8>, InstanceRuntimeError> {
         if mem_length == 0 {
             return Ok(Vec::new());
         }
@@ -82,10 +87,8 @@ pub trait InstanceState {
     fn handle_early_exit_legacy(
         &mut self,
         _early_exit: VMHooksEarlyExit,
-    ) -> Result<(), ExecutorError> {
-        Err(Box::new(ServiceError::new(
-            "early exit via breakpoint is only supported by the legacy Wasmer 2.2 backend",
-        )))
+    ) -> Result<(), InstanceRuntimeError> {
+        Err(InstanceRuntimeError::EarlyExitNotSupported)
     }
 }
 
@@ -99,23 +102,27 @@ pub trait InstanceState {
 ///
 /// `?Sized` so that `&mut dyn InstanceState` is covered, not merely `&mut ConcreteState`.
 impl<T: InstanceState + ?Sized> InstanceState for &mut T {
-    fn get_points_used(&mut self) -> Result<u64, ExecutorError> {
+    fn get_points_used(&mut self) -> Result<u64, InstanceRuntimeError> {
         (**self).get_points_used()
     }
 
-    fn set_points_used(&mut self, points: u64) -> Result<(), ExecutorError> {
+    fn set_points_used(&mut self, points: u64) -> Result<(), InstanceRuntimeError> {
         (**self).set_points_used(points)
     }
 
-    fn memory_length(&self) -> Result<u64, ExecutorError> {
+    fn memory_length(&self) -> Result<u64, InstanceRuntimeError> {
         (**self).memory_length()
     }
 
-    fn memory_grow(&mut self, by_num_pages: u32) -> Result<u32, ExecutorError> {
+    fn memory_grow(&mut self, by_num_pages: u32) -> Result<u32, InstanceRuntimeError> {
         (**self).memory_grow(by_num_pages)
     }
 
-    fn memory_load_to_slice(&self, mem_ptr: MemPtr, dest: &mut [u8]) -> Result<(), ExecutorError> {
+    fn memory_load_to_slice(
+        &self,
+        mem_ptr: MemPtr,
+        dest: &mut [u8],
+    ) -> Result<(), InstanceRuntimeError> {
         (**self).memory_load_to_slice(mem_ptr, dest)
     }
 
@@ -123,11 +130,11 @@ impl<T: InstanceState + ?Sized> InstanceState for &mut T {
         &self,
         mem_ptr: MemPtr,
         mem_length: MemLength,
-    ) -> Result<Vec<u8>, ExecutorError> {
+    ) -> Result<Vec<u8>, InstanceRuntimeError> {
         (**self).memory_load_owned(mem_ptr, mem_length)
     }
 
-    fn memory_store(&self, mem_ptr: MemPtr, data: &[u8]) -> Result<(), ExecutorError> {
+    fn memory_store(&self, mem_ptr: MemPtr, data: &[u8]) -> Result<(), InstanceRuntimeError> {
         (**self).memory_store(mem_ptr, data)
     }
 
@@ -137,7 +144,7 @@ impl<T: InstanceState + ?Sized> InstanceState for &mut T {
         &self,
         mem_ptr: MemPtr,
         mem_length: MemLength,
-    ) -> Result<Vec<u8>, ExecutorError> {
+    ) -> Result<Vec<u8>, InstanceRuntimeError> {
         (**self).memory_load_clamped(mem_ptr, mem_length)
     }
 
@@ -146,7 +153,7 @@ impl<T: InstanceState + ?Sized> InstanceState for &mut T {
     fn handle_early_exit_legacy(
         &mut self,
         early_exit: VMHooksEarlyExit,
-    ) -> Result<(), ExecutorError> {
+    ) -> Result<(), InstanceRuntimeError> {
         (**self).handle_early_exit_legacy(early_exit)
     }
 }

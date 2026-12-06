@@ -1,6 +1,6 @@
 //! Caching.
 
-use multiversx_chain_vm_executor::ExecutorFactory;
+use multiversx_chain_vm_executor::{ExecutorFactory, InstanceFromCacheError};
 use multiversx_chain_vm_executor_conformance_macros::conformance_test;
 
 use crate::harness::{Backend, CONTRACT, config, metered_config, wasm};
@@ -63,6 +63,24 @@ pub fn a_restored_instance_is_metered_like_a_compiled_one(factory: &dyn Executor
         cost,
         "[{}] a restored instance must cost the same as the one it came from",
         backend.name()
+    );
+}
+
+/// No instance serializes to nothing, so empty bytes are a bug of the host. Both backends catch
+/// it before the deserializer, with the same error.
+#[conformance_test]
+pub fn an_empty_artifact_is_refused(factory: &dyn ExecutorFactory) {
+    let backend = Backend::new(factory);
+    let result = backend.executor().new_instance_from_cache(&[], config());
+
+    assert!(
+        matches!(result, Err(InstanceFromCacheError::CacheArtifactEmpty)),
+        "[{}] expected CacheArtifactEmpty, got {}",
+        backend.name(),
+        match result {
+            Ok(_) => "an instance".to_string(),
+            Err(err) => err.to_string(),
+        }
     );
 }
 
