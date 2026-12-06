@@ -1,3 +1,10 @@
+//! The Wasmer 7 backend, implementing the new traits only.
+//!
+//! Used by the Rust VM. It does not yet apply all of the `InstanceConfig` rules that the
+//! Wasmer 2.2 backend does; the conformance suite covers what the two share.
+
+/// The compiler middlewares that instrument every module: metering, breakpoints, `memory.grow`
+/// control, protection of the instrumentation globals, and the optional opcode tracer.
 pub mod middlewares;
 mod we_error;
 mod we_helpers;

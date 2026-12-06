@@ -8,7 +8,11 @@ use crate::BreakpointValueLegacy;
 /// execution is intentionally halted early.
 #[derive(Debug, Clone)]
 pub struct VMHooksEarlyExit {
+    /// The reason, as one of the high-level VM's return codes: 0 for a legacy async call, 4
+    /// for an error the contract signalled, 5 for gas exhausted inside a hook, and so on.
     pub code: u64,
+
+    /// What the host wants reported along with the code. Empty when the code says it all.
     pub message: Cow<'static, str>,
 }
 
@@ -23,6 +27,7 @@ const CODE_USER_ERROR: u64 = 4;
 const CODE_OUT_OF_GAS: u64 = 5;
 
 impl VMHooksEarlyExit {
+    /// An early exit with `code` and no message.
     pub fn new(code: u64) -> Self {
         VMHooksEarlyExit {
             code,
@@ -30,11 +35,13 @@ impl VMHooksEarlyExit {
         }
     }
 
+    /// Attaches a fixed message, without allocating.
     pub fn with_const_message(mut self, message: &'static str) -> Self {
         self.message = Cow::Borrowed(message);
         self
     }
 
+    /// Attaches a message built at run time.
     pub fn with_message(mut self, message: String) -> Self {
         self.message = Cow::Owned(message);
         self

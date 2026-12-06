@@ -2,11 +2,36 @@ use std::fmt;
 
 use crate::{BreakpointValue, CallOptions, ExecutorError, VMHooksEarlyExit};
 
+/// How a call to [`Instance::call`] ended.
+///
+/// Not a `Result`, because only one outcome is plain success and the others are not all
+/// failures: an early exit can be the contract's intended way out (a legacy async call), and
+/// the host tells them apart by matching. The points spent stay on the instance whatever the
+/// outcome; read them with [`Instance::get_points_used`].
 pub enum InstanceCallResult {
+    /// The function ran to completion.
     Ok,
+
+    /// The instance exports no function by that name. Nothing ran, and no gas was spent.
     FunctionNotFound,
+
+    /// The call failed for a reason the contract did not choose and no limit explains: a wasm
+    /// trap (`unreachable`, an out-of-bounds access, a division by zero), or a failure of the
+    /// executor itself, such as setting up the call.
     RuntimeError(ExecutorError),
+
+    /// A VM hook ended the call, and handed back why.
+    ///
+    /// Raised by the host, not by the executor: a hook decides to stop the contract (it
+    /// signalled an error, ran out of gas inside the hook, made a legacy async call) and the
+    /// executor carries the reason back unchanged. Whether that is a failure is the host's to
+    /// say, from [`VMHooksEarlyExit::code`].
     VMHooksEarlyExit(VMHooksEarlyExit),
+
+    /// One of the executor's own limits stopped the call: gas, memory growth, or stack depth.
+    ///
+    /// Never [`BreakpointValue::None`]: a call that stopped without a breakpoint set is
+    /// reported as a [`InstanceCallResult::RuntimeError`].
     Breakpoint(BreakpointValue),
 
     /// The host asked for the call to stop, through an [`InstanceStopHandle`].

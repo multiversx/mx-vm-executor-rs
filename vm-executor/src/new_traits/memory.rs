@@ -23,6 +23,7 @@ pub enum MemoryError {
 }
 
 impl MemoryError {
+    /// The error text, identical to the Go VM's for the same condition.
     pub fn message(self) -> &'static str {
         match self {
             MemoryError::BadBounds => "bad bounds",

@@ -16,6 +16,7 @@ pub struct CallOptions {
 }
 
 impl CallOptions {
+    /// Options for a call that stops once the instance's points used exceed `points_limit`.
     pub fn new(points_limit: u64) -> Self {
         CallOptions { points_limit }
     }

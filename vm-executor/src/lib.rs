@@ -1,6 +1,14 @@
+//! The interface between a MultiversX VM and the WebAssembly engine that runs its contracts.
+//!
+//! Two generations of it live side by side. The legacy one (`ExecutorLegacy`, `InstanceLegacy`,
+//! `VMHooksLegacy`) is what the Go VM drives through the C API. The new traits (`Executor`,
+//! `Instance`, `VMHooks`, `ExecutorRuntime`) are what both backends implement in Rust, and what
+//! the conformance suite is written against.
+
 mod breakpoint_value;
 mod compilation_options;
 mod contract_limits;
+/// The VM hook (EI) declarations of each VM version, for checking a contract's imports.
 pub mod ei;
 mod error;
 mod executor;

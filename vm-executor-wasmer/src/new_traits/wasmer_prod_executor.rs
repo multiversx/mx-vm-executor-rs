@@ -25,6 +25,8 @@ impl fmt::Debug for WasmerProdExecutor {
 }
 
 impl WasmerProdExecutor {
+    /// An executor whose instances reach the host through `runtime`. No opcode tracer, unless
+    /// [`Self::with_opcode_trace`] is called.
     pub fn new(runtime: Arc<dyn ExecutorRuntime>) -> Self {
         WasmerProdExecutor {
             runtime,

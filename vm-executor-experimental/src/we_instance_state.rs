@@ -7,8 +7,16 @@ use std::rc::Rc;
 use std::rc::Weak;
 use wasmer::{MemoryView, Pages, StoreMut};
 
+/// What a VM hook sees of the Wasmer 7 instance it was called from: memory and gas.
+///
+/// Built per hook call, around the store the call is running in; it cannot outlive the call.
 pub struct ExperimentalInstanceState<'s> {
+    /// The instance. A `Weak`, because the state is reached from the instance's own import
+    /// object, and an `Rc` there would keep the instance alive forever.
     pub wasmer_inner: Weak<ExperimentalInstanceInner>,
+
+    /// The store, lent by Wasmer for the duration of the hook call. Every access to memory and
+    /// globals goes through it.
     pub store_mut: &'s mut StoreMut<'s>,
 }
 

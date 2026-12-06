@@ -10,6 +10,9 @@ use wasmer_types::{MiddlewareError, ModuleInfo};
 
 use super::MiddlewareWithProtectedGlobals;
 
+/// Rejects modules that write to the globals the other middlewares rely on (the points
+/// counter, the breakpoint, the `memory.grow` state), so that a contract cannot reset its own
+/// gas or clear its own breakpoint.
 #[derive(Debug)]
 pub struct ProtectedGlobals {
     protected_middlewares: Vec<Arc<dyn MiddlewareWithProtectedGlobals>>,

@@ -24,6 +24,10 @@ struct OpcodeControlGlobalIndexes {
     operand_backup_global_index: GlobalIndex,
 }
 
+/// Limits `memory.grow`, three ways: how many of the instruction a module may contain (checked
+/// at compile time: the module is rejected), how many may run since the instance was created or
+/// reset, and how many pages one may add. A breach at run time stops the call with
+/// [`BreakpointValue::MemoryLimit`](multiversx_chain_vm_executor::BreakpointValue::MemoryLimit).
 #[derive(Debug)]
 pub struct OpcodeControl {
     total_memory_grow_count: Arc<Mutex<usize>>,
@@ -51,6 +55,10 @@ impl OpcodeControl {
         }
     }
 
+    /// The global counting the `memory.grow` instructions run since the instance was created
+    /// or reset.
+    ///
+    /// Panics if called before the module is compiled: the global is created then.
     pub fn get_memory_grow_count_global_index(&self) -> GlobalIndex {
         self.global_indexes
             .lock()
@@ -60,6 +68,9 @@ impl OpcodeControl {
             .memory_grow_count_global_index
     }
 
+    /// The global that holds the `memory.grow` operand while it is checked.
+    ///
+    /// Panics if called before the module is compiled: the global is created then.
     pub fn get_operand_backup_global_index(&self) -> GlobalIndex {
         self.global_indexes
             .lock()

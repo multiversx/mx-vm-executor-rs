@@ -25,10 +25,12 @@ pub enum BreakpointValue {
 }
 
 impl BreakpointValue {
+    /// The value as stored in the breakpoint global.
     pub fn as_u64(self) -> u64 {
         self as u64
     }
 
+    /// The same breakpoint in the legacy enum, which also carries the values hooks set.
     pub fn to_legacy(self) -> BreakpointValueLegacy {
         match self {
             BreakpointValue::None => BreakpointValueLegacy::None,
@@ -39,6 +41,7 @@ impl BreakpointValue {
     }
 }
 
+/// The breakpoint global held a value that is not a [`BreakpointValue`].
 #[derive(Debug)]
 pub struct UnknownBreakpointValueError;
 

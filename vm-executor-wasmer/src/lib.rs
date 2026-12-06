@@ -1,3 +1,10 @@
+//! The Wasmer 2.2 backend: the executor the Go VM runs in production.
+//!
+//! It implements the legacy interface, which the C API exposes, and the new traits on top of
+//! it, in [`new_traits`].
+
+/// The new-traits implementation (`Executor`, `Instance`, `InstanceState`), as an adapter over
+/// the legacy [`WasmerInstance`].
 pub mod new_traits;
 mod wasmer_breakpoints;
 mod wasmer_executor;

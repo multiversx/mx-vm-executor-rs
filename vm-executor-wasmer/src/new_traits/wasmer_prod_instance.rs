@@ -11,12 +11,18 @@ use std::{rc::Rc, sync::Mutex};
 
 use super::WasmerExecutorError;
 
+/// A Wasmer 2.2 instance, seen through the new [`Instance`] trait.
+///
+/// A thin wrapper: the legacy [`WasmerInstance`] does the work, and this maps its results and
+/// errors to the new ones. The instance's hooks reach it through a `Weak`, in
+/// [`super::WasmerProdInstanceState`], so this wrapper is what keeps it alive.
 #[derive(Clone)]
 pub struct WasmerProdInstance {
     inner_instance_ref: Rc<WasmerInstance>,
 }
 
 impl WasmerProdInstance {
+    /// Wraps a legacy instance.
     pub fn new(inner_instance_ref: Rc<WasmerInstance>) -> Self {
         WasmerProdInstance { inner_instance_ref }
     }

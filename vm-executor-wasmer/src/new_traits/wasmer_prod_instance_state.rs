@@ -7,12 +7,17 @@ use std::rc::{Rc, Weak};
 
 use super::WasmerExecutorError;
 
+/// What a VM hook sees of the Wasmer 2.2 instance it was called from: memory and gas.
+///
+/// Holds a `Weak`, not an `Rc`: the state lives in the instance's own import object, and an
+/// `Rc` there would keep the instance alive forever. Cloned per hook call, which is cheap.
 #[derive(Clone)]
 pub struct WasmerProdInstanceState {
     inner_instance_ref: Weak<WasmerInstance>,
 }
 
 impl WasmerProdInstanceState {
+    /// The state of the instance behind `inner_instance_ref`.
     pub fn new(inner_instance_ref: Weak<WasmerInstance>) -> Self {
         WasmerProdInstanceState { inner_instance_ref }
     }

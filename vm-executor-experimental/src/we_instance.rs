@@ -54,7 +54,7 @@ fn store_interrupter(_store: &Store) -> Interrupter {
 ///
 /// A store, an instance inside that store, and the two things a rebuild needs: the compiled
 /// module and the runtime the imports are built from. The store is *per instance*, not per
-/// executor — see [`new_store`] for why the metering middleware forces that — so this struct
+/// executor — see `new_store` for why the metering middleware forces that — so this struct
 /// is the whole of one contract's world: its memory, its globals, its tables, and the engine
 /// its code was compiled by.
 ///
@@ -114,6 +114,7 @@ pub struct ExperimentalInstance {
 /// the import object has to be built before the instance it belongs to exists, so the back
 /// reference has to go through something tied by `rc_new_cyclic_fallible`.
 pub struct ExperimentalInstanceInner {
+    /// The Wasmer instance itself.
     pub wasmer_instance: wasmer::Instance,
 
     /// The export name of the contract's single memory, resolved once at instantiation.
@@ -125,6 +126,7 @@ pub struct ExperimentalInstanceInner {
 }
 
 impl ExperimentalInstanceInner {
+    /// The contract's memory, by the name recorded at instantiation.
     pub fn get_memory_ref(&self) -> Result<&wasmer::Memory, String> {
         let result = self.wasmer_instance.exports.get_memory(&self.memory_name);
         match result {
