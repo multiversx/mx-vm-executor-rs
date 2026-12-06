@@ -25,7 +25,7 @@ fn options() -> CompilationOptionsLegacy {
     }
 }
 
-fn opcode_cost() -> OperatorCostTable {
+fn operator_cost_table() -> OperatorCostTable {
     OperatorCostTable {
         opcode_block: OPCODE_COST,
         opcode_br: OPCODE_COST,
@@ -51,7 +51,7 @@ fn new_instance(wat: &str, version: StackModelVersion) -> Result<Box<dyn Instanc
     let mut executor = WasmerExecutor::new(Box::new(VMHooksLegacyDefault));
     executor
         .set_instance_config(InstanceConfig {
-            opcode_cost: opcode_cost(),
+            operator_cost_table: operator_cost_table(),
             local_allocate_cost: OPCODE_COST,
             stack_model_version: version,
             unmetered_locals: 100,
@@ -264,7 +264,7 @@ fn the_limit_compiled_in_survives_the_cache() {
     let mut executor = WasmerExecutor::new(Box::new(VMHooksLegacyDefault));
     executor
         .set_instance_config(InstanceConfig {
-            opcode_cost: opcode_cost(),
+            operator_cost_table: operator_cost_table(),
             local_allocate_cost: OPCODE_COST,
             stack_model_version: StackModelVersion::V1_0,
             ..InstanceConfig::default()

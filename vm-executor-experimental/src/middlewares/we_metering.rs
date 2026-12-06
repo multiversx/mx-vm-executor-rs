@@ -1,4 +1,4 @@
-use super::{BREAKPOINT_VALUE_OUT_OF_GAS, Breakpoints, get_opcode_cost};
+use super::{BREAKPOINT_VALUE_OUT_OF_GAS, Breakpoints, get_operator_cost};
 use crate::we_helpers::{
     create_i64_global_index, get_global_value_u64, is_control_flow_operator, set_global_value_u64,
 };
@@ -161,7 +161,7 @@ impl<'a> FunctionMiddleware<'a> for FunctionMetering {
         // Get the cost of the current operator, and add it to the accumulator.
         // This needs to be done before the metering logic, to prevent operators like `Call` from escaping metering in some
         // corner cases.
-        let cost = get_opcode_cost(&operator, &self.instance_config);
+        let cost = get_operator_cost(&operator, &self.instance_config);
         match cost {
             OperatorCost::Illegal => {
                 return Err(MiddlewareError::new(

@@ -44,7 +44,7 @@ const FOREVER_POINTS_LIMIT: u64 = 10_000_000_000;
 fn looping_options() -> CompilationOptions {
     CompilationOptions {
         instance_config: Arc::new(InstanceConfig {
-            opcode_cost: OperatorCostTable {
+            operator_cost_table: OperatorCostTable {
                 opcode_i32const: 10,
                 ..Default::default()
             },

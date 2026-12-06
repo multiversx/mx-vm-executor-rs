@@ -32,7 +32,7 @@ const CACHE_CONFIG_MISMATCH: &str = "different instance config";
 
 fn base_config() -> InstanceConfig {
     let mut config = InstanceConfig::default();
-    config.opcode_cost.opcode_i32add = 3;
+    config.operator_cost_table.opcode_i32add = 3;
     config.local_allocate_cost = 5;
     config
 }
@@ -118,9 +118,9 @@ fn changed_configs() -> Vec<(&'static str, InstanceConfig)> {
                 ..base.clone()
             },
         ),
-        ("opcode_cost (opcode cost)", {
+        ("operator_cost_table (opcode cost)", {
             let mut config = base.clone();
-            config.opcode_cost.opcode_i32add += 1;
+            config.operator_cost_table.opcode_i32add += 1;
             config
         }),
         (

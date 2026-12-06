@@ -164,7 +164,7 @@ fn reset_restores_the_memory_length() {
 fn metered_options() -> CompilationOptions {
     CompilationOptions {
         instance_config: Arc::new(InstanceConfig {
-            opcode_cost: OperatorCostTable {
+            operator_cost_table: OperatorCostTable {
                 opcode_globalset: 10,
                 ..Default::default()
             },

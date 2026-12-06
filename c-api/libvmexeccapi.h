@@ -410,7 +410,7 @@ typedef struct vm_exec_compilation_options_t {
  * the general-purpose struct is free to change shape without touching the C
  * ABI, and vice versa.
  */
-typedef struct vm_exec_opcode_cost_t {
+typedef struct vm_exec_operator_cost_table_t {
   uint32_t opcode_block;
   uint32_t opcode_br;
   uint32_t opcode_brif;
@@ -533,7 +533,7 @@ typedef struct vm_exec_opcode_cost_t {
   uint32_t opcode_typedselect;
   uint32_t opcode_unreachable;
   uint32_t opcode_unwind;
-} vm_exec_opcode_cost_t;
+} vm_exec_operator_cost_table_t;
 
 /**
  * FFI-safe mirror of `InstanceConfig`.
@@ -548,7 +548,7 @@ typedef struct vm_exec_opcode_cost_t {
  */
 typedef struct vm_exec_instance_config_t {
   uint32_t opcode_version;
-  struct vm_exec_opcode_cost_t opcode_cost;
+  struct vm_exec_operator_cost_table_t operator_cost_table;
   bool meter_locals_per_function;
   uint32_t unmetered_locals;
   uint32_t local_allocate_cost;

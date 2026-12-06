@@ -87,7 +87,7 @@ pub(crate) fn options() -> CompilationOptions {
 pub(crate) fn metered_options() -> CompilationOptions {
     CompilationOptions {
         instance_config: Arc::new(InstanceConfig {
-            opcode_cost: OperatorCostTable {
+            operator_cost_table: OperatorCostTable {
                 opcode_globalset: 10,
                 opcode_globalget: 10,
                 opcode_i32add: 10,

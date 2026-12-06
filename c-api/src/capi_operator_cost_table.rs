@@ -13,7 +13,7 @@ use multiversx_chain_vm_executor::OperatorCostTable;
 /// ABI, and vice versa.
 #[allow(non_camel_case_types)]
 #[repr(C)]
-pub struct vm_exec_opcode_cost_t {
+pub struct vm_exec_operator_cost_table_t {
     pub opcode_block: u32,
     pub opcode_br: u32,
     pub opcode_brif: u32,
@@ -138,7 +138,7 @@ pub struct vm_exec_opcode_cost_t {
     pub opcode_unwind: u32,
 }
 
-impl vm_exec_opcode_cost_t {
+impl vm_exec_operator_cost_table_t {
     pub(crate) fn to_operator_cost_table(&self) -> OperatorCostTable {
         OperatorCostTable {
             opcode_block: self.opcode_block,

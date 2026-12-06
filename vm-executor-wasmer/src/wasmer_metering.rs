@@ -1,6 +1,6 @@
 use crate::executor_interface::InstanceConfig;
 use crate::executor_interface::OperatorCost;
-use crate::get_opcode_cost;
+use crate::get_operator_cost;
 use crate::wasmer_breakpoints::{BREAKPOINT_VALUE_OUT_OF_GAS, Breakpoints};
 use crate::wasmer_helpers::{
     MiddlewareWithProtectedGlobals, create_i64_global_index, get_global_value_u64,
@@ -171,7 +171,7 @@ impl FunctionMiddleware for FunctionMetering {
         // Get the cost of the current operator, and add it to the accumulator.
         // This needs to be done before the metering logic, to prevent operators like `Call` from escaping metering in some
         // corner cases.
-        let cost = get_opcode_cost(&operator, &self.instance_config);
+        let cost = get_operator_cost(&operator, &self.instance_config);
         match cost {
             OperatorCost::Illegal => {
                 return Err(MiddlewareError::new(

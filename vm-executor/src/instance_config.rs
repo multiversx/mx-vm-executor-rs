@@ -12,7 +12,7 @@ pub struct InstanceConfig {
     pub opcode_version: OpcodeVersion,
 
     /// The gas cost of each allowed opcode.
-    pub opcode_cost: OperatorCostTable,
+    pub operator_cost_table: OperatorCostTable,
 
     /// When set, the locals of a function are metered as one count: the function is charged for
     /// its declared locals beyond `unmetered_locals`, however they are grouped.
@@ -126,7 +126,7 @@ impl InstanceConfig {
         let mut out = Vec::new();
         // the fields in declaration order
         out.extend_from_slice(&self.opcode_version.to_u32().to_le_bytes());
-        self.opcode_cost.encode_to(&mut out);
+        self.operator_cost_table.encode_to(&mut out);
         out.push(self.meter_locals_per_function as u8);
         out.extend_from_slice(&self.unmetered_locals.to_le_bytes());
         out.extend_from_slice(&self.local_allocate_cost.to_le_bytes());
@@ -146,7 +146,7 @@ impl Default for InstanceConfig {
     fn default() -> Self {
         Self {
             opcode_version: OpcodeVersion::V1_0,
-            opcode_cost: OperatorCostTable::default(),
+            operator_cost_table: OperatorCostTable::default(),
             meter_locals_per_function: false,
             unmetered_locals: 0,
             local_allocate_cost: 0,
