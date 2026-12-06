@@ -1,7 +1,8 @@
-use super::{BREAKPOINT_VALUE_OUT_OF_GAS, Breakpoints, Cost, get_opcode_cost};
+use super::{BREAKPOINT_VALUE_OUT_OF_GAS, Breakpoints, get_opcode_cost};
 use crate::we_helpers::{
     create_i64_global_index, get_global_value_u64, is_control_flow_operator, set_global_value_u64,
 };
+use multiversx_chain_vm_executor::OperatorCost;
 use multiversx_chain_vm_executor::{ExecutorError, InstanceConfig, MAX_FUNCTION_LOCALS};
 use std::sync::{Arc, Mutex};
 use wasmer::sys::{FunctionMiddleware, MiddlewareReaderState, ModuleMiddleware};
@@ -162,13 +163,13 @@ impl<'a> FunctionMiddleware<'a> for FunctionMetering {
         // corner cases.
         let cost = get_opcode_cost(&operator, &self.instance_config);
         match cost {
-            Cost::Illegal => {
+            OperatorCost::Illegal => {
                 return Err(MiddlewareError::new(
                     "metering_middleware",
                     format!("Unsupported operator: {operator:?}"),
                 ));
             }
-            Cost::Base(base) => self.accumulated_cost += base as u64,
+            OperatorCost::Base(base) => self.accumulated_cost += base as u64,
         }
 
         if is_control_flow_operator(&operator) {

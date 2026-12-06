@@ -1,4 +1,4 @@
-use crate::{OpcodeCost, OpcodeVersion, StackModelVersion};
+use crate::{OpcodeVersion, OperatorCostTable, StackModelVersion};
 
 /// Executor-wide configuration, applied to every instance the executor
 /// creates, whether compiled from bytecode or deserialized from a cache.
@@ -12,7 +12,7 @@ pub struct InstanceConfig {
     pub opcode_version: OpcodeVersion,
 
     /// The gas cost of each allowed opcode.
-    pub opcode_cost: OpcodeCost,
+    pub opcode_cost: OperatorCostTable,
 
     /// When set, the locals of a function are metered as one count: the function is charged for
     /// its declared locals beyond `unmetered_locals`, however they are grouped.
@@ -146,7 +146,7 @@ impl Default for InstanceConfig {
     fn default() -> Self {
         Self {
             opcode_version: OpcodeVersion::V1_0,
-            opcode_cost: OpcodeCost::default(),
+            opcode_cost: OperatorCostTable::default(),
             meter_locals_per_function: false,
             unmetered_locals: 0,
             local_allocate_cost: 0,

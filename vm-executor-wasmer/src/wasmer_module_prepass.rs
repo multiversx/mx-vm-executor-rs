@@ -86,7 +86,7 @@ use crate::executor_interface::{
     MAX_MEMORY_GROW_INSTRUCTIONS, MAX_TABLE_ELEMENTS, StackModelVersion, ValueTypeKind,
 };
 use crate::wasmer_stack_frames::FrameTableBuilderAdapter;
-use crate::{Cost, get_opcode_cost};
+use crate::{executor_interface::OperatorCost, get_opcode_cost};
 use log::trace;
 use std::borrow::Cow;
 use wasmparser::{
@@ -364,7 +364,10 @@ pub(crate) fn prepass_module(
                         Operator::TypedSelect { ty } => check_value_type(ty, instance_config)?,
                         _ => {}
                     }
-                    if matches!(get_opcode_cost(&operator, instance_config), Cost::Illegal) {
+                    if matches!(
+                        get_opcode_cost(&operator, instance_config),
+                        OperatorCost::Illegal
+                    ) {
                         return Err(reject_operator(&operator));
                     }
                     if matches!(operator, Operator::MemoryGrow { .. }) {

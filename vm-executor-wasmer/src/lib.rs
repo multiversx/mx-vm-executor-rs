@@ -11,7 +11,6 @@ mod wasmer_module_analysis;
 mod wasmer_module_prepass;
 mod wasmer_opcode_control;
 mod wasmer_opcode_cost;
-mod wasmer_opcode_cost_type;
 mod wasmer_opcode_trace;
 mod wasmer_protected_globals;
 mod wasmer_service;
@@ -24,7 +23,6 @@ pub use wasmer_executor::*;
 pub use wasmer_instance::*;
 pub use wasmer_module_analysis::*;
 pub use wasmer_opcode_cost::*;
-pub use wasmer_opcode_cost_type::Cost;
 pub use wasmer_service::*;
 
 pub use multiversx_chain_vm_executor as executor_interface;

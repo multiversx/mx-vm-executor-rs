@@ -50,7 +50,7 @@ impl vm_exec_instance_config_t {
 
         Ok(InstanceConfig {
             opcode_version,
-            opcode_cost: self.opcode_cost.to_opcode_cost(),
+            opcode_cost: self.opcode_cost.to_operator_cost_table(),
             meter_locals_per_function: self.meter_locals_per_function,
             unmetered_locals: self.unmetered_locals,
             local_allocate_cost: self.local_allocate_cost,

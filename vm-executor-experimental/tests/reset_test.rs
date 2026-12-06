@@ -18,7 +18,7 @@
 
 use multiversx_chain_vm_executor::{
     CompilationOptions, Executor, ExecutorRuntimeDefault, Instance, InstanceCallResult,
-    InstanceConfig, OpcodeCost,
+    InstanceConfig, OperatorCostTable,
 };
 use multiversx_chain_vm_executor_wasmer_experimental::ExperimentalExecutor;
 use std::sync::Arc;
@@ -164,7 +164,7 @@ fn reset_restores_the_memory_length() {
 fn metered_options() -> CompilationOptions {
     CompilationOptions {
         instance_config: Arc::new(InstanceConfig {
-            opcode_cost: OpcodeCost {
+            opcode_cost: OperatorCostTable {
                 opcode_globalset: 10,
                 ..Default::default()
             },

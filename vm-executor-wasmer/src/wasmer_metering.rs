@@ -1,11 +1,11 @@
 use crate::executor_interface::InstanceConfig;
+use crate::executor_interface::OperatorCost;
 use crate::get_opcode_cost;
 use crate::wasmer_breakpoints::{BREAKPOINT_VALUE_OUT_OF_GAS, Breakpoints};
 use crate::wasmer_helpers::{
     MiddlewareWithProtectedGlobals, create_i64_global_index, get_global_value_u64,
     is_control_flow_operator, set_global_value_u64,
 };
-use crate::wasmer_opcode_cost_type::Cost;
 use loupe::{MemoryUsage, MemoryUsageTracker};
 use std::mem;
 use std::sync::{Arc, Mutex};
@@ -173,13 +173,13 @@ impl FunctionMiddleware for FunctionMetering {
         // corner cases.
         let cost = get_opcode_cost(&operator, &self.instance_config);
         match cost {
-            Cost::Illegal => {
+            OperatorCost::Illegal => {
                 return Err(MiddlewareError::new(
                     crate::executor_interface::METERING_MIDDLEWARE,
                     format!("Unsupported operator: {operator:?}"),
                 ));
             }
-            Cost::Base(base) => self.accumulated_cost += base as u64,
+            OperatorCost::Base(base) => self.accumulated_cost += base as u64,
         }
 
         if is_control_flow_operator(&operator) {

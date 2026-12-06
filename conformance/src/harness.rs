@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use multiversx_chain_vm_executor::{
     CompilationOptions, Executor, ExecutorFactory, ExecutorFactoryArgs, ExecutorRuntimeDefault,
-    Instance, InstanceCallResult, InstanceConfig, OpcodeCost,
+    Instance, InstanceCallResult, InstanceConfig, OperatorCostTable,
 };
 
 pub(crate) const POINTS_LIMIT: u64 = 1_000_000;
@@ -87,7 +87,7 @@ pub(crate) fn options() -> CompilationOptions {
 pub(crate) fn metered_options() -> CompilationOptions {
     CompilationOptions {
         instance_config: Arc::new(InstanceConfig {
-            opcode_cost: OpcodeCost {
+            opcode_cost: OperatorCostTable {
                 opcode_globalset: 10,
                 opcode_globalget: 10,
                 opcode_i32add: 10,

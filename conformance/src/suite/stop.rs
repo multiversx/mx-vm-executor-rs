@@ -16,7 +16,7 @@ use std::{
 
 use multiversx_chain_vm_executor::{
     CompilationOptions, ExecutorFactory, Instance, InstanceCallResult, InstanceConfig,
-    InstanceStopHandle, OpcodeCost,
+    InstanceStopHandle, OperatorCostTable,
 };
 use multiversx_chain_vm_executor_conformance_macros::conformance_test;
 
@@ -44,7 +44,7 @@ const FOREVER_POINTS_LIMIT: u64 = 10_000_000_000;
 fn looping_options() -> CompilationOptions {
     CompilationOptions {
         instance_config: Arc::new(InstanceConfig {
-            opcode_cost: OpcodeCost {
+            opcode_cost: OperatorCostTable {
                 opcode_i32const: 10,
                 ..Default::default()
             },

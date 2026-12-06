@@ -9,7 +9,7 @@
 use multiversx_chain_vm_executor::CodedError;
 use multiversx_chain_vm_executor::{
     BreakpointValueLegacy, CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig,
-    InstanceLegacy, OpcodeCost, StackModelVersion, VMHooksLegacyDefault,
+    InstanceLegacy, OperatorCostTable, StackModelVersion, VMHooksLegacyDefault,
 };
 use multiversx_chain_vm_executor_wasmer::WasmerExecutor;
 use wat::parse_bytes as wat2wasm;
@@ -25,8 +25,8 @@ fn options() -> CompilationOptionsLegacy {
     }
 }
 
-fn opcode_cost() -> OpcodeCost {
-    OpcodeCost {
+fn opcode_cost() -> OperatorCostTable {
+    OperatorCostTable {
         opcode_block: OPCODE_COST,
         opcode_br: OPCODE_COST,
         opcode_brif: OPCODE_COST,
@@ -43,7 +43,7 @@ fn opcode_cost() -> OpcodeCost {
         opcode_i32store: OPCODE_COST,
         opcode_if: OPCODE_COST,
         opcode_localget: OPCODE_COST,
-        ..OpcodeCost::default()
+        ..OperatorCostTable::default()
     }
 }
 

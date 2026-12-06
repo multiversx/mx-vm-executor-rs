@@ -404,9 +404,9 @@ typedef struct vm_exec_compilation_options_t {
 } vm_exec_compilation_options_t;
 
 /**
- * FFI-safe mirror of `OpcodeCost`.
+ * FFI-safe mirror of `OperatorCostTable`.
  *
- * This is a distinct type rather than a cast of `OpcodeCost` itself, so that
+ * This is a distinct type rather than a cast of `OperatorCostTable` itself, so that
  * the general-purpose struct is free to change shape without touching the C
  * ABI, and vice versa.
  */
