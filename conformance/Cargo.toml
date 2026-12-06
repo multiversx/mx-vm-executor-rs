@@ -1,0 +1,26 @@
+[package]
+name = "multiversx-chain-vm-executor-conformance"
+version = "0.5.2"
+edition = "2024"
+publish = false # test code: backends take it as a path-only dev-dependency, which `cargo publish` drops
+
+authors = ["MultiversX <contact@multiversx.com>"]
+license = "GPL-3.0-only"
+repository = "https://github.com/multiversx/mx-vm-executor-rs"
+description = "The tests every MultiversX VM executor backend must pass"
+
+[lib]
+
+[dependencies.multiversx-chain-vm-executor]
+version = "0.5.2"
+path = "../vm-executor"
+
+[dependencies.multiversx-chain-vm-executor-conformance-macros]
+path = "../conformance-macros"
+
+[dependencies]
+wat = "1"
+
+[dev-dependencies]
+# Only the generator uses it, and the generator only runs as this crate's test.
+syn = { version = "2.0", features = ["full"] }

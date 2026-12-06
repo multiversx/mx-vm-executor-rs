@@ -26,4 +26,7 @@ pub enum WasmerExecutorError {
 
     #[error("instance call error: {0}")]
     WrappedInstanceCache(InstanceCacheError),
+
+    #[error("cache artifact is empty")]
+    EmptyCacheArtifact,
 }

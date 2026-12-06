@@ -4,6 +4,8 @@ resolver = "2"
 members = [
     "meta",
     "c-api",
+    "conformance",
+    "conformance-macros",
     "vm-executor",
     "vm-executor-experimental",
     "vm-executor-wasmer",

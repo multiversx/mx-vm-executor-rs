@@ -223,6 +223,16 @@ impl WasmerInstance {
     pub fn take_early_exit(&self) -> Option<VMHooksEarlyExit> {
         self.early_exit_cell.take()
     }
+
+    /// The names of all the functions the module imports (the VM hooks it uses).
+    pub fn get_imported_function_names(&self) -> Vec<String> {
+        self.wasmer_instance
+            .module()
+            .imports()
+            .filter(|import| matches!(import.ty(), ExternType::Function(_)))
+            .map(|import| import.name().to_string())
+            .collect()
+    }
 }
 
 fn get_memories(wasmer_instance: &wasmer::Instance) -> Vec<(&String, &wasmer::Memory)> {

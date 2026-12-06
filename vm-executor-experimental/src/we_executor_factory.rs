@@ -1,0 +1,17 @@
+use multiversx_chain_vm_executor::{Executor, ExecutorError, ExecutorFactory, ExecutorFactoryArgs};
+
+use crate::ExperimentalExecutor;
+
+/// Produces the Wasmer 7 backend.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct ExperimentalExecutorFactory;
+
+impl ExecutorFactory for ExperimentalExecutorFactory {
+    fn new_executor(&self, args: ExecutorFactoryArgs) -> Result<Box<dyn Executor>, ExecutorError> {
+        Ok(Box::new(ExperimentalExecutor::new(args.runtime)))
+    }
+
+    fn backend_name(&self) -> &'static str {
+        "wasmer7"
+    }
+}
