@@ -10,8 +10,8 @@
 //! memory nor globals from outside a host call, and the globals here are deliberately not
 //! exported — so nothing outside the module could observe them, and equally nothing outside
 //! could have restored them by hand. That is precisely the state a host-side reset cannot
-//! reach, and the reason this backend rebuilds the instance instead. See
-//! `PLAN-reset-via-middlewares.md` for what it would take to do it in place.
+//! reach, and the reason this backend rebuilds the instance instead. Doing it in place would
+//! take a middleware that exports every mutable global.
 //!
 //! So each fixture exports an `expect_*` function that traps unless the state is what it
 //! should be, and the assertion is on the call's outcome.

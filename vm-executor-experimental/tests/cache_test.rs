@@ -41,7 +41,7 @@ fn metered_wasm() -> Vec<u8> {
     wat2wasm(wat.as_bytes()).unwrap().into_owned()
 }
 
-/// A contract with host imports and several exports, so that the introspection the Go VM runs
+/// A contract with host imports and several exports, so that the introspection a host runs
 /// against every new instance — endpoint names, imported hook names, signature check — is
 /// exercised on the restored side too.
 fn imports_wasm() -> Vec<u8> {
@@ -122,9 +122,8 @@ fn cached_module_keeps_its_endpoints_and_imports() {
 }
 
 /// A cached instance is a fresh instance, not a resumed one: its globals start where a newly
-/// compiled one's would. This is what lets the Go VM treat the artifact cache as a substitute
-/// for compiling, and it is the reason `reset()` is not needed — see
-/// `PLAN-rust-vm-caching.md`, 1.4.
+/// compiled one's would. This is what lets a host treat the artifact cache as a substitute
+/// for compiling.
 #[test]
 fn cached_module_starts_fresh_each_time() {
     let artifact = executor()

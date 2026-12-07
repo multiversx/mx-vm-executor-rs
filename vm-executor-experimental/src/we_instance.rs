@@ -63,14 +63,11 @@ fn store_interrupter(_store: &Store) -> Interrupter {
 ///
 /// # Not `Sync`, not `Send`, and not reentrant
 ///
-/// `inner` is an `Rc`, so an instance belongs to one thread; the Go VM honours that because
-/// cgo pins a goroutine to its OS thread for the duration of a call.
+/// `inner` is an `Rc`, so an instance belongs to one thread.
 ///
-/// Reentrancy is the caller's obligation, not something checked here: every entry point that
-/// can touch the store takes `&mut self`, so calling one while a call is in flight would
-/// alias. Nesting into a *different* instance is fine and is what the Go VM does for
-/// `executeOnDestContext`; re-entering the same one is refused by the host, in
-/// `Wasmer7Instance.inCall`.
+/// Reentrancy is the host's obligation, not something checked here: [`Instance::call`] takes
+/// `&mut self`, so a host that let a hook reach the same instance again while a call is in
+/// flight would alias it. Nesting into a *different* instance is fine.
 ///
 /// # The back-reference, and why `inner` is separate
 ///
@@ -105,8 +102,7 @@ pub struct ExperimentalInstance {
     /// that needs the runtime the hooks are reached through.
     ///
     /// An `Arc<dyn ExecutorRuntime>` rather than a concrete type, because the runtime is the
-    /// host's — the Go VM's hook bridge, or the Rust VM's — and the backend must not know
-    /// which. It is cloned into each import object, so the imports and this struct keep the
+    /// host's, and the backend must not know which host it serves. It is cloned into each import object, so the imports and this struct keep the
     /// runtime alive between them for as long as either exists.
     runtime: Arc<dyn ExecutorRuntime>,
 }
@@ -184,8 +180,7 @@ fn prepare_wasmer_instance_inner(
 ///
 /// One store per instance, and so one engine per compiled module. The metering middleware
 /// keeps its global indexes in a `Mutex<Option<..>>` filled in during compilation, so
-/// compiling a second contract through the same engine would overwrite the first one's. See
-/// `PLAN-rust-vm-caching.md`, 1.1.
+/// compiling a second contract through the same engine would overwrite the first one's.
 fn new_store(instance_config: &Arc<InstanceConfig>, opcode_trace: bool) -> Store {
     // Use Singlepass compiler with the default settings
     let mut compiler = Singlepass::default();
@@ -237,8 +232,8 @@ impl ExperimentalInstance {
     /// `Module::deserialize` is **not** a validating load: in Wasmer 7.5 it delegates to
     /// `deserialize_unchecked`, so it maps whatever it is given as executable code. The name
     /// suggests otherwise, which is why it is said here. Artifacts must come from a store the
-    /// host trusts as much as it trusts itself — for the Go VM that is its own compiled-code
-    /// cache, written by `cache()` on this same machine.
+    /// host trusts as much as it trusts itself, such as a compiled-code cache that it writes
+    /// itself, with `cache()`, on the same machine.
     ///
     /// A mismatched artifact is rejected rather than misread, but only as far as the header
     /// goes: it carries a Wasmer ABI version (11 in 7.1, 24 in 7.4) that `deserialize`
@@ -528,9 +523,9 @@ impl Instance for ExperimentalInstance {
     /// Compared with the Wasmer 2.2 fork's `Instance::reset`, which rewinds globals and
     /// memories in place, this is slower — it re-runs the whole instantiation, including
     /// rebuilding the import object. It is also stricter: tables and passive-element
-    /// bookkeeping come back too, which the fork's version does not restore. See
-    /// `PLAN-reset-via-middlewares.md` for the faster in-place design and why it was not
-    /// built yet.
+    /// bookkeeping come back too, which the fork's version does not restore. Resetting in
+    /// place is possible, with a middleware that exports every mutable global, but is not
+    /// built.
     ///
     /// On failure the instance is left untouched rather than half-rebuilt, since the new
     /// store and inner are only swapped in once both exist.

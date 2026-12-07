@@ -1,6 +1,15 @@
 # wasm-vm-executor-rs
 
-VM wasmer 2.2 executor + specialized C API to be used from Go.
+The executor of the MultiversX VM: the component that runs the WebAssembly code of smart contracts.
+
+| Directory | Contents |
+| --- | --- |
+| `vm-executor` | The interface between the VM and the executor, both the legacy one and the new traits |
+| `vm-executor-wasmer` | The Wasmer 2.2 executor, used in production |
+| `vm-executor-experimental` | The Wasmer 7 executor, not used in production, available through the new traits only |
+| `c-api` | The C API of the Wasmer 2.2 executor, to be used from Go |
+| `conformance`, `conformance-macros` | The tests that both executors must pass through the new traits |
+| `tools` | The stack weight fuzzer and the prepass cost measurements |
 
 Call `make capi` in the root to get the binary and the C header.
 
@@ -43,3 +52,11 @@ not found`.
 
 The Rust version is pinned in `rust-toolchain.toml`, the workflow files and
 `Docker/linux.dockerfile`; all must be bumped together.
+
+## Conformance tests
+
+`make conformance` runs the tests that both executors must pass. A plain `cargo test` includes them.
+
+The tests are written once, in `conformance/src/suite`, and `tests/conformance.rs` in each executor crate is
+generated from them. After adding or renaming a test, run `cargo test -p multiversx-chain-vm-executor-conformance`:
+it rewrites the generated files and fails once, and they are then to be committed.

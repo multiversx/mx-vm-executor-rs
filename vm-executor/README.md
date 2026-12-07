@@ -2,7 +2,9 @@
 
 The MultiversX VM is composed of two parts:
 - A high-level VM, that connects to the protocol and manages the environment of the smart contract execution
-- A low-level component, called "executor", whose sole purpose is running WebAssembly code, as given. The only current implementation of this component is a wrapper around Wasmer 2.2.
+- A low-level component, called "executor", whose sole purpose is running WebAssembly code, as given. There are two implementations of this component:
+    - `multiversx-chain-vm-executor-wasmer`, a wrapper around a fork of Wasmer 2.2, used in production;
+    - `multiversx-chain-vm-executor-wasmer-experimental`, a wrapper around Wasmer 7, not used in production.
 
 This crate contains the Rust implementation of the interface between the two VM layers.
 
