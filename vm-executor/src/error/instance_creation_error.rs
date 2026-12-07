@@ -12,6 +12,8 @@ pub const METERING_MIDDLEWARE: &str = "metering_middleware";
 pub const MEMORY_GROW_LIMIT_MIDDLEWARE: &str = "MemoryGrowLimit";
 pub const MEMORY_GROW_LIMIT_EXCEEDED: &str = "memory.grow limit exceeded";
 const MALFORMED_MODULE: &str = "malformed contract code";
+/// The legacy message of the `NoExecutor` variants, of both creation errors.
+pub(crate) const NO_EXECUTOR: &str = "no executor: this context is not meant to run contracts";
 const NO_FRAME_WEIGHTS: &str = "no frame weights for the contract: stack limits cannot be applied";
 const FUNCTION_OVER_LIMIT: &str = "contract function is over the limits of the stack model";
 
@@ -158,6 +160,12 @@ pub enum InstanceCreationError {
     /// several executors matches on it to try the next one.
     ContractNotAvailable(ForeignMessage),
 
+    /// `no executor: this context is not meant to run contracts`: the host has no executor
+    /// for this context, only a [`crate::FailingExecutor`] standing in for one. A bug of the
+    /// host. Not `ContractNotAvailable`, so that a host composing executors does not take it
+    /// for a contract it can look up elsewhere.
+    NoExecutor,
+
     // ---------------------------------------------------------------------------------------------
     // Instantiation and the checks on the instance
     // ---------------------------------------------------------------------------------------------
@@ -266,6 +274,7 @@ impl InstanceCreationError {
             Compilation(message) => message.fmt(f),
 
             ContractNotAvailable(message) => message.fmt(f),
+            NoExecutor => f.write_str(NO_EXECUTOR),
 
             Setup(error) => error.fmt_legacy(f),
         }
@@ -330,6 +339,7 @@ impl CodedError for InstanceCreationError {
             CompilationFailed => ErrorCode::CompilationFailed,
             Compilation(_) => ErrorCode::Compilation,
             ContractNotAvailable(_) => ErrorCode::ContractNotAvailable,
+            NoExecutor => ErrorCode::NoExecutor,
             Setup(error) => error.code(),
         }
     }
@@ -358,6 +368,7 @@ impl CodedError for InstanceCreationError {
             CompilationFailed => "compilation failed",
             Compilation(_) => "compiler error",
             ContractNotAvailable(_) => "contract not available",
+            NoExecutor => "no executor",
             Setup(error) => error.reason(),
         };
         ShortMessage {
@@ -494,6 +505,10 @@ mod tests {
             (
                 ContractNotAvailable(foreign("Contract MISSING:x.wasm")),
                 "Contract MISSING:x.wasm",
+            ),
+            (
+                NoExecutor,
+                "no executor: this context is not meant to run contracts",
             ),
             (
                 Setup(InstanceSetupError::NoMemory),

@@ -62,6 +62,7 @@ Every short message (a setup error, 3xx, has one per operation it is part of):
 | 230 | `could not create wasmer instance: compilation failed` |
 | 231 | `could not create wasmer instance: compiler error` |
 | 240 | `could not create wasmer instance: contract not available` |
+| 241 | `could not create wasmer instance: no executor` |
 | 303 | `could not create wasmer instance: no memory` |
 | 301 | `could not create wasmer instance: config lock poisoned` |
 | 302 | `could not create wasmer instance: instantiation failed` |
@@ -80,6 +81,7 @@ Every short message (a setup error, 3xx, has one per operation it is part of):
 | 404 | `could not load cached wasmer instance: cache config mismatch` |
 | 405 | `could not load cached wasmer instance: deserialization failed` |
 | 406 | `could not load cached wasmer instance: cache artifact empty` |
+| 407 | `could not load cached wasmer instance: no executor` |
 | 302 | `could not load cached wasmer instance: instantiation failed` |
 | 501 | `wasmer instance runtime error: function not found` |
 | 502 | `wasmer instance runtime error: call failed` |
@@ -140,7 +142,7 @@ A `GlobalAccessError` takes a range of 10 in the range of the error that contain
 `InstanceRuntimeError::Memory`.
 
 Some variants are only reached through the new traits (`Executor`, `Instance`, `InstanceState`),
-never through the C API: `ContractNotAvailable` (240), `CacheArtifactEmpty` (406),
+never through the C API: `ContractNotAvailable` (240), `NoExecutor` (241 and 407), `CacheArtifactEmpty` (406),
 `InstanceDropped` (505), `EarlyExitNotSupported` (506) and `Memory` (531-534). Their legacy
 message is not frozen by a released VM; it is pinned all the same.
 
@@ -198,6 +200,7 @@ text. "Contract text" means that the contract's author chooses part of the messa
 | Variant | Code | Message | Kind | Same on every node |
 |---|---|---|---|---|
 | `ContractNotAvailable` | 240 | `{message}`: the host has only a placeholder for the contract, e.g. `Contract MISSING:{path}` from `check_missing_wasm` | **open**: the host's text | not reached on nodes: only test hosts have placeholders |
+| `NoExecutor` | 241 | `no executor: this context is not meant to run contracts` | closed: from `FailingExecutor`, which a host puts in a context that must not run contracts. A bug of the host | not reached on nodes |
 
 ### Shared steps
 
@@ -218,6 +221,7 @@ even for the closed ones.
 | `CacheConfigMismatch` | 404 | `cached module was compiled under a different instance config` | closed | **no**: same reason |
 | `CacheDeserialize` | 405 | Wasmer's `DeserializeError` | **open** | **no**: same reason |
 | `CacheArtifactEmpty` | 406 | `cache artifact is empty` | closed: the host passed no bytes, a bug of the host. New traits only | **no**: same reason |
+| `NoExecutor` | 407 | `no executor: this context is not meant to run contracts` | closed: from `FailingExecutor`, as 241 | not reached on nodes |
 | `Setup` | 3xx | `{error}` (an `InstanceSetupError`, see below) | as the inner error | **no**: same reason |
 
 ## `InstanceSetupError`

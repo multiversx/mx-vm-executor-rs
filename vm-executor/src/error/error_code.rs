@@ -70,6 +70,7 @@ pub enum ErrorCode {
     CompilationFailed = 230,
     Compilation = 231,
     ContractNotAvailable = 240,
+    NoExecutor = 241,
 
     // InstanceSetupError: shared by the creation from wasm and from the cache
     SetupInstanceConfigReadLock = 301,
@@ -92,6 +93,7 @@ pub enum ErrorCode {
     CacheConfigMismatch = 404,
     CacheDeserialize = 405,
     CacheArtifactEmpty = 406,
+    FromCacheNoExecutor = 407,
 
     // InstanceRuntimeError
     FunctionNotFound = 501,
@@ -284,6 +286,7 @@ mod tests {
             (Box::new(C::CompilationFailed), 230),
             (Box::new(C::Compilation(foreign())), 231),
             (Box::new(C::ContractNotAvailable(foreign())), 240),
+            (Box::new(C::NoExecutor), 241),
             (Box::new(C::Setup(S::NoMemory)), 303),
             (Box::new(S::InstanceConfigReadLock), 301),
             (Box::new(S::Instantiation(foreign())), 302),
@@ -314,6 +317,7 @@ mod tests {
                 405,
             ),
             (Box::new(InstanceFromCacheError::CacheArtifactEmpty), 406),
+            (Box::new(InstanceFromCacheError::NoExecutor), 407),
             (
                 Box::new(InstanceFromCacheError::Setup(S::Instantiation(foreign()))),
                 302,
@@ -385,6 +389,7 @@ mod tests {
             "230 could not create wasmer instance: compilation failed",
             "231 could not create wasmer instance: compiler error",
             "240 could not create wasmer instance: contract not available",
+            "241 could not create wasmer instance: no executor",
             "303 could not create wasmer instance: no memory",
             "301 could not create wasmer instance: config lock poisoned",
             "302 could not create wasmer instance: instantiation failed",
@@ -404,6 +409,7 @@ mod tests {
             "404 could not load cached wasmer instance: cache config mismatch",
             "405 could not load cached wasmer instance: deserialization failed",
             "406 could not load cached wasmer instance: cache artifact empty",
+            "407 could not load cached wasmer instance: no executor",
             "302 could not load cached wasmer instance: instantiation failed",
             "501 wasmer instance runtime error: function not found",
             "502 wasmer instance runtime error: call failed",

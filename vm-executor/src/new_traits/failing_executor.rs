@@ -1,0 +1,59 @@
+use std::sync::Arc;
+
+use crate::{Executor, Instance, InstanceConfig, InstanceCreationError, InstanceFromCacheError};
+
+/// An executor for hosts that must have one but must never use it: every request for an
+/// instance fails, with [`InstanceCreationError::NoExecutor`] or
+/// [`InstanceFromCacheError::NoExecutor`].
+///
+/// Some hosts build a context that holds an executor without running any contract. Examples
+/// are a dummy transaction context for calling contract code directly, as plain Rust, or one
+/// for reading state. Such a context still needs a value of the type, and this is it.
+///
+/// Being called means the host is broken: a context that was built never to run a contract
+/// tried to run one. The error says so, with its own code, so that it is not confused with a
+/// real failure of a contract.
+///
+/// It is not a fallback for a contract that cannot be found. For that, return
+/// [`InstanceCreationError::ContractNotAvailable`], which a host that composes several
+/// executors matches on to try the next one. `NoExecutor` is a different variant precisely so
+/// that such a host stops at it instead.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct FailingExecutor;
+
+impl Executor for FailingExecutor {
+    /// Fails with [`InstanceCreationError::NoExecutor`].
+    fn new_instance(
+        &self,
+        _wasm_bytes: &[u8],
+        _instance_config: Arc<InstanceConfig>,
+    ) -> Result<Box<dyn Instance>, InstanceCreationError> {
+        Err(InstanceCreationError::NoExecutor)
+    }
+
+    /// Fails with [`InstanceFromCacheError::NoExecutor`].
+    fn new_instance_from_cache(
+        &self,
+        _cache_bytes: &[u8],
+        _instance_config: Arc<InstanceConfig>,
+    ) -> Result<Box<dyn Instance>, InstanceFromCacheError> {
+        Err(InstanceFromCacheError::NoExecutor)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn new_instance_fails() {
+        let result = FailingExecutor.new_instance(b"", Arc::default());
+        assert!(matches!(result, Err(InstanceCreationError::NoExecutor)));
+    }
+
+    #[test]
+    fn new_instance_from_cache_fails() {
+        let result = FailingExecutor.new_instance_from_cache(b"", Arc::default());
+        assert!(matches!(result, Err(InstanceFromCacheError::NoExecutor)));
+    }
+}
