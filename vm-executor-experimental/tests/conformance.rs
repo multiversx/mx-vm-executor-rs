@@ -134,6 +134,37 @@ mod gas {
 }
 
 #[rustfmt::skip]
+mod memory {
+    use super::factory;
+    use multiversx_chain_vm_executor_conformance::suite::memory as suite;
+
+    #[test]
+    fn a_stored_range_can_be_loaded_back() {
+        suite::a_stored_range_can_be_loaded_back(&factory());
+    }
+
+    #[test]
+    fn a_load_outside_the_memory_is_refused() {
+        suite::a_load_outside_the_memory_is_refused(&factory());
+    }
+
+    #[test]
+    fn a_store_outside_the_memory_is_refused() {
+        suite::a_store_outside_the_memory_is_refused(&factory());
+    }
+
+    #[test]
+    fn an_empty_access_ignores_the_offset() {
+        suite::an_empty_access_ignores_the_offset(&factory());
+    }
+
+    #[test]
+    fn a_clamped_load_stops_at_the_end_of_the_memory() {
+        suite::a_clamped_load_stops_at_the_end_of_the_memory(&factory());
+    }
+}
+
+#[rustfmt::skip]
 mod reset {
     use super::factory;
     use multiversx_chain_vm_executor_conformance::suite::reset as suite;

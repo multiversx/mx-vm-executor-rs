@@ -8,5 +8,6 @@
 pub mod caching;
 pub mod creation;
 pub mod gas;
+pub mod memory;
 pub mod reset;
 pub mod stop;

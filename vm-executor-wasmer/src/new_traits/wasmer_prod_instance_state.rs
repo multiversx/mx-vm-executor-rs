@@ -1,11 +1,15 @@
 use crate::WasmerInstance;
 use crate::executor_interface::{
     InstanceLegacy, InstanceRuntimeError, InstanceState, MemLength, MemPtr, VMHooksEarlyExit,
+    checked_load_range, checked_store_range,
 };
 
 use std::rc::{Rc, Weak};
 
 /// What a VM hook sees of the Wasmer 2.2 instance it was called from: memory and gas.
+///
+/// The legacy instance slices its memory without checking the range, so every range is checked
+/// here before it gets there.
 ///
 /// Holds a `Weak`, not an `Rc`: the state lives in the instance's own import object, and an
 /// `Rc` there would keep the instance alive forever. Cloned per hook call, which is cheap.
@@ -50,7 +54,12 @@ impl InstanceState for WasmerProdInstanceState {
         dest: &mut [u8],
     ) -> Result<(), InstanceRuntimeError> {
         let instance_rc = self.instance_rc()?;
-        let slice = instance_rc.memory_load(mem_ptr, dest.len() as MemLength)?;
+        let (start, end) = checked_load_range(
+            mem_ptr,
+            dest.len() as MemLength,
+            instance_rc.memory_length()?,
+        )?;
+        let slice = instance_rc.memory_load(start as MemPtr, (end - start) as MemLength)?;
         dest.copy_from_slice(slice);
         Ok(())
     }
@@ -61,12 +70,15 @@ impl InstanceState for WasmerProdInstanceState {
         mem_length: MemLength,
     ) -> Result<Vec<u8>, InstanceRuntimeError> {
         let instance_rc = self.instance_rc()?;
-        let slice = instance_rc.memory_load(mem_ptr, mem_length)?;
+        let (start, end) = checked_load_range(mem_ptr, mem_length, instance_rc.memory_length()?)?;
+        let slice = instance_rc.memory_load(start as MemPtr, (end - start) as MemLength)?;
         Ok(slice.to_vec())
     }
 
     fn memory_store(&self, mem_ptr: MemPtr, data: &[u8]) -> Result<(), InstanceRuntimeError> {
-        self.instance_rc()?.memory_store(mem_ptr, data)
+        let instance_rc = self.instance_rc()?;
+        let (start, _) = checked_store_range(mem_ptr, data.len(), instance_rc.memory_length()?)?;
+        instance_rc.memory_store(start as MemPtr, data)
     }
 
     /// The only backend that implements this: 2.2 is where legacy hooks run.
