@@ -8,6 +8,7 @@
 //! * [`InstanceCacheError`]: serializing an instance's module for the cache.
 //!
 //! [`InstanceSetupError`] holds the steps that both ways of creating an instance share.
+//! [`GlobalAccessError`] and [`MemoryError`] are only found inside other errors.
 //!
 //! Every error has a numeric code ([`CodedError`]), which the C API returns: see `error_code`.
 //!
@@ -30,6 +31,7 @@ mod instance_from_cache_error;
 mod instance_reset_error;
 mod instance_runtime_error;
 mod instance_setup_error;
+mod memory_error;
 
 pub use error_code::{
     CodedError, ErrorCode, MAX_SHORT_MESSAGE_LEN, PREFIX_EXECUTOR_INIT, PREFIX_INSTANCE_CACHE,
@@ -46,3 +48,4 @@ pub use instance_from_cache_error::InstanceFromCacheError;
 pub use instance_reset_error::InstanceResetError;
 pub use instance_runtime_error::InstanceRuntimeError;
 pub use instance_setup_error::InstanceSetupError;
+pub use memory_error::MemoryError;

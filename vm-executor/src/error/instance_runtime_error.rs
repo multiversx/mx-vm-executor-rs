@@ -1,9 +1,7 @@
 use std::fmt::{self, Display, Formatter};
 
-use crate::MemoryError;
-
 use super::{
-    CodedError, ErrorCode, ForeignMessage, GlobalAccessError, PREFIX_INSTANCE_RUNTIME,
+    CodedError, ErrorCode, ForeignMessage, GlobalAccessError, MemoryError, PREFIX_INSTANCE_RUNTIME,
     ShortMessage, format_with, write_long,
 };
 
@@ -68,26 +66,6 @@ pub enum InstanceRuntimeError {
     EarlyExitNotSupported,
 }
 
-/// The reason of the short message of a memory access error.
-fn memory_reason(error: MemoryError) -> &'static str {
-    match error {
-        MemoryError::BadBounds => "memory bad bounds",
-        MemoryError::BadBoundsLower => "memory bad bounds (lower)",
-        MemoryError::BadBoundsUpper => "memory bad bounds (upper)",
-        MemoryError::NegativeLength => "memory negative length",
-    }
-}
-
-/// The code of a memory access error: 531-534.
-fn memory_code(error: MemoryError) -> ErrorCode {
-    match error {
-        MemoryError::BadBounds => ErrorCode::MemoryBadBounds,
-        MemoryError::BadBoundsLower => ErrorCode::MemoryBadBoundsLower,
-        MemoryError::BadBoundsUpper => ErrorCode::MemoryBadBoundsUpper,
-        MemoryError::NegativeLength => ErrorCode::MemoryNegativeLength,
-    }
-}
-
 impl InstanceRuntimeError {
     /// Whether the text of the error is fully defined by this crate.
     pub fn is_closed(&self) -> bool {
@@ -150,7 +128,7 @@ impl CodedError for InstanceRuntimeError {
             CallFailed(_) => ErrorCode::CallFailed,
             UnknownBreakpointValue => ErrorCode::UnknownBreakpointValue,
             MemoryGrow(_) => ErrorCode::MemoryGrow,
-            Memory(error) => memory_code(*error),
+            Memory(error) => error.runtime_code(),
             InstanceDropped => ErrorCode::InstanceDropped,
             EarlyExitNotSupported => ErrorCode::EarlyExitNotSupported,
             Global(error) => error.runtime_code(),
@@ -165,7 +143,7 @@ impl CodedError for InstanceRuntimeError {
             CallFailed(_) => "call failed",
             UnknownBreakpointValue => "unknown breakpoint",
             MemoryGrow(_) => "memory grow failed",
-            Memory(error) => memory_reason(*error),
+            Memory(error) => error.reason(),
             InstanceDropped => "instance dropped",
             EarlyExitNotSupported => "early exit not supported",
             Global(error) => error.reason(),

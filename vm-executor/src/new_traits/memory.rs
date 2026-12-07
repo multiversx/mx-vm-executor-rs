@@ -1,46 +1,4 @@
-use std::{error::Error, fmt};
-
-use crate::{MemLength, MemPtr};
-
-/// The distinct ways an access to instance memory can fail.
-///
-/// The variants are the error cases the high-level VMs tell apart, so that a host can map
-/// them onto its own error values by matching, rather than by parsing a message. The
-/// messages match the ones the Go VM produces for the same conditions.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MemoryError {
-    /// The requested offset lies outside the instance memory.
-    BadBounds,
-
-    /// The requested offset lies before the start of the instance memory.
-    BadBoundsLower,
-
-    /// The requested range ends past the end of the instance memory.
-    BadBoundsUpper,
-
-    /// The requested length is negative.
-    NegativeLength,
-}
-
-impl MemoryError {
-    /// The error text, identical to the Go VM's for the same condition.
-    pub fn message(self) -> &'static str {
-        match self {
-            MemoryError::BadBounds => "bad bounds",
-            MemoryError::BadBoundsLower => "bad bounds (lower)",
-            MemoryError::BadBoundsUpper => "bad bounds (upper)",
-            MemoryError::NegativeLength => "negative length",
-        }
-    }
-}
-
-impl fmt::Display for MemoryError {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "{}", self.message())
-    }
-}
-
-impl Error for MemoryError {}
+use crate::{MemLength, MemPtr, MemoryError};
 
 /// Validates a range for a **strict** load, returning it as a `start..end` byte range.
 ///

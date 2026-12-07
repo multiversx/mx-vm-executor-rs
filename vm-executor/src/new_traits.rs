@@ -18,7 +18,7 @@ pub use executor_new::Executor;
 pub use executor_runtime::{ExecutorRuntime, ExecutorRuntimeDefault, with_vm_hooks_once};
 pub use instance_new::{Instance, InstanceCallResult, InstanceStopHandle};
 pub use instance_state::InstanceState;
-pub use memory::{MemoryError, checked_load_range, checked_store_range, clamped_load_len};
+pub use memory::{checked_load_range, checked_store_range, clamped_load_len};
 pub use no_executor::NoExecutor;
 pub use vm_hooks_early_exit::VMHooksEarlyExit;
 pub use vm_hooks_legacy_adapter::VMHooksLegacyAdapter;
