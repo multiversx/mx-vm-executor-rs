@@ -161,7 +161,7 @@ pub enum InstanceCreationError {
     ContractNotAvailable(ForeignMessage),
 
     /// `no executor: this context is not meant to run contracts`: the host has no executor
-    /// for this context, only a [`crate::FailingExecutor`] standing in for one. A bug of the
+    /// for this context, only a [`crate::NoExecutor`] standing in for one. A bug of the
     /// host. Not `ContractNotAvailable`, so that a host composing executors does not take it
     /// for a contract it can look up elsewhere.
     NoExecutor,

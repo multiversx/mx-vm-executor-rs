@@ -2,9 +2,10 @@ use std::sync::Arc;
 
 use crate::{Executor, Instance, InstanceConfig, InstanceCreationError, InstanceFromCacheError};
 
-/// An executor for hosts that must have one but must never use it: every request for an
-/// instance fails, with [`InstanceCreationError::NoExecutor`] or
-/// [`InstanceFromCacheError::NoExecutor`].
+/// The executor of a context that has none: a placeholder for hosts that must hold an executor
+/// but must never use it. Every request for an instance fails, with
+/// [`InstanceCreationError::NoExecutor`] or [`InstanceFromCacheError::NoExecutor`], named after
+/// this type.
 ///
 /// Some hosts build a context that holds an executor without running any contract. Examples
 /// are a dummy transaction context for calling contract code directly, as plain Rust, or one
@@ -19,9 +20,9 @@ use crate::{Executor, Instance, InstanceConfig, InstanceCreationError, InstanceF
 /// executors matches on to try the next one. `NoExecutor` is a different variant precisely so
 /// that such a host stops at it instead.
 #[derive(Debug, Default, Clone, Copy)]
-pub struct FailingExecutor;
+pub struct NoExecutor;
 
-impl Executor for FailingExecutor {
+impl Executor for NoExecutor {
     /// Fails with [`InstanceCreationError::NoExecutor`].
     fn new_instance(
         &self,
@@ -47,13 +48,13 @@ mod tests {
 
     #[test]
     fn new_instance_fails() {
-        let result = FailingExecutor.new_instance(b"", Arc::default());
+        let result = NoExecutor.new_instance(b"", Arc::default());
         assert!(matches!(result, Err(InstanceCreationError::NoExecutor)));
     }
 
     #[test]
     fn new_instance_from_cache_fails() {
-        let result = FailingExecutor.new_instance_from_cache(b"", Arc::default());
+        let result = NoExecutor.new_instance_from_cache(b"", Arc::default());
         assert!(matches!(result, Err(InstanceFromCacheError::NoExecutor)));
     }
 }
