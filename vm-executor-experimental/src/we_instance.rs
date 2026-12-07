@@ -1,6 +1,7 @@
 use crate::middlewares::{
-    Breakpoints, Metering, OpcodeControl, OpcodeTracer, ProtectedGlobals, get_breakpoint_value,
-    get_points_used, set_points_limit, set_points_used,
+    BREAKPOINT_VALUE_NO_BREAKPOINT, Breakpoints, Metering, OpcodeControl, OpcodeTracer,
+    ProtectedGlobals, get_breakpoint_value, get_points_used, set_breakpoint_value,
+    set_points_limit, set_points_used,
 };
 use crate::{
     we_helpers::export_error, we_imports::generate_import_object, we_vm_hooks::VMHooksWrapper,
@@ -401,6 +402,16 @@ impl Instance for ExperimentalInstance {
             &self.inner.wasmer_instance,
             &mut self.wasmer_store,
             options.points_limit,
+        ) {
+            return InstanceCallResult::RuntimeError(err.into());
+        }
+
+        // The breakpoint global outlives the call that set it: left alone, it would stop this
+        // call at its first checkpoint, and be reported as the reason for any trap.
+        if let Err(err) = set_breakpoint_value(
+            &self.inner.wasmer_instance,
+            &mut self.wasmer_store,
+            BREAKPOINT_VALUE_NO_BREAKPOINT,
         ) {
             return InstanceCallResult::RuntimeError(err.into());
         }

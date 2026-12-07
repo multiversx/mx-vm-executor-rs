@@ -146,3 +146,29 @@ pub fn a_reset_does_not_restore_an_earlier_limit(factory: &dyn ExecutorFactory) 
     let result = instance.call("spin", &CallOptions::new(100));
     assert_out_of_gas(&backend, &result);
 }
+
+#[conformance_test]
+pub fn an_instance_runs_again_after_running_out_of_gas(factory: &dyn ExecutorFactory) {
+    // The breakpoint belongs to the call that hit it: without a reset, the next call must
+    // neither be stopped by it nor be reported as stopped by it.
+    let backend = Backend::new(factory);
+    let mut instance = backend.instance_with(CONTRACT, metered_config());
+
+    let result = instance.call("spin", &CallOptions::new(100));
+    assert_out_of_gas(&backend, &result);
+    instance.set_points_used(0).unwrap();
+    backend.call_ok(&mut instance, "expect_pristine");
+
+    let result = instance.call("spin", &CallOptions::new(100));
+    assert_out_of_gas(&backend, &result);
+    instance.set_points_used(0).unwrap();
+
+    // "expect_one" traps, the counter being zero: a trap, not the earlier breakpoint.
+    let result = instance.call("expect_one", &call_options());
+    assert!(
+        matches!(result, InstanceCallResult::RuntimeError(_)),
+        "[{}] expected a trap, got {}",
+        backend.name(),
+        describe(&result)
+    );
+}

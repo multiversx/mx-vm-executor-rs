@@ -126,6 +126,11 @@ mod gas {
     fn a_reset_does_not_restore_an_earlier_limit() {
         suite::a_reset_does_not_restore_an_earlier_limit(&factory());
     }
+
+    #[test]
+    fn an_instance_runs_again_after_running_out_of_gas() {
+        suite::an_instance_runs_again_after_running_out_of_gas(&factory());
+    }
 }
 
 #[rustfmt::skip]
