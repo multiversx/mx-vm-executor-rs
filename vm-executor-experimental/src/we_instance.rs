@@ -279,10 +279,9 @@ impl ExperimentalInstance {
 
     fn get_breakpoint_value(&mut self) -> Result<BreakpointValue, InstanceRuntimeError> {
         let value = get_breakpoint_value(&self.inner.wasmer_instance, &mut self.wasmer_store)?;
-        value.try_into().map_err(|_| {
-            trace!("Unknown breakpoint value: {value}");
-            InstanceRuntimeError::UnknownBreakpointValue
-        })
+        value
+            .try_into()
+            .inspect_err(|_| trace!("Unknown breakpoint value: {value}"))
     }
 }
 

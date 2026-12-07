@@ -11,7 +11,7 @@ mod vm_hooks_early_exit;
 mod vm_hooks_legacy_adapter;
 mod vm_hooks_new;
 
-pub use breakpoint_value_new::{BreakpointValue, UnknownBreakpointValueError};
+pub use breakpoint_value_new::BreakpointValue;
 pub use call_options::CallOptions;
 pub use executor_factory::{ExecutorFactory, ExecutorFactoryArgs};
 pub use executor_new::Executor;

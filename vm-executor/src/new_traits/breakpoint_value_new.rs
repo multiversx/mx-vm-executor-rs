@@ -1,4 +1,4 @@
-use crate::BreakpointValueLegacy;
+use crate::{BreakpointValueLegacy, InstanceRuntimeError};
 
 /// Represents the reason the executor itself interrupted execution.
 ///
@@ -41,12 +41,10 @@ impl BreakpointValue {
     }
 }
 
-/// The breakpoint global held a value that is not a [`BreakpointValue`].
-#[derive(Debug)]
-pub struct UnknownBreakpointValueError;
-
+/// Fails with [`InstanceRuntimeError::UnknownBreakpointValue`] when the breakpoint global holds a
+/// value that is not a [`BreakpointValue`], as [`BreakpointValueLegacy`] does.
 impl TryFrom<u64> for BreakpointValue {
-    type Error = UnknownBreakpointValueError;
+    type Error = InstanceRuntimeError;
 
     fn try_from(value: u64) -> Result<Self, Self::Error> {
         match value {
@@ -54,7 +52,7 @@ impl TryFrom<u64> for BreakpointValue {
             4 => Ok(BreakpointValue::OutOfGas),
             5 => Ok(BreakpointValue::MemoryLimit),
             6 => Ok(BreakpointValue::StackLimit),
-            _ => Err(UnknownBreakpointValueError),
+            _ => Err(InstanceRuntimeError::UnknownBreakpointValue),
         }
     }
 }
