@@ -1,12 +1,14 @@
 use std::sync::Mutex;
 
-use multiversx_chain_vm_executor::ExecutorError;
+use multiversx_chain_vm_executor::GlobalAccessError;
 use wasmer::sys::{FunctionMiddleware, MiddlewareReaderState, ModuleMiddleware};
 use wasmer::wasmparser::Operator;
 use wasmer::{AsStoreMut, Instance, LocalFunctionIndex};
 use wasmer_types::{GlobalIndex, MiddlewareError, ModuleInfo};
 
-use crate::we_helpers::{create_global_index, get_global_value_u64, is_control_flow_operator};
+use crate::we_helpers::{
+    create_i64_global_index, get_global_value_u64, is_control_flow_operator, set_global_value_u64,
+};
 
 const BREAKPOINT_VALUE: &str = "breakpoint_value";
 
@@ -64,10 +66,10 @@ unsafe impl Send for Breakpoints {}
 unsafe impl Sync for Breakpoints {}
 
 impl ModuleMiddleware for Breakpoints {
-    fn generate_function_middleware(
+    fn generate_function_middleware<'a>(
         &self,
         _local_function_index: LocalFunctionIndex,
-    ) -> Box<dyn FunctionMiddleware> {
+    ) -> Box<dyn FunctionMiddleware<'a> + 'a> {
         Box::new(FunctionBreakpoints {
             global_index: self.global_index.lock().unwrap().clone().unwrap(),
         })
@@ -77,7 +79,7 @@ impl ModuleMiddleware for Breakpoints {
         let mut global_index = self.global_index.lock().unwrap();
 
         *global_index = Some(BreakpointsGlobalIndex {
-            breakpoint_value_global_index: create_global_index(
+            breakpoint_value_global_index: create_i64_global_index(
                 module_info,
                 BREAKPOINT_VALUE,
                 BREAKPOINT_VALUE_NO_BREAKPOINT as i64,
@@ -112,11 +114,11 @@ impl FunctionBreakpoints {
     }
 }
 
-impl FunctionMiddleware for FunctionBreakpoints {
-    fn feed<'b>(
+impl<'a> FunctionMiddleware<'a> for FunctionBreakpoints {
+    fn feed(
         &mut self,
-        operator: Operator<'b>,
-        state: &mut MiddlewareReaderState<'b>,
+        operator: Operator<'a>,
+        state: &mut MiddlewareReaderState<'a>,
     ) -> Result<(), MiddlewareError> {
         let must_add_breakpoint = is_control_flow_operator(&operator);
 
@@ -133,6 +135,14 @@ impl FunctionMiddleware for FunctionBreakpoints {
 pub(crate) fn get_breakpoint_value(
     instance: &Instance,
     store: &mut impl AsStoreMut,
-) -> Result<u64, ExecutorError> {
+) -> Result<u64, GlobalAccessError> {
     get_global_value_u64(instance, store, BREAKPOINT_VALUE)
+}
+
+pub(crate) fn set_breakpoint_value(
+    instance: &Instance,
+    store: &mut impl AsStoreMut,
+    value: u64,
+) -> Result<(), GlobalAccessError> {
+    set_global_value_u64(instance, store, BREAKPOINT_VALUE, value)
 }

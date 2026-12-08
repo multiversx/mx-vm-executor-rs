@@ -1,6 +1,6 @@
 .PHONY: capi capi-linux-amd64 capi-linux-arm capi-osx-amd64 capi-osx-arm \
 	capi-osx-amd64-cross capi-linux-amd64-docker capi-linux-arm64-docker \
-	ci-local clean check-macos
+	ci-local clean check-macos conformance
 
 # cargo and docker already parallelise internally, and a parallel make would
 # have two cargo invocations contend for the same target dir lock.
@@ -47,6 +47,16 @@ capi-osx-amd64: check-macos capi
 capi-osx-arm: check-macos capi
 	mv target/release/libmultiversx_chain_vm_executor_c_api.dylib target/release/libvmexeccapi_arm.dylib
 	install_name_tool -id @rpath/libvmexeccapi_arm.dylib target/release/libvmexeccapi_arm.dylib
+
+# --- The backend conformance suite -------------------------------------------
+# What every backend must do identically. The suite lives in conformance/; each
+# backend runs it from its generated tests/conformance.rs, in its own test binary.
+# The conformance crate's own test checks those files are up to date. A plain
+# `cargo test` covers all of this too; the target is a shortcut.
+
+conformance:
+	cargo test -p multiversx-chain-vm-executor-conformance
+	cargo test -p multiversx-chain-vm-executor-wasmer -p multiversx-chain-vm-executor-wasmer-experimental --test conformance
 
 # --- Local reproduction of the CI build matrix -------------------------------
 # The four targets above are what CI runs natively, one per runner. The targets

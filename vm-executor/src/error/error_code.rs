@@ -16,7 +16,8 @@
 //! | 7xx | [`InstanceCacheError`](super::InstanceCacheError) |
 //!
 //! A [`GlobalAccessError`](super::GlobalAccessError) inside another error takes a range of 10 in
-//! the range of that error.
+//! the range of that error, and so does a [`MemoryError`](crate::MemoryError) in
+//! [`InstanceRuntimeError::Memory`](super::InstanceRuntimeError::Memory).
 //!
 //! All the codes are the variants of one enum, [`ErrorCode`], with explicit discriminants: the
 //! compiler refuses two variants with the same number. The C API converts it to an integer, and
@@ -68,6 +69,8 @@ pub enum ErrorCode {
     MemoryMinimumOverMaximum = 218,
     CompilationFailed = 230,
     Compilation = 231,
+    ContractNotAvailable = 240,
+    NoExecutor = 241,
 
     // InstanceSetupError: shared by the creation from wasm and from the cache
     SetupInstanceConfigReadLock = 301,
@@ -89,12 +92,16 @@ pub enum ErrorCode {
     CacheHeaderCorrupted = 403,
     CacheConfigMismatch = 404,
     CacheDeserialize = 405,
+    CacheArtifactEmpty = 406,
+    FromCacheNoExecutor = 407,
 
     // InstanceRuntimeError
     FunctionNotFound = 501,
     CallFailed = 502,
     UnknownBreakpointValue = 503,
     MemoryGrow = 504,
+    InstanceDropped = 505,
+    EarlyExitNotSupported = 506,
     RuntimeGlobalMissing = 511,
     RuntimeGlobalIncompatibleType = 512,
     RuntimeGlobalNotI64 = 513,
@@ -103,6 +110,10 @@ pub enum ErrorCode {
     StackCounterIncompatibleType = 522,
     StackCounterNotI64 = 523,
     StackCounterSet = 524,
+    MemoryBadBounds = 531,
+    MemoryBadBoundsLower = 532,
+    MemoryBadBoundsUpper = 533,
+    MemoryNegativeLength = 534,
 
     // InstanceResetError
     ResetInstanceConfigReadLock = 601,
@@ -206,7 +217,7 @@ mod tests {
     use crate::{
         ExecutorInitError, ForeignMessage, FunctionLimit, GlobalAccessError, InstanceCacheError,
         InstanceCreationError, InstanceFromCacheError, InstanceResetError, InstanceRuntimeError,
-        InstanceSetupError, ValueTypeKind,
+        InstanceSetupError, MemoryError, ValueTypeKind,
     };
 
     use super::*;
@@ -274,6 +285,8 @@ mod tests {
             (Box::new(C::MemoryMinimumOverMaximum), 218),
             (Box::new(C::CompilationFailed), 230),
             (Box::new(C::Compilation(foreign())), 231),
+            (Box::new(C::ContractNotAvailable(foreign())), 240),
+            (Box::new(C::NoExecutor), 241),
             (Box::new(C::Setup(S::NoMemory)), 303),
             (Box::new(S::InstanceConfigReadLock), 301),
             (Box::new(S::Instantiation(foreign())), 302),
@@ -303,6 +316,8 @@ mod tests {
                 Box::new(InstanceFromCacheError::CacheDeserialize(foreign())),
                 405,
             ),
+            (Box::new(InstanceFromCacheError::CacheArtifactEmpty), 406),
+            (Box::new(InstanceFromCacheError::NoExecutor), 407),
             (
                 Box::new(InstanceFromCacheError::Setup(S::Instantiation(foreign()))),
                 302,
@@ -311,6 +326,8 @@ mod tests {
             (Box::new(R::CallFailed(foreign())), 502),
             (Box::new(R::UnknownBreakpointValue), 503),
             (Box::new(R::MemoryGrow(foreign())), 504),
+            (Box::new(R::InstanceDropped), 505),
+            (Box::new(R::EarlyExitNotSupported), 506),
             (Box::new(R::Global(missing())), 511),
             (
                 Box::new(R::Global(GlobalAccessError::IncompatibleType)),
@@ -331,6 +348,10 @@ mod tests {
                 Box::new(R::StackCounterReset(GlobalAccessError::Set(foreign()))),
                 524,
             ),
+            (Box::new(R::Memory(MemoryError::BadBounds)), 531),
+            (Box::new(R::Memory(MemoryError::BadBoundsLower)), 532),
+            (Box::new(R::Memory(MemoryError::BadBoundsUpper)), 533),
+            (Box::new(R::Memory(MemoryError::NegativeLength)), 534),
             (Box::new(InstanceResetError::InstanceConfigReadLock), 601),
             (Box::new(InstanceResetError::InstanceConfigChanged), 602),
             (Box::new(InstanceResetError::Failed(foreign())), 603),
@@ -367,6 +388,8 @@ mod tests {
             "218 could not create wasmer instance: memory minimum over maximum",
             "230 could not create wasmer instance: compilation failed",
             "231 could not create wasmer instance: compiler error",
+            "240 could not create wasmer instance: contract not available",
+            "241 could not create wasmer instance: no executor",
             "303 could not create wasmer instance: no memory",
             "301 could not create wasmer instance: config lock poisoned",
             "302 could not create wasmer instance: instantiation failed",
@@ -385,11 +408,15 @@ mod tests {
             "403 could not load cached wasmer instance: cache header corrupted",
             "404 could not load cached wasmer instance: cache config mismatch",
             "405 could not load cached wasmer instance: deserialization failed",
+            "406 could not load cached wasmer instance: cache artifact empty",
+            "407 could not load cached wasmer instance: no executor",
             "302 could not load cached wasmer instance: instantiation failed",
             "501 wasmer instance runtime error: function not found",
             "502 wasmer instance runtime error: call failed",
             "503 wasmer instance runtime error: unknown breakpoint",
             "504 wasmer instance runtime error: memory grow failed",
+            "505 wasmer instance runtime error: instance dropped",
+            "506 wasmer instance runtime error: early exit not supported",
             "511 wasmer instance runtime error: missing export",
             "512 wasmer instance runtime error: incompatible export type",
             "513 wasmer instance runtime error: export value not i64",
@@ -398,6 +425,10 @@ mod tests {
             "522 wasmer instance runtime error: stack counter type mismatch",
             "523 wasmer instance runtime error: stack counter not i64",
             "524 wasmer instance runtime error: stack counter set failed",
+            "531 wasmer instance runtime error: memory bad bounds",
+            "532 wasmer instance runtime error: memory bad bounds (lower)",
+            "533 wasmer instance runtime error: memory bad bounds (upper)",
+            "534 wasmer instance runtime error: memory negative length",
             "601 could not reset wasmer instance: config lock poisoned",
             "602 could not reset wasmer instance: config changed",
             "603 could not reset wasmer instance: reset failed",

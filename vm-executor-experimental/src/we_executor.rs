@@ -1,18 +1,14 @@
-use crate::{ExperimentalInstance, ExperimentalVMHooksBuilder};
+use crate::ExperimentalInstance;
 use multiversx_chain_vm_executor::{
-    CompilationOptions, Executor, ExecutorError, Instance, OpcodeCost, check_missing_wasm,
+    CacheArtifact, Executor, ExecutorRuntime, Instance, InstanceConfig, InstanceCreationError,
+    InstanceFromCacheError, check_missing_wasm,
 };
 use std::{fmt, sync::Arc};
 
-pub trait ExperimentalExecutorRuntimeRef: Send + Sync {
-    fn vm_hooks_builder(&self) -> Box<dyn ExperimentalVMHooksBuilder>;
-
-    fn opcode_cost(&self) -> Arc<OpcodeCost>;
-}
-
 /// Executor implementation that produces wasmer instances with correctly injected VM hooks from runtime.
 pub struct ExperimentalExecutor {
-    runtime_ref: Box<dyn ExperimentalExecutorRuntimeRef>,
+    runtime: Arc<dyn ExecutorRuntime>,
+    opcode_trace: bool,
 }
 
 impl fmt::Debug for ExperimentalExecutor {
@@ -22,24 +18,23 @@ impl fmt::Debug for ExperimentalExecutor {
 }
 
 impl ExperimentalExecutor {
-    pub fn new(runtime_ref: Box<dyn ExperimentalExecutorRuntimeRef>) -> Self {
-        ExperimentalExecutor { runtime_ref }
+    /// An executor whose instances reach the host through `runtime`. No opcode tracer, unless
+    /// [`Self::with_opcode_trace`] is called.
+    pub fn new(runtime: Arc<dyn ExecutorRuntime>) -> Self {
+        ExperimentalExecutor {
+            runtime,
+            opcode_trace: false,
+        }
     }
 
-    fn new_instance_from_bytes(
-        &self,
-        wasm_bytes: &[u8],
-        compilation_options: &CompilationOptions,
-    ) -> Box<dyn Instance> {
-        Box::new(
-            ExperimentalInstance::try_new_instance(
-                self.runtime_ref.vm_hooks_builder(),
-                self.runtime_ref.opcode_cost(),
-                wasm_bytes,
-                compilation_options,
-            )
-            .expect("instance init failed"),
-        )
+    /// Compiles every instance this executor makes with the opcode tracer middleware, which logs
+    /// executed operators. Off by default. Debugging aid only; should be off in production.
+    ///
+    /// Instances loaded from cache are unaffected: the middlewares run at compile time, so an
+    /// artifact traces if and only if the instance it was cached from did.
+    pub fn with_opcode_trace(mut self, opcode_trace: bool) -> Self {
+        self.opcode_trace = opcode_trace;
+        self
     }
 }
 
@@ -47,18 +42,35 @@ impl Executor for ExperimentalExecutor {
     fn new_instance(
         &self,
         wasm_bytes: &[u8],
-        compilation_options: &CompilationOptions,
-    ) -> Result<Box<dyn Instance>, ExecutorError> {
+        instance_config: Arc<InstanceConfig>,
+    ) -> Result<Box<dyn Instance>, InstanceCreationError> {
         check_missing_wasm(wasm_bytes)?;
 
-        Ok(self.new_instance_from_bytes(wasm_bytes, compilation_options))
+        let instance = ExperimentalInstance::try_new_instance_traced(
+            self.runtime.clone(),
+            wasm_bytes,
+            instance_config,
+            self.opcode_trace,
+        )?;
+
+        Ok(Box::new(instance))
     }
 
     fn new_instance_from_cache(
         &self,
-        _cache_bytes: &[u8],
-        _compilation_options: &CompilationOptions,
-    ) -> Result<Box<dyn Instance>, ExecutorError> {
-        panic!("WasmerProdExecutor new_instance_from_cache not supported")
+        cache_artifact: &CacheArtifact,
+        instance_config: Arc<InstanceConfig>,
+    ) -> Result<Box<dyn Instance>, InstanceFromCacheError> {
+        if cache_artifact.is_empty() {
+            return Err(InstanceFromCacheError::CacheArtifactEmpty);
+        }
+
+        let instance = ExperimentalInstance::try_new_instance_from_cache(
+            self.runtime.clone(),
+            cache_artifact,
+            instance_config,
+        )?;
+
+        Ok(Box::new(instance))
     }
 }

@@ -27,6 +27,15 @@ pub enum InstanceFromCacheError {
     /// OPEN: Wasmer's `DeserializeError`.
     CacheDeserialize(ForeignMessage),
 
+    /// `cache artifact is empty`: the host passed no bytes. No instance has ever serialized to
+    /// nothing, so this is a bug of the host, caught before it reaches the deserializer. Only
+    /// the new traits check it.
+    CacheArtifactEmpty,
+
+    /// `no executor: this context is not meant to run contracts`: as
+    /// [`InstanceCreationError::NoExecutor`](super::InstanceCreationError::NoExecutor).
+    NoExecutor,
+
     /// `{error}`: reading the config, instantiation, and the checks on the instance.
     Setup(InstanceSetupError),
 }
@@ -39,7 +48,7 @@ impl InstanceFromCacheError {
             CacheDeserialize(_) => false,
             Setup(error) => error.is_closed(),
             CacheHeaderMissing | CacheHeaderTruncated | CacheHeaderCorrupted
-            | CacheConfigMismatch => true,
+            | CacheConfigMismatch | CacheArtifactEmpty | NoExecutor => true,
         }
     }
 }
@@ -56,6 +65,8 @@ impl InstanceFromCacheError {
                 f.write_str("cached module was compiled under a different instance config")
             }
             CacheDeserialize(message) => message.fmt(f),
+            CacheArtifactEmpty => f.write_str("cache artifact is empty"),
+            NoExecutor => f.write_str(super::instance_creation_error::NO_EXECUTOR),
             Setup(error) => error.fmt_legacy(f),
         }
     }
@@ -68,7 +79,7 @@ impl Display for InstanceFromCacheError {
             CacheDeserialize(message) => Some(message.0.clone()),
             Setup(error) => error.details(),
             CacheHeaderMissing | CacheHeaderTruncated | CacheHeaderCorrupted
-            | CacheConfigMismatch => None,
+            | CacheConfigMismatch | CacheArtifactEmpty | NoExecutor => None,
         };
         write_long(f, self.short_message(), details)
     }
@@ -85,6 +96,8 @@ impl CodedError for InstanceFromCacheError {
             CacheHeaderCorrupted => ErrorCode::CacheHeaderCorrupted,
             CacheConfigMismatch => ErrorCode::CacheConfigMismatch,
             CacheDeserialize(_) => ErrorCode::CacheDeserialize,
+            CacheArtifactEmpty => ErrorCode::CacheArtifactEmpty,
+            NoExecutor => ErrorCode::FromCacheNoExecutor,
             Setup(error) => error.code(),
         }
     }
@@ -97,6 +110,8 @@ impl CodedError for InstanceFromCacheError {
             CacheHeaderCorrupted => "cache header corrupted",
             CacheConfigMismatch => "cache config mismatch",
             CacheDeserialize(_) => "deserialization failed",
+            CacheArtifactEmpty => "cache artifact empty",
+            NoExecutor => "no executor",
             Setup(error) => error.reason(),
         };
         ShortMessage {
@@ -136,6 +151,11 @@ mod tests {
                 "cached module was compiled under a different instance config",
             ),
             (CacheDeserialize(ForeignMessage("d".to_string())), "d"),
+            (CacheArtifactEmpty, "cache artifact is empty"),
+            (
+                NoExecutor,
+                "no executor: this context is not meant to run contracts",
+            ),
             (
                 Setup(InstanceSetupError::NoMemory),
                 "no memory declared in smart contract",

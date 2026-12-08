@@ -1,0 +1,18 @@
+[package]
+name = "multiversx-chain-vm-executor-conformance-macros"
+version = "0.5.2"
+edition = "2024"
+publish = false # only used by the conformance suite, which is not published either
+
+authors = ["MultiversX <contact@multiversx.com>"]
+license = "GPL-3.0-only"
+repository = "https://github.com/multiversx/mx-vm-executor-rs"
+description = "The #[conformance_test] marker for the MultiversX VM executor conformance suite"
+
+[lib]
+proc-macro = true
+
+[dependencies]
+syn = { version = "2.0", features = ["full"] }
+proc-macro2 = "1.0"
+quote = "1.0"

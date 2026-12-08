@@ -1,12 +1,16 @@
 use std::fmt::{self, Display, Formatter};
 
 use super::{
-    CodedError, ErrorCode, ForeignMessage, GlobalAccessError, PREFIX_INSTANCE_RUNTIME,
+    CodedError, ErrorCode, ForeignMessage, GlobalAccessError, MemoryError, PREFIX_INSTANCE_RUNTIME,
     ShortMessage, format_with, write_long,
 };
 
-/// Everything done with an instance once it exists (the methods of `InstanceLegacy`): calls, gas,
-/// breakpoints and memory. Reset and caching have their own
+const EARLY_EXIT_NOT_SUPPORTED: &str =
+    "early exit via breakpoint is only supported by the legacy Wasmer 2.2 backend";
+
+/// Everything done with an instance once it exists (the methods of `InstanceLegacy`, and of
+/// `Instance` and `InstanceState`): calls, gas, breakpoints and memory. Reset and caching have
+/// their own
 /// [`InstanceResetError`](super::InstanceResetError) and [`InstanceCacheError`](super::InstanceCacheError).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InstanceRuntimeError {
@@ -42,6 +46,24 @@ pub enum InstanceRuntimeError {
     /// size {} pages, requested increase: {} pages`. Its `Region` variant holds the OS error of the
     /// allocation, which is NOT deterministic.
     MemoryGrow(ForeignMessage),
+
+    /// `{error}`, the Go VM's text (`bad bounds`, ...): a hook asked for a range outside the
+    /// instance memory. Only the new traits: the checks of [`crate::checked_load_range`] and
+    /// the functions next to it, which every backend shares.
+    Memory(MemoryError),
+
+    // ---------------------------------------------------------------------------------------------
+    // The new traits
+    // ---------------------------------------------------------------------------------------------
+    /// `instance was dropped`: a hook reached for its instance after the instance had been
+    /// dropped. The hooks hold only a weak reference, so that the instance and its imports do
+    /// not keep each other alive.
+    InstanceDropped,
+
+    /// `early exit via breakpoint is only supported by the legacy Wasmer 2.2 backend`: the
+    /// default of `InstanceState::handle_early_exit_legacy`, for a backend that does not stop
+    /// on an early exit through the breakpoint global.
+    EarlyExitNotSupported,
 }
 
 impl InstanceRuntimeError {
@@ -51,7 +73,11 @@ impl InstanceRuntimeError {
         match self {
             CallFailed(_) | MemoryGrow(_) => false,
             Global(error) | StackCounterReset(error) => error.is_closed(),
-            FunctionNotFound | UnknownBreakpointValue => true,
+            FunctionNotFound
+            | UnknownBreakpointValue
+            | Memory(_)
+            | InstanceDropped
+            | EarlyExitNotSupported => true,
         }
     }
 }
@@ -68,6 +94,10 @@ impl InstanceRuntimeError {
             StackCounterReset(error) => write!(f, "stack counter cannot be reset: {error}"),
             UnknownBreakpointValue => f.write_str("unknown breakpoint"),
             MemoryGrow(message) => message.fmt(f),
+            Memory(error) => error.fmt(f),
+
+            InstanceDropped => f.write_str("instance was dropped"),
+            EarlyExitNotSupported => f.write_str(EARLY_EXIT_NOT_SUPPORTED),
         }
     }
 }
@@ -78,7 +108,11 @@ impl Display for InstanceRuntimeError {
         let details = match self {
             CallFailed(message) | MemoryGrow(message) => Some(message.0.clone()),
             Global(error) | StackCounterReset(error) => error.details(),
-            FunctionNotFound | UnknownBreakpointValue => None,
+            FunctionNotFound
+            | UnknownBreakpointValue
+            | Memory(_)
+            | InstanceDropped
+            | EarlyExitNotSupported => None,
         };
         write_long(f, self.short_message(), details)
     }
@@ -94,6 +128,9 @@ impl CodedError for InstanceRuntimeError {
             CallFailed(_) => ErrorCode::CallFailed,
             UnknownBreakpointValue => ErrorCode::UnknownBreakpointValue,
             MemoryGrow(_) => ErrorCode::MemoryGrow,
+            Memory(error) => error.runtime_code(),
+            InstanceDropped => ErrorCode::InstanceDropped,
+            EarlyExitNotSupported => ErrorCode::EarlyExitNotSupported,
             Global(error) => error.runtime_code(),
             StackCounterReset(error) => error.stack_counter_code(),
         }
@@ -106,6 +143,9 @@ impl CodedError for InstanceRuntimeError {
             CallFailed(_) => "call failed",
             UnknownBreakpointValue => "unknown breakpoint",
             MemoryGrow(_) => "memory grow failed",
+            Memory(error) => error.reason(),
+            InstanceDropped => "instance dropped",
+            EarlyExitNotSupported => "early exit not supported",
             Global(error) => error.reason(),
             StackCounterReset(error) => error.stack_counter_reason(),
         };
@@ -123,6 +163,12 @@ impl CodedError for InstanceRuntimeError {
 impl From<GlobalAccessError> for InstanceRuntimeError {
     fn from(error: GlobalAccessError) -> Self {
         InstanceRuntimeError::Global(error)
+    }
+}
+
+impl From<MemoryError> for InstanceRuntimeError {
+    fn from(error: MemoryError) -> Self {
+        InstanceRuntimeError::Memory(error)
     }
 }
 
@@ -156,6 +202,12 @@ mod tests {
             ),
             (UnknownBreakpointValue, "unknown breakpoint"),
             (MemoryGrow(foreign("m")), "m"),
+            (Memory(MemoryError::BadBounds), "bad bounds"),
+            (Memory(MemoryError::BadBoundsLower), "bad bounds (lower)"),
+            (Memory(MemoryError::BadBoundsUpper), "bad bounds (upper)"),
+            (Memory(MemoryError::NegativeLength), "negative length"),
+            (InstanceDropped, "instance was dropped"),
+            (EarlyExitNotSupported, EARLY_EXIT_NOT_SUPPORTED),
         ];
         for (error, expected) in cases {
             assert_eq!(error.legacy_message(), expected, "{error:?}");

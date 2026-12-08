@@ -1,27 +1,17 @@
-use std::{error::Error, fmt};
+use crate::{ForeignMessage, InstanceCreationError};
 
-use crate::ExecutorError;
-
-/// Useful for validating wasm bytes coming from tests.
+/// Recognizes the placeholder that test frameworks put in place of a wasm file they could not
+/// find: bytes starting with `MISSING:`, followed by the path.
 ///
-/// Allows executors to provide an adequate error.
-pub fn check_missing_wasm(wasm_bytes: &[u8]) -> Result<(), ExecutorError> {
+/// Executors call it before compiling, so that such a contract fails with
+/// [`InstanceCreationError::ContractNotAvailable`] (`Contract MISSING:{path}`) rather than
+/// with a compilation error about bytes that were never wasm.
+pub fn check_missing_wasm(wasm_bytes: &[u8]) -> Result<(), InstanceCreationError> {
     if wasm_bytes.starts_with("MISSING:".as_bytes()) {
-        Err(Box::new(MissingWasmError(
-            String::from_utf8_lossy(wasm_bytes).to_string(),
+        Err(InstanceCreationError::ContractNotAvailable(ForeignMessage(
+            format!("Contract {}", String::from_utf8_lossy(wasm_bytes)),
         )))
     } else {
         Ok(())
     }
 }
-
-#[derive(Debug)]
-pub struct MissingWasmError(String);
-
-impl fmt::Display for MissingWasmError {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "Contract {}", self.0)
-    }
-}
-
-impl Error for MissingWasmError {}

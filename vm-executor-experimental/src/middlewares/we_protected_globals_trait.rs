@@ -2,7 +2,9 @@ use std::fmt::Debug;
 
 use super::{Breakpoints, Metering, OpcodeControl};
 
+/// A middleware that adds globals to the module which the contract itself must not write to.
 pub trait MiddlewareWithProtectedGlobals: Debug {
+    /// The indexes of those globals. Only valid once the module is compiled.
     fn protected_globals(&self) -> Vec<u32>;
 }
 

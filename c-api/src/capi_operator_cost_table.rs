@@ -4,16 +4,16 @@
 // !!!!!!!!!!!!!!!!!!!!!! AUTO-GENERATED FILE !!!!!!!!!!!!!!!!!!!!!!
 // !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 
-use multiversx_chain_vm_executor::OpcodeCost;
+use multiversx_chain_vm_executor::OperatorCostTable;
 
-/// FFI-safe mirror of `OpcodeCost`.
+/// FFI-safe mirror of `OperatorCostTable`.
 ///
-/// This is a distinct type rather than a cast of `OpcodeCost` itself, so that
+/// This is a distinct type rather than a cast of `OperatorCostTable` itself, so that
 /// the general-purpose struct is free to change shape without touching the C
 /// ABI, and vice versa.
 #[allow(non_camel_case_types)]
 #[repr(C)]
-pub struct vm_exec_opcode_cost_t {
+pub struct vm_exec_operator_cost_table_t {
     pub opcode_block: u32,
     pub opcode_br: u32,
     pub opcode_brif: u32,
@@ -138,9 +138,9 @@ pub struct vm_exec_opcode_cost_t {
     pub opcode_unwind: u32,
 }
 
-impl vm_exec_opcode_cost_t {
-    pub(crate) fn to_opcode_cost(&self) -> OpcodeCost {
-        OpcodeCost {
+impl vm_exec_operator_cost_table_t {
+    pub(crate) fn to_operator_cost_table(&self) -> OperatorCostTable {
+        OperatorCostTable {
             opcode_block: self.opcode_block,
             opcode_br: self.opcode_br,
             opcode_brif: self.opcode_brif,

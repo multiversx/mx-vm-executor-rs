@@ -1,6 +1,6 @@
 use crate::WasmerInstance;
 use crate::executor_interface::{
-    CompilationOptionsLegacy, ExecutorInitError, ExecutorLegacy, InstanceConfig,
+    CacheArtifact, CompilationOptionsLegacy, ExecutorInitError, ExecutorLegacy, InstanceConfig,
     InstanceCreationError, InstanceFromCacheError, InstanceLegacy, VMHooksLegacy,
 };
 use log::trace;
@@ -102,14 +102,14 @@ impl ExecutorLegacy for WasmerExecutor {
 
     fn new_instance_from_cache(
         &self,
-        cache_bytes: &[u8],
+        cache_artifact: &CacheArtifact,
         compilation_options: &CompilationOptionsLegacy,
     ) -> Result<Box<dyn InstanceLegacy>, InstanceFromCacheError> {
         let data = self.data.borrow();
         let instance = WasmerInstance::try_new_instance_from_cache(
             data.vm_hooks.clone(),
             data.instance_config.clone(),
-            cache_bytes,
+            cache_artifact,
             compilation_options,
         )?;
         Ok(Box::new(instance))
