@@ -3,16 +3,13 @@
 /// Opcodes outside the selected set are rejected when a contract is compiled.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OpcodeVersion {
-    /// The original opcode set.
+    /// The original opcode set, without the opcodes that it once allowed but that never occurred
+    /// on chain: legacy exception handling (`Catch`, `CatchAll`, `Delegate`, `Rethrow`, `Throw`,
+    /// `Try`, `Unwind`), reference types other than `RefFunc` (`RefIsNull`, `RefNull`,
+    /// `TypedSelect`) and tail calls (`ReturnCall`, `ReturnCallIndirect`).
     V1_0,
 
-    /// `V1_0` without the following opcodes, which no contract built with the
-    /// current SDK toolchain can emit:
-    ///
-    /// * legacy exception handling: `Catch`, `CatchAll`, `Delegate`,
-    ///   `Rethrow`, `Throw`, `Try`, `Unwind`
-    /// * reference types: `RefFunc`, `RefIsNull`, `RefNull`, `TypedSelect`
-    /// * tail calls: `ReturnCall`, `ReturnCallIndirect`
+    /// `V1_0` without `RefFunc`, which no contract built with the current SDK toolchain can emit.
     ///
     /// It adds no new opcodes.
     V1_1,

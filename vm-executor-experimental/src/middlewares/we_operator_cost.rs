@@ -26,9 +26,6 @@ fn get_operator_cost_v1_0(op: &Operator, table: &OperatorCostTable) -> OperatorC
         Operator::BrTable { .. } => OperatorCost::Base(table.opcode_brtable),
         Operator::Call { .. } => OperatorCost::Base(table.opcode_call),
         Operator::CallIndirect { .. } => OperatorCost::Base(table.opcode_callindirect),
-        Operator::Catch { .. } => OperatorCost::Base(table.opcode_catch),
-        Operator::CatchAll { .. } => OperatorCost::Base(table.opcode_catchall),
-        Operator::Delegate { .. } => OperatorCost::Base(table.opcode_delegate),
         Operator::Drop { .. } => OperatorCost::Base(table.opcode_drop),
         Operator::Else { .. } => OperatorCost::Base(table.opcode_else),
         Operator::End { .. } => OperatorCost::Base(table.opcode_end),
@@ -130,18 +127,9 @@ fn get_operator_cost_v1_0(op: &Operator, table: &OperatorCostTable) -> OperatorC
         Operator::MemorySize { .. } => OperatorCost::Base(table.opcode_memorysize),
         Operator::Nop { .. } => OperatorCost::Base(table.opcode_nop),
         Operator::RefFunc { .. } => OperatorCost::Base(table.opcode_reffunc),
-        Operator::RefIsNull { .. } => OperatorCost::Base(table.opcode_refisnull),
-        Operator::RefNull { .. } => OperatorCost::Base(table.opcode_refnull),
-        Operator::Rethrow { .. } => OperatorCost::Base(table.opcode_rethrow),
         Operator::Return { .. } => OperatorCost::Base(table.opcode_return),
-        Operator::ReturnCall { .. } => OperatorCost::Base(table.opcode_returncall),
-        Operator::ReturnCallIndirect { .. } => OperatorCost::Base(table.opcode_returncallindirect),
         Operator::Select { .. } => OperatorCost::Base(table.opcode_select),
-        Operator::Throw { .. } => OperatorCost::Base(table.opcode_throw),
-        Operator::Try { .. } => OperatorCost::Base(table.opcode_try),
-        Operator::TypedSelect { .. } => OperatorCost::Base(table.opcode_typedselect),
         Operator::Unreachable { .. } => OperatorCost::Base(table.opcode_unreachable),
-        // Operator::Unwind { .. } => OperatorCost::Base(table.opcode_unwind), // not in wasmparser since Wasmer 6
         _ => OperatorCost::Illegal,
     }
 }

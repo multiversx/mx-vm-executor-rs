@@ -132,7 +132,7 @@ fn ref_types_and_opcodes_are_checked_in_the_same_pass() {
 
 #[test]
 fn opcode_version_selects_the_whitelist() {
-    let wat = module("", REF_NULL_BODY);
+    let wat = module("(elem declare func $init)", "(drop (ref.func $init))");
     compile(&executor(OpcodeVersion::V1_0, false), &wat).expect("allowed in V1_0");
     assert!(compile(&executor(OpcodeVersion::V1_1, false), &wat).is_err());
 }

@@ -1,8 +1,6 @@
-//! `OpcodeVersion::V1_1` drops the reference-type, tail-call and legacy exception
-//! handling opcodes from the `V1_0` whitelist. The reference-type opcodes below compile under
-//! `V1_0` with this engine, so they show the difference. The tail-call and exception handling
-//! ones are already rejected earlier, by the validator, under both versions (see
-//! `tail_calls_are_rejected_under_every_version`).
+//! `OpcodeVersion::V1_1` drops `RefFunc` from the `V1_0` whitelist; it is the only difference.
+//! The other reference-type opcodes (`RefNull`, `RefIsNull`, `TypedSelect`), the tail-call and the
+//! legacy exception handling ones are in neither whitelist: they never occurred on chain.
 
 use multiversx_chain_vm_executor::CodedError;
 use multiversx_chain_vm_executor::{
@@ -27,8 +25,14 @@ fn module_wat(init_body: &str, extra: &str) -> String {
     )
 }
 
-/// Opcodes allowed in `V1_0` but not in `V1_1`, each in a module of its own.
-fn removed_in_v1_1() -> Vec<(&'static str, String)> {
+/// `RefFunc`, the only opcode allowed in `V1_0` but not in `V1_1`.
+fn ref_func_module() -> String {
+    module_wat("(drop (ref.func $init))", "(elem declare func $init)")
+}
+
+/// Reference-type opcodes that the compiler accepts, but that no version allows, each in a
+/// module of its own.
+fn refused_by_every_version() -> Vec<(&'static str, String)> {
     vec![
         (
             "TypedSelect",
@@ -37,13 +41,10 @@ fn removed_in_v1_1() -> Vec<(&'static str, String)> {
                 "",
             ),
         ),
+        ("RefNull", module_wat("(drop (ref.null func))", "")),
         (
-            "RefNull",
-            module_wat("(drop (ref.is_null (ref.null func)))", ""),
-        ),
-        (
-            "RefFunc",
-            module_wat("(drop (ref.func $init))", "(elem declare func $init)"),
+            "RefIsNull",
+            module_wat("(local funcref) (drop (ref.is_null (local.get 0)))", ""),
         ),
     ]
 }
@@ -73,31 +74,40 @@ fn compile(executor: &WasmerExecutor, wat: &str) -> Result<(), String> {
 }
 
 #[test]
-fn v1_0_accepts_opcodes_removed_in_v1_1() {
-    let executor = new_executor(OpcodeVersion::V1_0);
-    for (opcode, wat) in removed_in_v1_1() {
-        compile(&executor, &wat).unwrap_or_else(|err| panic!("{opcode} rejected by V1_0: {err}"));
-    }
+fn v1_0_accepts_ref_func() {
+    compile(&new_executor(OpcodeVersion::V1_0), &ref_func_module())
+        .unwrap_or_else(|err| panic!("RefFunc rejected by V1_0: {err}"));
 }
 
 #[test]
-fn v1_1_rejects_removed_opcodes() {
-    let executor = new_executor(OpcodeVersion::V1_1);
-    for (opcode, wat) in removed_in_v1_1() {
-        let err = compile(&executor, &wat)
-            .err()
-            .unwrap_or_else(|| panic!("{opcode} accepted by V1_1"));
-        assert!(
-            err.contains("Unsupported operator"),
-            "{opcode}: unexpected error {err:?}"
-        );
+fn v1_1_rejects_ref_func() {
+    let err = compile(&new_executor(OpcodeVersion::V1_1), &ref_func_module())
+        .err()
+        .expect("RefFunc accepted by V1_1");
+    assert!(
+        err.contains("Unsupported operator"),
+        "unexpected error {err:?}"
+    );
+}
+
+#[test]
+fn other_reference_type_opcodes_are_rejected_under_every_version() {
+    for version in [OpcodeVersion::V1_0, OpcodeVersion::V1_1] {
+        let executor = new_executor(version);
+        for (opcode, wat) in refused_by_every_version() {
+            let err = compile(&executor, &wat)
+                .err()
+                .unwrap_or_else(|| panic!("{opcode} accepted by {version:?}"));
+            assert!(
+                err.contains("Unsupported operator"),
+                "{opcode} under {version:?}: unexpected error {err:?}"
+            );
+        }
     }
 }
 
 /// `return_call` and `return_call_indirect`: the validator of this engine does not enable the tail
-/// call proposal. `V1_0` still lists them in its whitelist, so under `V1_0` the validator
-/// refuses them. `V1_1` does not list them, so the whitelist check, which runs before the
-/// validator, refuses them first.
+/// call proposal, and no opcode version lists them.
 fn tail_call_modules() -> Vec<(&'static str, String)> {
     vec![
         ("ReturnCall", module_wat("(return_call $init)", "")),
@@ -113,16 +123,16 @@ fn tail_call_modules() -> Vec<(&'static str, String)> {
 
 #[test]
 fn tail_calls_are_rejected_under_every_version() {
-    // `V1_1` has no tail call opcode, so the whitelist of the prepass refuses them, when it runs
-    // first; otherwise the validator does, where tail calls are not enabled (with the fixed error
-    // of a failed compilation, under `centralized_errors`)
+    // no version has a tail call opcode, so under `centralized_errors` the whitelist of the
+    // prepass, which runs first, refuses them; otherwise the validator does, where tail calls are
+    // not enabled
     for (version, centralized_errors, expected) in [
         (
             OpcodeVersion::V1_0,
             false,
             "tail calls support is not enabled",
         ),
-        (OpcodeVersion::V1_0, true, "contract compilation failed"),
+        (OpcodeVersion::V1_0, true, "Unsupported operator"),
         (
             OpcodeVersion::V1_1,
             false,
@@ -163,7 +173,7 @@ fn cache_from_before_opcode_version_change_is_rejected() {
     // artifact has already been through the whitelist, so the executor cannot
     // re-check it; instead the cache records the config it was compiled under,
     // and an entry from another config is refused.
-    let (opcode, wat) = removed_in_v1_1().remove(0);
+    let wat = ref_func_module();
     let mut executor = new_executor(OpcodeVersion::V1_0);
     let wasm_bytes = wat2wasm(wat.as_bytes()).unwrap();
     let cache_bytes = executor
@@ -182,12 +192,10 @@ fn cache_from_before_opcode_version_change_is_rejected() {
     let err = executor
         .new_instance_from_cache(&cache_bytes, &COMPILATION_OPTIONS)
         .err()
-        .unwrap_or_else(|| {
-            panic!("{opcode}: an artifact compiled under V1_0 must not load under V1_1")
-        })
+        .expect("an artifact compiled under V1_0 must not load under V1_1")
         .legacy_message();
     assert!(
         err.contains("different instance config"),
-        "{opcode}: unexpected error {err:?}"
+        "unexpected error {err:?}"
     );
 }

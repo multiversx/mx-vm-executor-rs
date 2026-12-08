@@ -8,8 +8,7 @@ use crate::executor_interface::{StackEffect, StackModelVersion};
 use wasmer::wasmparser::Operator;
 
 /// The stack effect of an operator, or `None` when it has none: an operator that is not
-/// allowed in any opcode version, or one that the validator refuses, or when stack tracking is
-/// disabled.
+/// allowed in any opcode version, or when stack tracking is disabled.
 pub(crate) fn stack_effect(version: StackModelVersion, op: &Operator) -> Option<StackEffect> {
     match version {
         StackModelVersion::Unconstrained => None,
@@ -127,11 +126,8 @@ fn stack_effect_v1_0(op: &Operator) -> Option<StackEffect> {
         Operator::MemorySize { .. } => Some(StackEffect::Fixed { pops: 0, pushes: 1 }),
         Operator::Nop { .. } => Some(StackEffect::Fixed { pops: 0, pushes: 0 }),
         Operator::RefFunc { .. } => Some(StackEffect::Fixed { pops: 0, pushes: 1 }),
-        Operator::RefIsNull { .. } => Some(StackEffect::Fixed { pops: 1, pushes: 1 }),
-        Operator::RefNull { .. } => Some(StackEffect::Fixed { pops: 0, pushes: 1 }),
         Operator::Return { .. } => Some(StackEffect::Branch),
         Operator::Select { .. } => Some(StackEffect::Fixed { pops: 3, pushes: 1 }),
-        Operator::TypedSelect { .. } => Some(StackEffect::Fixed { pops: 3, pushes: 1 }),
         Operator::Unreachable { .. } => Some(StackEffect::Branch),
         _ => None,
     }
