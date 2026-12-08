@@ -10,6 +10,9 @@ use wasmer_types::{MiddlewareError, ModuleInfo};
 
 use super::MiddlewareWithProtectedGlobals;
 
+/// Rejects modules that write to the globals the other middlewares rely on (the points
+/// counter, the breakpoint, the `memory.grow` state), so that a contract cannot reset its own
+/// gas or clear its own breakpoint.
 #[derive(Debug)]
 pub struct ProtectedGlobals {
     protected_middlewares: Vec<Arc<dyn MiddlewareWithProtectedGlobals>>,
@@ -41,10 +44,10 @@ impl MemoryUsage for ProtectedGlobals {
 }
 
 impl ModuleMiddleware for ProtectedGlobals {
-    fn generate_function_middleware(
+    fn generate_function_middleware<'a>(
         &self,
         _local_function_index: LocalFunctionIndex,
-    ) -> Box<dyn FunctionMiddleware> {
+    ) -> Box<dyn FunctionMiddleware<'a> + 'a> {
         Box::new(FunctionProtectedGlobals {
             protected_globals: self.get_protected_globals(),
         })
@@ -80,11 +83,11 @@ impl FunctionProtectedGlobals {
     }
 }
 
-impl FunctionMiddleware for FunctionProtectedGlobals {
-    fn feed<'b>(
+impl<'a> FunctionMiddleware<'a> for FunctionProtectedGlobals {
+    fn feed(
         &mut self,
-        operator: Operator<'b>,
-        state: &mut MiddlewareReaderState<'b>,
+        operator: Operator<'a>,
+        state: &mut MiddlewareReaderState<'a>,
     ) -> Result<(), MiddlewareError> {
         self.check_protected_globals_invalid_access(&operator)?;
 

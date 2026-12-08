@@ -1,7 +1,5 @@
 use crate::{ExecutorInitError, ExecutorLegacy, VMHooksLegacy};
 
-pub type ExecutorError = Box<dyn std::error::Error>;
-
 pub trait ExecutorLastError {
     /// Updates the last known error.
     fn update_last_error_str(&mut self, err_str: String);

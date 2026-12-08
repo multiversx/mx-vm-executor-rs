@@ -9,6 +9,10 @@ use wasmer_types::{MiddlewareError, ModuleInfo};
 
 const OPCODE_TRACE_PATH: &str = "opcode.trace2";
 
+/// Logs every operator of every function, as it is compiled, to `opcode.trace2` in the working
+/// directory.
+/// Debugging aid only, enabled by
+/// [`ExperimentalExecutor::with_opcode_trace`](crate::ExperimentalExecutor::with_opcode_trace).
 #[derive(Debug)]
 pub struct OpcodeTracer {}
 
@@ -29,10 +33,10 @@ impl MemoryUsage for OpcodeTracer {
 }
 
 impl ModuleMiddleware for OpcodeTracer {
-    fn generate_function_middleware(
+    fn generate_function_middleware<'a>(
         &self,
         local_function_index: LocalFunctionIndex,
-    ) -> Box<dyn FunctionMiddleware> {
+    ) -> Box<dyn FunctionMiddleware<'a> + 'a> {
         let file = fs::OpenOptions::new()
             .append(true)
             .open(OPCODE_TRACE_PATH)
@@ -76,11 +80,11 @@ impl FunctionOpcodeTracer {
     }
 }
 
-impl FunctionMiddleware for FunctionOpcodeTracer {
-    fn feed<'b>(
+impl<'a> FunctionMiddleware<'a> for FunctionOpcodeTracer {
+    fn feed(
         &mut self,
-        operator: Operator<'b>,
-        state: &mut MiddlewareReaderState<'b>,
+        operator: Operator<'a>,
+        state: &mut MiddlewareReaderState<'a>,
     ) -> Result<(), MiddlewareError> {
         self.trace_operator(&operator);
 

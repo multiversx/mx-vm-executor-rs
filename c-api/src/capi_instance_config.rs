@@ -2,7 +2,7 @@
 
 use multiversx_chain_vm_executor::{InstanceConfig, OpcodeVersion, StackModelVersion};
 
-use crate::capi_opcode_cost::vm_exec_opcode_cost_t;
+use crate::capi_operator_cost_table::vm_exec_operator_cost_table_t;
 
 /// FFI-safe mirror of `InstanceConfig`.
 ///
@@ -17,7 +17,7 @@ use crate::capi_opcode_cost::vm_exec_opcode_cost_t;
 #[repr(C)]
 pub struct vm_exec_instance_config_t {
     pub opcode_version: u32,
-    pub opcode_cost: vm_exec_opcode_cost_t,
+    pub operator_cost_table: vm_exec_operator_cost_table_t,
     pub meter_locals_per_function: bool,
     pub unmetered_locals: u32,
     pub local_allocate_cost: u32,
@@ -50,7 +50,7 @@ impl vm_exec_instance_config_t {
 
         Ok(InstanceConfig {
             opcode_version,
-            opcode_cost: self.opcode_cost.to_opcode_cost(),
+            operator_cost_table: self.operator_cost_table.to_operator_cost_table(),
             meter_locals_per_function: self.meter_locals_per_function,
             unmetered_locals: self.unmetered_locals,
             local_allocate_cost: self.local_allocate_cost,
@@ -77,81 +77,81 @@ mod tests {
     #[test]
     fn layout() {
         type C = vm_exec_instance_config_t;
-        let opcode_cost = size_of::<vm_exec_opcode_cost_t>();
-        assert_eq!(opcode_cost % 4, 0);
+        let operator_cost_table = size_of::<vm_exec_operator_cost_table_t>();
+        assert_eq!(operator_cost_table % 4, 0);
         assert_eq!(align_of::<C>(), 4);
         let offsets = [
             ("opcode_version", offset_of!(C, opcode_version), 0),
-            ("opcode_cost", offset_of!(C, opcode_cost), 4),
+            ("operator_cost_table", offset_of!(C, operator_cost_table), 4),
             (
                 "meter_locals_per_function",
                 offset_of!(C, meter_locals_per_function),
-                opcode_cost + 4,
+                operator_cost_table + 4,
             ),
             // 3 bytes of padding
             (
                 "unmetered_locals",
                 offset_of!(C, unmetered_locals),
-                opcode_cost + 8,
+                operator_cost_table + 8,
             ),
             (
                 "local_allocate_cost",
                 offset_of!(C, local_allocate_cost),
-                opcode_cost + 12,
+                operator_cost_table + 12,
             ),
             (
                 "max_memory_grow",
                 offset_of!(C, max_memory_grow),
-                opcode_cost + 16,
+                operator_cost_table + 16,
             ),
             (
                 "max_memory_grow_delta",
                 offset_of!(C, max_memory_grow_delta),
-                opcode_cost + 20,
+                operator_cost_table + 20,
             ),
             (
                 "disallow_start_function",
                 offset_of!(C, disallow_start_function),
-                opcode_cost + 24,
+                operator_cost_table + 24,
             ),
             (
                 "value_type_whitelist",
                 offset_of!(C, value_type_whitelist),
-                opcode_cost + 25,
+                operator_cost_table + 25,
             ),
             (
                 "disallow_text_format",
                 offset_of!(C, disallow_text_format),
-                opcode_cost + 26,
+                operator_cost_table + 26,
             ),
             // 1 byte of padding
             (
                 "stack_model_version",
                 offset_of!(C, stack_model_version),
-                opcode_cost + 28,
+                operator_cost_table + 28,
             ),
             (
                 "centralized_errors",
                 offset_of!(C, centralized_errors),
-                opcode_cost + 32,
+                operator_cost_table + 32,
             ),
             (
                 "disallow_non_function_imports",
                 offset_of!(C, disallow_non_function_imports),
-                opcode_cost + 33,
+                operator_cost_table + 33,
             ),
             // 2 bytes of padding
         ];
         for (field, offset, expected) in offsets {
             assert_eq!(offset, expected, "offset of {field}");
         }
-        assert_eq!(size_of::<C>(), opcode_cost + 36);
+        assert_eq!(size_of::<C>(), operator_cost_table + 36);
     }
 
     fn c_config() -> vm_exec_instance_config_t {
         vm_exec_instance_config_t {
             // all fields are u32: zero is a valid value
-            opcode_cost: unsafe { std::mem::zeroed() },
+            operator_cost_table: unsafe { std::mem::zeroed() },
             opcode_version: 1,
             disallow_start_function: true,
             value_type_whitelist: true,
@@ -170,7 +170,7 @@ mod tests {
     #[test]
     fn every_field_is_converted() {
         let mut c_config = c_config();
-        c_config.opcode_cost.opcode_i32add = 5;
+        c_config.operator_cost_table.opcode_i32add = 5;
         let config = c_config.to_instance_config().unwrap();
         assert_eq!(config.opcode_version, OpcodeVersion::V1_1);
         assert!(config.disallow_start_function);
@@ -184,7 +184,7 @@ mod tests {
         assert_eq!(config.local_allocate_cost, 6);
         assert_eq!(config.max_memory_grow, 3);
         assert_eq!(config.max_memory_grow_delta, 4);
-        assert_eq!(config.opcode_cost.opcode_i32add, 5);
+        assert_eq!(config.operator_cost_table.opcode_i32add, 5);
     }
 
     #[test]

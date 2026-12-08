@@ -21,6 +21,13 @@ pub(crate) const BREAKPOINT_VALUE_OUT_OF_GAS: u64 = 4;
 pub(crate) const BREAKPOINT_VALUE_MEMORY_LIMIT: u64 = 5;
 pub(crate) const BREAKPOINT_VALUE_STACK_LIMIT: u64 = 6;
 
+/// The value a host-requested stop writes.
+///
+/// Deliberately outside `BreakpointValueLegacy`, whose seven values (0 to 6) are all spoken
+/// for. Nothing but `InstanceStopHandle::request_stop` writes it, and the only reader turns it
+/// straight into `InstanceCallResult::Interrupted`. The legacy interface never sees it.
+pub(crate) const BREAKPOINT_VALUE_HOST_REQUESTED_STOP: u64 = 7;
+
 #[derive(Clone, Debug, MemoryUsage)]
 struct BreakpointsGlobalIndex {
     breakpoint_value_global_index: GlobalIndex,

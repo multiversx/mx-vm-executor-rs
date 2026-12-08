@@ -2,6 +2,7 @@ use std::slice;
 
 use crate::capi_error::vm_exec_error_t;
 use meta::capi_safe_unwind;
+use multiversx_chain_vm_executor::CacheArtifact;
 
 use crate::{
     capi_compilation_options::vm_exec_compilation_options_t,
@@ -29,7 +30,10 @@ pub unsafe extern "C" fn vm_exec_instance_cache(
 
     let result = capi_instance.content.cache();
     match result {
-        Ok(bytes) => {
+        Ok(cache_artifact) => {
+            // handed to the caller as plain bytes, which it passes back to
+            // `vm_exec_instance_from_cache`
+            let bytes = cache_artifact.into_vec();
             unsafe {
                 *cache_bytes_ptr = bytes.as_ptr();
                 *cache_bytes_len = bytes.len() as u32;
@@ -74,10 +78,13 @@ pub unsafe extern "C" fn vm_exec_instance_from_cache(
 
         unsafe { slice::from_raw_parts(cache_bytes_ptr, cache_bytes_len as usize) }
     };
+    // SAFETY: the caller (the Go VM) passes back only bytes it got from `vm_exec_instance_cache`,
+    // from its own compiled-code cache.
+    let cache_artifact = unsafe { CacheArtifact::from_bytes_unchecked(cache_bytes) };
     let compilation_options = unsafe { (*options_ptr).to_legacy() };
     let instance_result = capi_executor
         .content
-        .new_instance_from_cache(cache_bytes, &compilation_options);
+        .new_instance_from_cache(cache_artifact, &compilation_options);
     match instance_result {
         Ok(instance_box) => {
             let capi_instance = CapiInstance {

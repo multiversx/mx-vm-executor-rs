@@ -13,7 +13,7 @@ pub mod capi_instance_config;
 pub mod capi_logger;
 pub mod capi_memory;
 pub mod capi_metering;
-pub mod capi_opcode_cost;
+pub mod capi_operator_cost_table;
 pub mod capi_vm_hook_pointers;
 pub mod capi_vm_hooks;
 pub mod capi_wat;

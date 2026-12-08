@@ -1,12 +1,12 @@
 use crate::executor_interface::{
-    BreakpointValueLegacy, CompilationOptionsLegacy, ForeignMessage, InstanceCacheError,
-    InstanceConfig, InstanceCreationError, InstanceFromCacheError, InstanceLegacy,
-    InstanceResetError, InstanceRuntimeError, InstanceSetupError, MAX_MEMORY_GROW_INSTRUCTIONS,
-    MAX_MEMORY_PAGES, MemLength, MemPtr, VMHooksEarlyExit, VMHooksLegacy,
+    BreakpointValueLegacy, CacheArtifact, CacheArtifactBuf, CompilationOptionsLegacy,
+    ForeignMessage, InstanceCacheError, InstanceConfig, InstanceCreationError,
+    InstanceFromCacheError, InstanceLegacy, InstanceResetError, InstanceRuntimeError,
+    InstanceSetupError, MAX_MEMORY_GROW_INSTRUCTIONS, MAX_MEMORY_PAGES, MemLength, MemPtr,
+    VMHooksEarlyExit, VMHooksLegacy,
 };
 use crate::wasmer_export_rules::check_exported_function_names;
 use crate::wasmer_helpers::export_error;
-use crate::wasmer_instance_cache::{check_cache_header, encode_cache, with_aligned};
 use crate::wasmer_module_prepass::{StackLimitPlan, binary_module, prepass_module};
 use crate::wasmer_opcode_trace::OpcodeTracer;
 use crate::wasmer_protected_globals::ProtectedGlobals;
@@ -116,7 +116,7 @@ impl WasmerInstance {
     pub fn try_new_instance_from_cache(
         vm_hooks: Rc<dyn VMHooksLegacy>,
         instance_config: Arc<Mutex<InstanceConfig>>,
-        cache_bytes: &[u8],
+        cache_artifact: &CacheArtifact,
         compilation_options: &CompilationOptionsLegacy,
     ) -> Result<Self, InstanceFromCacheError> {
         // No middlewares: the module is already compiled, with the ones it was compiled with.
@@ -135,13 +135,13 @@ impl WasmerInstance {
         // The module has been through the checks of the config it was compiled under (see
         // `wasmer_module_prepass`), and its costs are compiled in. It is only valid under that same
         // config, which the cache header records: refuse it under any other.
-        let module_bytes = check_cache_header(cache_bytes, &config)?;
-
         trace!("Deserializing module ...");
-        let module = with_aligned(module_bytes, |module_bytes| unsafe {
-            Module::deserialize(&store, module_bytes)
-        })
-        .map_err(|err| InstanceFromCacheError::CacheDeserialize(ForeignMessage::new(err)))?;
+        let module = cache_artifact
+            .with_module_for(&config, |module_bytes| {
+                // SAFETY: whoever made the `CacheArtifact` vouched for it.
+                unsafe { Module::deserialize(&store, module_bytes) }
+            })?
+            .map_err(|err| InstanceFromCacheError::CacheDeserialize(ForeignMessage::new(err)))?;
 
         Ok(Self::instantiate(
             &store,
@@ -222,6 +222,16 @@ impl WasmerInstance {
 
     pub fn take_early_exit(&self) -> Option<VMHooksEarlyExit> {
         self.early_exit_cell.take()
+    }
+
+    /// The names of all the functions the module imports (the VM hooks it uses).
+    pub fn get_imported_function_names(&self) -> Vec<String> {
+        self.wasmer_instance
+            .module()
+            .imports()
+            .filter(|import| matches!(import.ty(), ExternType::Function(_)))
+            .map(|import| import.name().to_string())
+            .collect()
     }
 }
 
@@ -533,14 +543,19 @@ impl InstanceLegacy for WasmerInstance {
     }
 
     /// Serializes the module, prefixed by the config it was compiled under, see
-    /// `wasmer_instance_cache`.
-    fn cache(&self) -> Result<Vec<u8>, InstanceCacheError> {
+    /// [`CacheArtifact`].
+    fn cache(&self) -> Result<CacheArtifactBuf, InstanceCacheError> {
         let module_bytes = self
             .wasmer_instance
             .module()
             .serialize()
             .map_err(|err| InstanceCacheError::Serialize(ForeignMessage::new(err)))?;
-        Ok(encode_cache(&self.instance_config, &module_bytes))
+        // SAFETY: just serialized, from a module compiled under this config.
+        Ok(
+            unsafe {
+                CacheArtifactBuf::from_module_unchecked(&self.instance_config, &module_bytes)
+            },
+        )
     }
 }
 
