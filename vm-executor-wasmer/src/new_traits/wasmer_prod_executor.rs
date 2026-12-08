@@ -1,6 +1,6 @@
 use crate::WasmerInstance;
 use crate::executor_interface::{
-    CompilationOptionsLegacy, Executor, ExecutorRuntime, Instance, InstanceConfig,
+    CacheArtifact, CompilationOptionsLegacy, Executor, ExecutorRuntime, Instance, InstanceConfig,
     InstanceCreationError, InstanceFromCacheError, VMHooksLegacy, VMHooksLegacyAdapter,
     check_missing_wasm,
 };
@@ -107,14 +107,14 @@ impl Executor for WasmerProdExecutor {
     /// Instantiates a previously serialized module.
     ///
     /// Same trust note as the Wasmer 7 backend: `Module::deserialize` maps executable code
-    /// without validating it, so artifacts must come from a store the host trusts. Here they
-    /// come from [`Instance::cache`] on this same library.
+    /// without validating it. The [`CacheArtifact`] carries the promise that it came from
+    /// [`Instance::cache`].
     fn new_instance_from_cache(
         &self,
-        cache_bytes: &[u8],
+        artifact: &CacheArtifact,
         instance_config: Arc<InstanceConfig>,
     ) -> Result<Box<dyn Instance>, InstanceFromCacheError> {
-        if cache_bytes.is_empty() {
+        if artifact.is_empty() {
             return Err(InstanceFromCacheError::CacheArtifactEmpty);
         }
 
@@ -124,7 +124,7 @@ impl Executor for WasmerProdExecutor {
             WasmerInstance::try_new_instance_from_cache(
                 vm_hooks,
                 instance_config,
-                cache_bytes,
+                artifact.as_bytes(),
                 &legacy,
             )
         })

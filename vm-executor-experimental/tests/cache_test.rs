@@ -8,8 +8,8 @@
 //! every other test here would still pass.
 
 use multiversx_chain_vm_executor::{
-    CallOptions, Executor, ExecutorRuntimeDefault, Instance, InstanceCallResult, InstanceConfig,
-    InstanceFromCacheError,
+    CacheArtifact, CallOptions, Executor, ExecutorRuntimeDefault, Instance, InstanceCallResult,
+    InstanceConfig, InstanceFromCacheError,
 };
 use multiversx_chain_vm_executor_wasmer_experimental::ExperimentalExecutor;
 use std::sync::Arc;
@@ -70,8 +70,18 @@ fn call_init(instance: &mut Box<dyn Instance>) -> u64 {
     instance.get_points_used().unwrap()
 }
 
-fn from_cache(cache_bytes: &[u8]) -> Result<Box<dyn Instance>, InstanceFromCacheError> {
-    executor().new_instance_from_cache(cache_bytes, metered_config())
+fn from_cache(artifact: &CacheArtifact) -> Result<Box<dyn Instance>, InstanceFromCacheError> {
+    executor().new_instance_from_cache(artifact, metered_config())
+}
+
+/// Plain bytes passed off as an artifact, to check that the backends refuse them.
+///
+/// Breaks the contract of [`CacheArtifact::from_bytes_unchecked`] on purpose. What is tested is
+/// that the header checks refuse these bytes before any code is mapped: a defence in depth, not
+/// a licence to load untrusted bytes.
+fn forged(bytes: &[u8]) -> &CacheArtifact {
+    // SAFETY: deliberately not an artifact; see above.
+    unsafe { CacheArtifact::from_bytes_unchecked(bytes) }
 }
 
 /// The load-bearing one. Everything else here is a guard around it.
@@ -173,13 +183,13 @@ fn artifact_is_not_the_wasm() {
         .cache()
         .unwrap();
 
-    assert_ne!(artifact, wasm);
+    assert_ne!(artifact.as_bytes(), wasm);
     assert!(!artifact.is_empty());
 }
 
 #[test]
 fn empty_artifact_is_rejected() {
-    let err = from_cache(&[]).err().unwrap();
+    let err = from_cache(forged(&[])).err().unwrap();
     assert_eq!(err, InstanceFromCacheError::CacheArtifactEmpty);
 }
 
@@ -189,7 +199,7 @@ fn empty_artifact_is_rejected() {
 /// deserialize untrusted input.
 #[test]
 fn non_artifact_bytes_are_rejected() {
-    let err = from_cache(b"not a wasmer artifact").err().unwrap();
+    let err = from_cache(forged(b"not a wasmer artifact")).err().unwrap();
     assert!(
         matches!(err, InstanceFromCacheError::CacheDeserialize(_)),
         "unexpected error: {err}"
@@ -201,7 +211,7 @@ fn non_artifact_bytes_are_rejected() {
 #[test]
 fn wasm_bytes_are_not_a_valid_artifact() {
     assert!(matches!(
-        from_cache(&metered_wasm()),
+        from_cache(forged(&metered_wasm())),
         Err(InstanceFromCacheError::CacheDeserialize(_))
     ));
 }

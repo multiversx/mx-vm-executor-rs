@@ -8,10 +8,11 @@ use crate::{
 };
 use log::trace;
 use multiversx_chain_vm_executor::{
-    BreakpointValue, CallOptions, ExecutorRuntime, ForeignMessage, GlobalAccessError, Instance,
-    InstanceCacheError, InstanceCallResult, InstanceConfig, InstanceCreationError,
-    InstanceFromCacheError, InstanceResetError, InstanceRuntimeError, InstanceSetupError,
-    InstanceStopHandle, MAX_MEMORY_GROW_INSTRUCTIONS, MAX_MEMORY_PAGES, VMHooksEarlyExit,
+    BreakpointValue, CacheArtifact, CacheArtifactBuf, CallOptions, ExecutorRuntime, ForeignMessage,
+    GlobalAccessError, Instance, InstanceCacheError, InstanceCallResult, InstanceConfig,
+    InstanceCreationError, InstanceFromCacheError, InstanceResetError, InstanceRuntimeError,
+    InstanceSetupError, InstanceStopHandle, MAX_MEMORY_GROW_INSTRUCTIONS, MAX_MEMORY_PAGES,
+    VMHooksEarlyExit,
 };
 use rc_new_cyclic_fallible::rc_new_cyclic_fallible;
 use std::{
@@ -233,7 +234,8 @@ impl ExperimentalInstance {
     /// `deserialize_unchecked`, so it maps whatever it is given as executable code. The name
     /// suggests otherwise, which is why it is said here. Artifacts must come from a store the
     /// host trusts as much as it trusts itself, such as a compiled-code cache that it writes
-    /// itself, with `cache()`, on the same machine.
+    /// itself, with `cache()`, on the same machine. Hence the [`CacheArtifact`]: making one out of
+    /// plain bytes is `unsafe`, and is where that trust is asserted.
     ///
     /// A mismatched artifact is rejected rather than misread, but only as far as the header
     /// goes: it carries a Wasmer ABI version (11 in 7.1, 24 in 7.4) that `deserialize`
@@ -245,14 +247,14 @@ impl ExperimentalInstance {
     /// cached module traces was settled when it was compiled.
     pub fn try_new_instance_from_cache(
         runtime: Arc<dyn ExecutorRuntime>,
-        cache_bytes: &[u8],
+        artifact: &CacheArtifact,
         instance_config: Arc<InstanceConfig>,
     ) -> Result<Self, InstanceFromCacheError> {
         let store = new_store(&instance_config, false);
 
         trace!("Deserializing module ...");
-        // SAFETY: see the trust note above — the caller vouches for the artifact's origin.
-        let module = unsafe { Module::deserialize(&store, cache_bytes) }
+        // SAFETY: see the trust note above: whoever made the `CacheArtifact` vouched for it.
+        let module = unsafe { Module::deserialize(&store, artifact.as_bytes()) }
             .map_err(|err| InstanceFromCacheError::CacheDeserialize(ForeignMessage::new(err)))?;
 
         Ok(Self::try_from_module(runtime, store, module)?)
@@ -555,12 +557,13 @@ impl Instance for ExperimentalInstance {
         Ok(())
     }
 
-    fn cache(&self) -> Result<Vec<u8>, InstanceCacheError> {
+    fn cache(&self) -> Result<CacheArtifactBuf, InstanceCacheError> {
         let module = self.inner.wasmer_instance.module();
         let bytes = module
             .serialize()
             .map_err(|err| InstanceCacheError::Serialize(ForeignMessage::new(err)))?;
-        Ok(bytes.to_vec())
+        // SAFETY: just serialized by this instance.
+        Ok(unsafe { CacheArtifactBuf::from_vec_unchecked(bytes.to_vec()) })
     }
 
     fn stop_handle(&self) -> Box<dyn InstanceStopHandle> {

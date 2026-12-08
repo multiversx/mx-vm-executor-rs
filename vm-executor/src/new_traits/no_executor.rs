@@ -1,6 +1,9 @@
 use std::sync::Arc;
 
-use crate::{Executor, Instance, InstanceConfig, InstanceCreationError, InstanceFromCacheError};
+use crate::{
+    CacheArtifact, Executor, Instance, InstanceConfig, InstanceCreationError,
+    InstanceFromCacheError,
+};
 
 /// The executor of a context that has none: a placeholder for hosts that must hold an executor
 /// but must never use it. Every request for an instance fails, with
@@ -35,7 +38,7 @@ impl Executor for NoExecutor {
     /// Fails with [`InstanceFromCacheError::NoExecutor`].
     fn new_instance_from_cache(
         &self,
-        _cache_bytes: &[u8],
+        _artifact: &CacheArtifact,
         _instance_config: Arc<InstanceConfig>,
     ) -> Result<Box<dyn Instance>, InstanceFromCacheError> {
         Err(InstanceFromCacheError::NoExecutor)
@@ -54,7 +57,9 @@ mod tests {
 
     #[test]
     fn new_instance_from_cache_fails() {
-        let result = NoExecutor.new_instance_from_cache(b"", Arc::default());
+        // SAFETY: never loaded.
+        let artifact = unsafe { CacheArtifact::from_bytes_unchecked(b"") };
+        let result = NoExecutor.new_instance_from_cache(artifact, Arc::default());
         assert!(matches!(result, Err(InstanceFromCacheError::NoExecutor)));
     }
 }

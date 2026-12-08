@@ -1,8 +1,8 @@
 use std::fmt;
 
 use crate::{
-    BreakpointValue, CallOptions, InstanceCacheError, InstanceResetError, InstanceRuntimeError,
-    VMHooksEarlyExit,
+    BreakpointValue, CacheArtifactBuf, CallOptions, InstanceCacheError, InstanceResetError,
+    InstanceRuntimeError, VMHooksEarlyExit,
 };
 
 /// How a call to [`Instance::call`] ended.
@@ -127,8 +127,9 @@ pub trait Instance {
     /// the instance and build a fresh one.
     fn reset(&mut self) -> Result<(), InstanceResetError>;
 
-    /// Caches an instance.
-    fn cache(&self) -> Result<Vec<u8>, InstanceCacheError>;
+    /// Serializes the compiled module of the instance, for
+    /// [`crate::Executor::new_instance_from_cache`] to load later, under the same config.
+    fn cache(&self) -> Result<CacheArtifactBuf, InstanceCacheError>;
 
     /// Returns a handle that can stop a call on this instance from another thread.
     ///

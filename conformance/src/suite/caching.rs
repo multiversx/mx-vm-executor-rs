@@ -1,9 +1,19 @@
 //! Caching.
 
-use multiversx_chain_vm_executor::{ExecutorFactory, InstanceFromCacheError};
+use multiversx_chain_vm_executor::{CacheArtifact, ExecutorFactory, InstanceFromCacheError};
 use multiversx_chain_vm_executor_conformance_macros::conformance_test;
 
 use crate::harness::{Backend, CONTRACT, config, metered_config, wasm};
+
+/// Plain bytes passed off as an artifact, to check that the backends refuse them.
+///
+/// Breaks the contract of [`CacheArtifact::from_bytes_unchecked`] on purpose. What is tested is
+/// that the header checks refuse these bytes before any code is mapped: a defence in depth, not
+/// a licence to load untrusted bytes.
+fn forged(bytes: &[u8]) -> &CacheArtifact {
+    // SAFETY: deliberately not an artifact; see above.
+    unsafe { CacheArtifact::from_bytes_unchecked(bytes) }
+}
 
 #[conformance_test]
 pub fn an_artifact_round_trips(factory: &dyn ExecutorFactory) {
@@ -19,7 +29,7 @@ pub fn an_artifact_round_trips(factory: &dyn ExecutorFactory) {
         backend.name()
     );
     assert_ne!(
-        artifact,
+        artifact.as_bytes(),
         wasm(CONTRACT),
         "[{}] the artifact should be compiled code, not the wasm back again",
         backend.name()
@@ -71,7 +81,9 @@ pub fn a_restored_instance_is_metered_like_a_compiled_one(factory: &dyn Executor
 #[conformance_test]
 pub fn an_empty_artifact_is_refused(factory: &dyn ExecutorFactory) {
     let backend = Backend::new(factory);
-    let result = backend.executor().new_instance_from_cache(&[], config());
+    let result = backend
+        .executor()
+        .new_instance_from_cache(forged(&[]), config());
 
     assert!(
         matches!(result, Err(InstanceFromCacheError::CacheArtifactEmpty)),
@@ -89,7 +101,7 @@ pub fn bytes_that_are_not_an_artifact_are_refused(factory: &dyn ExecutorFactory)
     let backend = Backend::new(factory);
     let result = backend
         .executor()
-        .new_instance_from_cache(&wasm(CONTRACT), config());
+        .new_instance_from_cache(forged(&wasm(CONTRACT)), config());
 
     assert!(
         result.is_err(),

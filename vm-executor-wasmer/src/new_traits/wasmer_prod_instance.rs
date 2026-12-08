@@ -1,7 +1,7 @@
 use crate::executor_interface::{
-    BreakpointValue, BreakpointValueLegacy, CallOptions, Instance, InstanceCacheError,
-    InstanceCallResult, InstanceLegacy, InstanceResetError, InstanceRuntimeError,
-    InstanceStopHandle,
+    BreakpointValue, BreakpointValueLegacy, CacheArtifactBuf, CallOptions, Instance,
+    InstanceCacheError, InstanceCallResult, InstanceLegacy, InstanceResetError,
+    InstanceRuntimeError, InstanceStopHandle,
 };
 use crate::wasmer_breakpoints::{
     BREAKPOINT_VALUE_HOST_REQUESTED_STOP, get_breakpoint_value, set_breakpoint_value,
@@ -156,8 +156,10 @@ impl Instance for WasmerProdInstance {
         self.inner_instance_ref.reset()
     }
 
-    fn cache(&self) -> Result<Vec<u8>, InstanceCacheError> {
-        self.inner_instance_ref.cache()
+    fn cache(&self) -> Result<CacheArtifactBuf, InstanceCacheError> {
+        let bytes = self.inner_instance_ref.cache()?;
+        // SAFETY: just serialized by this instance.
+        Ok(unsafe { CacheArtifactBuf::from_vec_unchecked(bytes) })
     }
 
     fn stop_handle(&self) -> Box<dyn InstanceStopHandle> {

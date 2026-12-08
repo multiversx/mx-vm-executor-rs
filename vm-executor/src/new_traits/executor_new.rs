@@ -1,6 +1,8 @@
 use std::sync::Arc;
 
-use crate::{Instance, InstanceConfig, InstanceCreationError, InstanceFromCacheError};
+use crate::{
+    CacheArtifact, Instance, InstanceConfig, InstanceCreationError, InstanceFromCacheError,
+};
 
 /// Creates instances, and nothing else.
 ///
@@ -28,9 +30,12 @@ pub trait Executor {
     ///
     /// `instance_config` must be the one the module was compiled under: the instrumentation is
     /// part of the compiled artifact.
+    ///
+    /// Safe, because the artifact is: whoever turned plain bytes into a [`CacheArtifact`]
+    /// vouched for them (see there). The backends load it without validating it.
     fn new_instance_from_cache(
         &self,
-        cache_bytes: &[u8],
+        artifact: &CacheArtifact,
         instance_config: Arc<InstanceConfig>,
     ) -> Result<Box<dyn Instance>, InstanceFromCacheError>;
 }

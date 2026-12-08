@@ -1,4 +1,5 @@
 mod breakpoint_value_new;
+mod cache_artifact;
 mod call_options;
 mod executor_factory;
 mod executor_new;
@@ -12,6 +13,7 @@ mod vm_hooks_legacy_adapter;
 mod vm_hooks_new;
 
 pub use breakpoint_value_new::BreakpointValue;
+pub use cache_artifact::{CacheArtifact, CacheArtifactBuf};
 pub use call_options::CallOptions;
 pub use executor_factory::{ExecutorFactory, ExecutorFactoryArgs};
 pub use executor_new::Executor;

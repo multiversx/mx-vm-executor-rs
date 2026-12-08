@@ -1,6 +1,6 @@
 use crate::ExperimentalInstance;
 use multiversx_chain_vm_executor::{
-    Executor, ExecutorRuntime, Instance, InstanceConfig, InstanceCreationError,
+    CacheArtifact, Executor, ExecutorRuntime, Instance, InstanceConfig, InstanceCreationError,
     InstanceFromCacheError, check_missing_wasm,
 };
 use std::{fmt, sync::Arc};
@@ -58,16 +58,16 @@ impl Executor for ExperimentalExecutor {
 
     fn new_instance_from_cache(
         &self,
-        cache_bytes: &[u8],
+        artifact: &CacheArtifact,
         instance_config: Arc<InstanceConfig>,
     ) -> Result<Box<dyn Instance>, InstanceFromCacheError> {
-        if cache_bytes.is_empty() {
+        if artifact.is_empty() {
             return Err(InstanceFromCacheError::CacheArtifactEmpty);
         }
 
         let instance = ExperimentalInstance::try_new_instance_from_cache(
             self.runtime.clone(),
-            cache_bytes,
+            artifact,
             instance_config,
         )?;
 
