@@ -106,6 +106,10 @@ pub struct ExperimentalInstance {
     /// host's, and the backend must not know which host it serves. It is cloned into each import object, so the imports and this struct keep the
     /// runtime alive between them for as long as either exists.
     runtime: Arc<dyn ExecutorRuntime>,
+
+    /// The config the module was compiled under, which [`Instance::cache`] writes into the
+    /// artifact, so that it is only loaded under that same config.
+    instance_config: Arc<InstanceConfig>,
 }
 
 /// The part of an instance that a hook's import object can hold a `Weak` to.
@@ -221,12 +225,19 @@ impl ExperimentalInstance {
             }
         })?;
 
-        Ok(Self::try_from_module(runtime, store, module)?)
+        Ok(Self::try_from_module(
+            runtime,
+            store,
+            module,
+            instance_config,
+        )?)
     }
 
     /// Instantiates a module from a previously serialized artifact, skipping compilation.
     ///
-    /// The artifact comes from [`Instance::cache`], which is `Module::serialize`.
+    /// The artifact comes from [`Instance::cache`]: `Module::serialize`, prefixed by the
+    /// instance config the module was compiled under. It is refused under any other config,
+    /// with [`InstanceFromCacheError::CacheConfigMismatch`], before Wasmer reads it.
     ///
     /// # Trust
     ///
@@ -237,9 +248,9 @@ impl ExperimentalInstance {
     /// itself, with `cache()`, on the same machine. Hence the [`CacheArtifact`]: making one out of
     /// plain bytes is `unsafe`, and is where that trust is asserted.
     ///
-    /// A mismatched artifact is rejected rather than misread, but only as far as the header
-    /// goes: it carries a Wasmer ABI version (11 in 7.1, 24 in 7.4) that `deserialize`
-    /// refuses on mismatch. So an upgrade invalidates a persisted cache loudly, as an error
+    /// Past the config header, a mismatched artifact is rejected rather than misread only as
+    /// far as Wasmer's own header goes: it carries a Wasmer ABI version (11 in 7.1, 24 in 7.4)
+    /// that `deserialize` refuses on mismatch. So an upgrade invalidates a persisted cache loudly, as an error
     /// here, rather than silently — but a cache that outlives an upgrade still has to be
     /// keyed by Wasmer version or purged, because every entry in it will fail this way.
     ///
@@ -247,17 +258,26 @@ impl ExperimentalInstance {
     /// cached module traces was settled when it was compiled.
     pub fn try_new_instance_from_cache(
         runtime: Arc<dyn ExecutorRuntime>,
-        artifact: &CacheArtifact,
+        cache_artifact: &CacheArtifact,
         instance_config: Arc<InstanceConfig>,
     ) -> Result<Self, InstanceFromCacheError> {
         let store = new_store(&instance_config, false);
 
         trace!("Deserializing module ...");
-        // SAFETY: see the trust note above: whoever made the `CacheArtifact` vouched for it.
-        let module = unsafe { Module::deserialize(&store, artifact.as_bytes()) }
+        let module = cache_artifact
+            .with_module_for(&instance_config, |module_bytes| {
+                // SAFETY: see the trust note above: whoever made the `CacheArtifact` vouched
+                // for it.
+                unsafe { Module::deserialize(&store, module_bytes) }
+            })?
             .map_err(|err| InstanceFromCacheError::CacheDeserialize(ForeignMessage::new(err)))?;
 
-        Ok(Self::try_from_module(runtime, store, module)?)
+        Ok(Self::try_from_module(
+            runtime,
+            store,
+            module,
+            instance_config,
+        )?)
     }
 
     /// The half the two entry points share: everything after there is a `Module`.
@@ -265,6 +285,7 @@ impl ExperimentalInstance {
         runtime: Arc<dyn ExecutorRuntime>,
         mut store: Store,
         module: Module,
+        instance_config: Arc<InstanceConfig>,
     ) -> Result<Self, InstanceSetupError> {
         let inner = rc_new_cyclic_fallible(|weak| {
             prepare_wasmer_instance_inner(runtime.clone(), &module, &mut store, weak)
@@ -276,6 +297,7 @@ impl ExperimentalInstance {
             inner,
             module,
             runtime,
+            instance_config,
         })
     }
 
@@ -562,8 +584,8 @@ impl Instance for ExperimentalInstance {
         let bytes = module
             .serialize()
             .map_err(|err| InstanceCacheError::Serialize(ForeignMessage::new(err)))?;
-        // SAFETY: just serialized by this instance.
-        Ok(unsafe { CacheArtifactBuf::from_vec_unchecked(bytes.to_vec()) })
+        // SAFETY: just serialized, from a module compiled under this config.
+        Ok(unsafe { CacheArtifactBuf::from_module_unchecked(&self.instance_config, &bytes) })
     }
 
     fn stop_handle(&self) -> Box<dyn InstanceStopHandle> {

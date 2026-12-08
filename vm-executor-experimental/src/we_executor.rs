@@ -58,16 +58,16 @@ impl Executor for ExperimentalExecutor {
 
     fn new_instance_from_cache(
         &self,
-        artifact: &CacheArtifact,
+        cache_artifact: &CacheArtifact,
         instance_config: Arc<InstanceConfig>,
     ) -> Result<Box<dyn Instance>, InstanceFromCacheError> {
-        if artifact.is_empty() {
+        if cache_artifact.is_empty() {
             return Err(InstanceFromCacheError::CacheArtifactEmpty);
         }
 
         let instance = ExperimentalInstance::try_new_instance_from_cache(
             self.runtime.clone(),
-            artifact,
+            cache_artifact,
             instance_config,
         )?;
 

@@ -26,6 +26,11 @@ mod caching {
     }
 
     #[test]
+    fn an_artifact_is_refused_under_another_config() {
+        suite::an_artifact_is_refused_under_another_config(&factory());
+    }
+
+    #[test]
     fn an_empty_artifact_is_refused() {
         suite::an_empty_artifact_is_refused(&factory());
     }

@@ -111,10 +111,10 @@ impl Executor for WasmerProdExecutor {
     /// [`Instance::cache`].
     fn new_instance_from_cache(
         &self,
-        artifact: &CacheArtifact,
+        cache_artifact: &CacheArtifact,
         instance_config: Arc<InstanceConfig>,
     ) -> Result<Box<dyn Instance>, InstanceFromCacheError> {
-        if artifact.is_empty() {
+        if cache_artifact.is_empty() {
             return Err(InstanceFromCacheError::CacheArtifactEmpty);
         }
 
@@ -124,7 +124,7 @@ impl Executor for WasmerProdExecutor {
             WasmerInstance::try_new_instance_from_cache(
                 vm_hooks,
                 instance_config,
-                artifact.as_bytes(),
+                cache_artifact,
                 &legacy,
             )
         })

@@ -9,8 +9,8 @@
 
 use multiversx_chain_vm_executor::CodedError;
 use multiversx_chain_vm_executor::{
-    CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, InstanceLegacy, OpcodeVersion,
-    StackModelVersion, VMHooksLegacyDefault,
+    CacheArtifact, CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, InstanceLegacy,
+    OpcodeVersion, StackModelVersion, VMHooksLegacyDefault,
 };
 use multiversx_chain_vm_executor_wasmer::WasmerExecutor;
 use wat::parse_bytes as wat2wasm;
@@ -146,12 +146,16 @@ fn new_instance(executor: &WasmerExecutor) -> Box<dyn InstanceLegacy> {
         .unwrap()
 }
 
+/// Loads `cache_bytes`: an artifact from `cache`, or one cut short, which the header refuses before
+/// anything is deserialized.
 fn load_from_cache(
     executor: &WasmerExecutor,
     cache_bytes: &[u8],
 ) -> Result<Box<dyn InstanceLegacy>, String> {
+    // SAFETY: see above; only the cut-short ones are not artifacts, and the header refuses them.
+    let artifact = unsafe { CacheArtifact::from_bytes_unchecked(cache_bytes) };
     executor
-        .new_instance_from_cache(cache_bytes, &COMPILATION_OPTIONS)
+        .new_instance_from_cache(artifact, &COMPILATION_OPTIONS)
         .map_err(|err| err.legacy_message())
 }
 
@@ -204,7 +208,7 @@ fn cache_round_trip_under_same_config() {
     let executor = new_executor(base_config());
     let cache_bytes = new_instance(&executor).cache().unwrap();
 
-    let instance = load_from_cache(&executor, &cache_bytes).unwrap();
+    let instance = load_from_cache(&executor, cache_bytes.as_bytes()).unwrap();
     instance.call("init").unwrap();
     instance.reset().unwrap();
 
@@ -220,13 +224,13 @@ fn cache_rejected_after_config_change() {
 
         executor.set_instance_config(changed).unwrap();
         assert_err_contains(
-            load_from_cache(&executor, &cache_bytes),
+            load_from_cache(&executor, cache_bytes.as_bytes()),
             CACHE_CONFIG_MISMATCH,
             name,
         );
 
         executor.set_instance_config(base_config()).unwrap();
-        load_from_cache(&executor, &cache_bytes).unwrap();
+        load_from_cache(&executor, cache_bytes.as_bytes()).unwrap();
     }
 }
 
@@ -241,13 +245,13 @@ fn cache_records_the_instance_config_not_the_current_one() {
     executor.set_instance_config(changed).unwrap();
     let cache_bytes = instance.cache().unwrap();
     assert_err_contains(
-        load_from_cache(&executor, &cache_bytes),
+        load_from_cache(&executor, cache_bytes.as_bytes()),
         CACHE_CONFIG_MISMATCH,
         "cached after the change",
     );
 
     executor.set_instance_config(base_config()).unwrap();
-    load_from_cache(&executor, &cache_bytes).unwrap();
+    load_from_cache(&executor, cache_bytes.as_bytes()).unwrap();
 }
 
 /// A cached instance is subject to the same check on reset as a compiled one.
@@ -256,7 +260,7 @@ fn cached_instance_reset_fails_after_config_change() {
     let (name, changed) = changed_configs().remove(0);
     let mut executor = new_executor(base_config());
     let cache_bytes = new_instance(&executor).cache().unwrap();
-    let instance = load_from_cache(&executor, &cache_bytes).unwrap();
+    let instance = load_from_cache(&executor, cache_bytes.as_bytes()).unwrap();
 
     executor.set_instance_config(changed).unwrap();
     assert_err_contains(
@@ -273,17 +277,17 @@ fn cache_without_valid_header_rejected() {
 
     // no magic: also what a cache entry from before the header existed looks like
     assert_err_contains(
-        load_from_cache(&executor, &cache_bytes[8..]),
+        load_from_cache(&executor, &cache_bytes.as_bytes()[8..]),
         "no instance config header",
         "missing magic",
     );
     assert_err_contains(
-        load_from_cache(&executor, &cache_bytes[..10]),
+        load_from_cache(&executor, &cache_bytes.as_bytes()[..10]),
         "truncated",
         "truncated length",
     );
     assert_err_contains(
-        load_from_cache(&executor, &cache_bytes[..20]),
+        load_from_cache(&executor, &cache_bytes.as_bytes()[..20]),
         "truncated",
         "truncated config",
     );
@@ -307,7 +311,7 @@ fn cache_loads_from_misaligned_buffer() {
     } else {
         0
     };
-    buffer[offset..offset + cache_bytes.len()].copy_from_slice(&cache_bytes);
+    buffer[offset..offset + cache_bytes.len()].copy_from_slice(cache_bytes.as_bytes());
     let misaligned = &buffer[offset..offset + cache_bytes.len()];
 
     let instance = load_from_cache(&executor, misaligned).unwrap();

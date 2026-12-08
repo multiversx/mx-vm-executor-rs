@@ -1,6 +1,6 @@
 use crate::{
-    BreakpointValueLegacy, InstanceCacheError, InstanceResetError, InstanceRuntimeError, MemLength,
-    MemPtr,
+    BreakpointValueLegacy, CacheArtifactBuf, InstanceCacheError, InstanceResetError,
+    InstanceRuntimeError, MemLength, MemPtr,
 };
 
 /// The old instance trait, used both:
@@ -62,6 +62,7 @@ pub trait InstanceLegacy {
     /// Resets an instance, cleaning memories and globals.
     fn reset(&self) -> Result<(), InstanceResetError>;
 
-    /// Caches an instance.
-    fn cache(&self) -> Result<Vec<u8>, InstanceCacheError>;
+    /// Serializes the compiled module of the instance, prefixed by the config it was compiled
+    /// under, for [`crate::ExecutorLegacy::new_instance_from_cache`].
+    fn cache(&self) -> Result<CacheArtifactBuf, InstanceCacheError>;
 }

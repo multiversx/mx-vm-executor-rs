@@ -1,10 +1,14 @@
-//! The cache format: a serialized module, prefixed by the instance config it was compiled under.
+//! The format of a [`CacheArtifact`](super::CacheArtifact): a serialized module, prefixed by the
+//! instance config it was compiled under. The same for every backend.
 //!
 //! A compiled module bakes in its instance config: the opcode costs are compiled into the
 //! metering code, and the opcode whitelist, start function, reference-type and stack checks ran
 //! before compilation. A module compiled under one config must therefore never be loaded under
 //! another. The host is expected to drop its cache when the config changes; the header makes the
 //! executor enforce it as well, before the bytes reach `Module::deserialize`, which trusts them.
+//!
+//! The header is not authentication: anyone can write one. It catches a stale or mismatched
+//! cache, not a forged one; that is what the `unsafe` constructors of the artifact are for.
 //!
 //! Layout:
 //!
@@ -15,13 +19,13 @@
 //! The config is stored as [`InstanceConfig::encode`] and compared byte for byte. Entries
 //! written before the header existed have no magic and are rejected, so the host recompiles them.
 //!
-//! The padding makes the header a multiple of [`MODULE_ALIGN`] bytes long, because wasmer only
+//! The padding makes the header a multiple of [`MODULE_ALIGN`] bytes long, because Wasmer only
 //! deserializes a module that starts at an address aligned to it: an aligned cache buffer then
 //! keeps the module aligned, and only a misaligned one needs a copy, see [`with_aligned`].
 
 use std::slice;
 
-use crate::executor_interface::{InstanceConfig, InstanceFromCacheError};
+use crate::{InstanceConfig, InstanceFromCacheError};
 
 /// Identifies the format. The last byte is the format version: change it whenever the layout
 /// changes, so that entries in the old layout are rejected rather than misread.
@@ -29,7 +33,8 @@ const CACHE_MAGIC: &[u8; 8] = b"mxvmcfg\x01";
 
 const LENGTH_SIZE: usize = 4;
 
-/// The alignment wasmer requires of a serialized module (`MetadataHeader::ALIGN`).
+/// The alignment Wasmer requires of a serialized module (`MetadataHeader::ALIGN`, 16 in both
+/// Wasmer 2.2 and 7).
 const MODULE_ALIGN: usize = 16;
 
 fn padding_len(config_len: usize) -> usize {

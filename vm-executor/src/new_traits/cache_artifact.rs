@@ -1,4 +1,8 @@
+mod cache_header;
+
 use std::{borrow::Borrow, fmt, ops::Deref};
+
+use crate::{InstanceConfig, InstanceFromCacheError};
 
 /// A module serialized by [`crate::Instance::cache`], borrowed: what
 /// [`crate::Executor::new_instance_from_cache`] loads. [`CacheArtifactBuf`] is the owned form,
@@ -8,6 +12,10 @@ use std::{borrow::Borrow, fmt, ops::Deref};
 /// validate it. Bytes that did not come from [`crate::Instance::cache`] can therefore make
 /// the process do anything. Checking that the instance config matches does not help: it
 /// authenticates nothing.
+///
+/// The artifact starts with the instance config the module was compiled under (see
+/// `cache_header`), and is only loaded under that same config: a stale or mismatched cache is an
+/// error, not a misread. But anyone can write that header, so it is no authentication.
 ///
 /// So the only way to make an artifact out of plain bytes is `unsafe`
 /// ([`CacheArtifact::from_bytes_unchecked`], [`CacheArtifactBuf::from_vec_unchecked`]): the code
@@ -48,6 +56,22 @@ impl CacheArtifact {
     pub fn to_artifact_buf(&self) -> CacheArtifactBuf {
         CacheArtifactBuf(self.0.to_vec())
     }
+
+    /// Checks that the artifact was compiled under `instance_config`, then calls `f` with the
+    /// serialized module, at the address alignment Wasmer requires (copied if the artifact is
+    /// not aligned). For the backends, which deserialize it in `f`.
+    ///
+    /// Fails with the `CacheHeader*` errors and [`InstanceFromCacheError::CacheConfigMismatch`]. An
+    /// empty artifact is [`InstanceFromCacheError::CacheHeaderMissing`] here: the new traits
+    /// refuse it earlier, as [`InstanceFromCacheError::CacheArtifactEmpty`].
+    pub fn with_module_for<R>(
+        &self,
+        instance_config: &InstanceConfig,
+        f: impl FnOnce(&[u8]) -> R,
+    ) -> Result<R, InstanceFromCacheError> {
+        let module_bytes = cache_header::check_cache_header(&self.0, instance_config)?;
+        Ok(cache_header::with_aligned(module_bytes, f))
+    }
 }
 
 impl AsRef<[u8]> for CacheArtifact {
@@ -77,6 +101,20 @@ impl CacheArtifactBuf {
     /// As [`CacheArtifact::from_bytes_unchecked`].
     pub unsafe fn from_vec_unchecked(bytes: Vec<u8>) -> CacheArtifactBuf {
         CacheArtifactBuf(bytes)
+    }
+
+    /// The artifact of a module serialized by a backend, compiled under `instance_config`:
+    /// prefixes it with the config. Backends call it in `cache`.
+    ///
+    /// # Safety
+    ///
+    /// `module_bytes` must be what the backend has just serialized, from a module compiled under
+    /// `instance_config`.
+    pub unsafe fn from_module_unchecked(
+        instance_config: &InstanceConfig,
+        module_bytes: &[u8],
+    ) -> CacheArtifactBuf {
+        CacheArtifactBuf(cache_header::encode_cache(instance_config, module_bytes))
     }
 
     /// The serialized bytes, to store them.
@@ -142,6 +180,50 @@ mod tests {
         assert_eq!(borrowed.to_owned(), owned);
         assert_eq!(owned.len(), 3);
         assert_eq!(owned.into_vec(), bytes);
+    }
+
+    #[test]
+    fn the_module_is_loaded_under_its_config_only() {
+        let config = InstanceConfig::default();
+        let other = InstanceConfig {
+            unmetered_locals: 1,
+            ..InstanceConfig::default()
+        };
+        // SAFETY: never deserialized.
+        let artifact = unsafe { CacheArtifactBuf::from_module_unchecked(&config, b"module") };
+
+        let module = artifact.with_module_for(&config, |module| module.to_vec());
+        assert_eq!(module, Ok(b"module".to_vec()));
+        assert_eq!(
+            artifact.with_module_for(&other, |_| ()),
+            Err(InstanceFromCacheError::CacheConfigMismatch)
+        );
+    }
+
+    #[test]
+    fn the_module_is_aligned_even_when_the_artifact_is_not() {
+        let config = InstanceConfig::default();
+        // SAFETY: never deserialized.
+        let artifact = unsafe { CacheArtifactBuf::from_module_unchecked(&config, &[7; 40]) };
+        let mut shifted = vec![0u8];
+        shifted.extend_from_slice(artifact.as_bytes());
+        for start in 0..2 {
+            // SAFETY: the same artifact, at another address; never deserialized.
+            let at = unsafe { CacheArtifact::from_bytes_unchecked(&shifted[start..]) };
+            let _ = at.with_module_for(&config, |module| {
+                assert!((module.as_ptr() as usize).is_multiple_of(16));
+            });
+        }
+    }
+
+    #[test]
+    fn bytes_without_a_header_are_refused() {
+        // SAFETY: never deserialized.
+        let bytes = unsafe { CacheArtifact::from_bytes_unchecked(b"\0asm\x01\0\0\0") };
+        assert_eq!(
+            bytes.with_module_for(&InstanceConfig::default(), |_| ()),
+            Err(InstanceFromCacheError::CacheHeaderMissing)
+        );
     }
 
     #[test]

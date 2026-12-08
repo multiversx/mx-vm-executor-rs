@@ -12,7 +12,6 @@ mod wasmer_export_rules;
 mod wasmer_helpers;
 mod wasmer_imports;
 mod wasmer_instance;
-mod wasmer_instance_cache;
 mod wasmer_metering;
 mod wasmer_module_analysis;
 mod wasmer_module_prepass;

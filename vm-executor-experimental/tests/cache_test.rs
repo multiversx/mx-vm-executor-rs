@@ -8,8 +8,8 @@
 //! every other test here would still pass.
 
 use multiversx_chain_vm_executor::{
-    CacheArtifact, CallOptions, Executor, ExecutorRuntimeDefault, Instance, InstanceCallResult,
-    InstanceConfig, InstanceFromCacheError,
+    CacheArtifact, CacheArtifactBuf, CallOptions, Executor, ExecutorRuntimeDefault, Instance,
+    InstanceCallResult, InstanceConfig, InstanceFromCacheError,
 };
 use multiversx_chain_vm_executor_wasmer_experimental::ExperimentalExecutor;
 use std::sync::Arc;
@@ -193,25 +193,52 @@ fn empty_artifact_is_rejected() {
     assert_eq!(err, InstanceFromCacheError::CacheArtifactEmpty);
 }
 
-/// Deserialization is unchecked in the sense that it does not *validate* the code, but it does
-/// check the header, so a buffer that is not an artifact is an error rather than a jump into
-/// arbitrary bytes. That is the only guarantee being claimed here — it is not a licence to
-/// deserialize untrusted input.
+/// Deserialization is unchecked in the sense that it does not *validate* the code, but the
+/// config header is checked first, so a buffer that is not an artifact is an error rather than a
+/// jump into arbitrary bytes. That is the only guarantee being claimed here — it is not a licence
+/// to deserialize untrusted input.
 #[test]
 fn non_artifact_bytes_are_rejected() {
     let err = from_cache(forged(b"not a wasmer artifact")).err().unwrap();
+    assert_eq!(err, InstanceFromCacheError::CacheHeaderMissing);
+}
+
+/// Past the config header, Wasmer's own header is checked too: a valid config header in front of
+/// something that is not a module gets as far as `Module::deserialize`, which refuses it.
+#[test]
+fn a_valid_header_in_front_of_garbage_is_rejected() {
+    let config = metered_config();
+    // SAFETY: deliberately not a module, refused by Wasmer's header check.
+    let artifact = unsafe { CacheArtifactBuf::from_module_unchecked(&config, &[0xAB; 64]) };
+    let err = from_cache(&artifact).err().unwrap();
     assert!(
         matches!(err, InstanceFromCacheError::CacheDeserialize(_)),
         "unexpected error: {err}"
     );
 }
 
+/// The artifact records the config the module was compiled under; another config refuses it,
+/// before Wasmer reads it.
+#[test]
+fn artifact_is_refused_under_another_config() {
+    let artifact = executor()
+        .new_instance(&metered_wasm(), metered_config())
+        .unwrap()
+        .cache()
+        .unwrap();
+    let err = executor()
+        .new_instance_from_cache(&artifact, Arc::<InstanceConfig>::default())
+        .err()
+        .unwrap();
+    assert_eq!(err, InstanceFromCacheError::CacheConfigMismatch);
+}
+
 /// The wasm itself is not an artifact. The two reach the executor through different entry
 /// points, so feeding one to the other has to fail rather than quietly work.
 #[test]
 fn wasm_bytes_are_not_a_valid_artifact() {
-    assert!(matches!(
-        from_cache(forged(&metered_wasm())),
-        Err(InstanceFromCacheError::CacheDeserialize(_))
-    ));
+    assert_eq!(
+        from_cache(forged(&metered_wasm())).err(),
+        Some(InstanceFromCacheError::CacheHeaderMissing)
+    );
 }

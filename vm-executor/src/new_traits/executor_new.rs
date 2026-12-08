@@ -35,7 +35,7 @@ pub trait Executor {
     /// vouched for them (see there). The backends load it without validating it.
     fn new_instance_from_cache(
         &self,
-        artifact: &CacheArtifact,
+        cache_artifact: &CacheArtifact,
         instance_config: Arc<InstanceConfig>,
     ) -> Result<Box<dyn Instance>, InstanceFromCacheError>;
 }

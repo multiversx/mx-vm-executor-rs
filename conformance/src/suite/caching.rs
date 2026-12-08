@@ -76,6 +76,29 @@ pub fn a_restored_instance_is_metered_like_a_compiled_one(factory: &dyn Executor
     );
 }
 
+/// The artifact records the config its module was compiled under, and is refused under any other,
+/// before the backend deserializes it: the costs and checks of a config are compiled into the
+/// module.
+#[conformance_test]
+pub fn an_artifact_is_refused_under_another_config(factory: &dyn ExecutorFactory) {
+    let backend = Backend::new(factory);
+    let artifact = backend.instance(CONTRACT).cache().unwrap();
+
+    let result = backend
+        .executor()
+        .new_instance_from_cache(&artifact, metered_config());
+
+    assert!(
+        matches!(result, Err(InstanceFromCacheError::CacheConfigMismatch)),
+        "[{}] expected CacheConfigMismatch, got {}",
+        backend.name(),
+        match result {
+            Ok(_) => "an instance".to_string(),
+            Err(err) => err.to_string(),
+        }
+    );
+}
+
 /// No instance serializes to nothing, so empty bytes are a bug of the host. Both backends catch
 /// it before the deserializer, with the same error.
 #[conformance_test]
@@ -103,9 +126,14 @@ pub fn bytes_that_are_not_an_artifact_are_refused(factory: &dyn ExecutorFactory)
         .executor()
         .new_instance_from_cache(forged(&wasm(CONTRACT)), config());
 
+    // the config header is checked first, on every backend
     assert!(
-        result.is_err(),
-        "[{}] wasm bytes were accepted as a compiled artifact",
-        backend.name()
+        matches!(result, Err(InstanceFromCacheError::CacheHeaderMissing)),
+        "[{}] expected CacheHeaderMissing, got {}",
+        backend.name(),
+        match result {
+            Ok(_) => "an instance".to_string(),
+            Err(err) => err.to_string(),
+        }
     );
 }

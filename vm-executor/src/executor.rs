@@ -1,6 +1,6 @@
 use crate::{
-    CompilationOptionsLegacy, ExecutorInitError, InstanceConfig, InstanceCreationError,
-    InstanceFromCacheError, InstanceLegacy,
+    CacheArtifact, CompilationOptionsLegacy, ExecutorInitError, InstanceConfig,
+    InstanceCreationError, InstanceFromCacheError, InstanceLegacy,
 };
 
 use std::ffi::c_void;
@@ -23,10 +23,11 @@ pub trait ExecutorLegacy {
         compilation_options: &CompilationOptionsLegacy,
     ) -> Result<Box<dyn InstanceLegacy>, InstanceCreationError>;
 
-    /// Creates a new VM executor instance from cache.
+    /// Creates a new VM executor instance from cache, under the current instance config, which
+    /// must be the one the artifact was compiled under.
     fn new_instance_from_cache(
         &self,
-        cache_bytes: &[u8],
+        cache_artifact: &CacheArtifact,
         compilation_options: &CompilationOptionsLegacy,
     ) -> Result<Box<dyn InstanceLegacy>, InstanceFromCacheError>;
 }
