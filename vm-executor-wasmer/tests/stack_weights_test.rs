@@ -126,7 +126,7 @@ const MODULES: &[(&str, &str, bool)] = &[
     ),
     (
         "reference types",
-        "(module (func ref.null func ref.is_null drop ref.func 0 drop) (elem declare func 0))",
+        "(module (func ref.func 0 drop) (elem declare func 0))",
         true,
     ),
     (

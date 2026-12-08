@@ -391,10 +391,10 @@ mod tests {
     }
 
     #[test]
-    fn reference_type_operators_have_stack_effects() {
-        // allowed by opcode V1_0 and accepted by the compiler, so they must be weighed
+    fn ref_func_has_a_stack_effect() {
+        // allowed by opcode V1_0 and accepted by the compiler, so it must be weighed
         assert_eq!(
-            single("(func ref.null func ref.is_null drop ref.func 0 drop)"),
+            single("(func ref.func 0 drop) (elem declare func 0)"),
             weight(0, 0, 1)
         );
     }

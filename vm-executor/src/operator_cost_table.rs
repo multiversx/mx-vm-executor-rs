@@ -21,12 +21,6 @@ pub struct OperatorCostTable {
     pub opcode_call: u32,
     #[serde(rename = "CallIndirect", default)]
     pub opcode_callindirect: u32,
-    #[serde(rename = "Catch", default)]
-    pub opcode_catch: u32,
-    #[serde(rename = "CatchAll", default)]
-    pub opcode_catchall: u32,
-    #[serde(rename = "Delegate", default)]
-    pub opcode_delegate: u32,
     #[serde(rename = "Drop", default)]
     pub opcode_drop: u32,
     #[serde(rename = "Else", default)]
@@ -229,35 +223,17 @@ pub struct OperatorCostTable {
     pub opcode_nop: u32,
     #[serde(rename = "RefFunc", default)]
     pub opcode_reffunc: u32,
-    #[serde(rename = "RefIsNull", default)]
-    pub opcode_refisnull: u32,
-    #[serde(rename = "RefNull", default)]
-    pub opcode_refnull: u32,
-    #[serde(rename = "Rethrow", default)]
-    pub opcode_rethrow: u32,
     #[serde(rename = "Return", default)]
     pub opcode_return: u32,
-    #[serde(rename = "ReturnCall", default)]
-    pub opcode_returncall: u32,
-    #[serde(rename = "ReturnCallIndirect", default)]
-    pub opcode_returncallindirect: u32,
     #[serde(rename = "Select", default)]
     pub opcode_select: u32,
-    #[serde(rename = "Throw", default)]
-    pub opcode_throw: u32,
-    #[serde(rename = "Try", default)]
-    pub opcode_try: u32,
-    #[serde(rename = "TypedSelect", default)]
-    pub opcode_typedselect: u32,
     #[serde(rename = "Unreachable", default)]
     pub opcode_unreachable: u32,
-    #[serde(rename = "Unwind", default)]
-    pub opcode_unwind: u32,
 }
 
 impl OperatorCostTable {
     /// The number of bytes [`OperatorCostTable::encode_to`] appends.
-    pub const ENCODED_LEN: usize = 122 * size_of::<u32>();
+    pub const ENCODED_LEN: usize = 110 * size_of::<u32>();
 
     /// Appends every cost to `out`, in declaration order, as little-endian `u32`.
     ///
@@ -270,9 +246,6 @@ impl OperatorCostTable {
         out.extend_from_slice(&self.opcode_brtable.to_le_bytes());
         out.extend_from_slice(&self.opcode_call.to_le_bytes());
         out.extend_from_slice(&self.opcode_callindirect.to_le_bytes());
-        out.extend_from_slice(&self.opcode_catch.to_le_bytes());
-        out.extend_from_slice(&self.opcode_catchall.to_le_bytes());
-        out.extend_from_slice(&self.opcode_delegate.to_le_bytes());
         out.extend_from_slice(&self.opcode_drop.to_le_bytes());
         out.extend_from_slice(&self.opcode_else.to_le_bytes());
         out.extend_from_slice(&self.opcode_end.to_le_bytes());
@@ -374,17 +347,8 @@ impl OperatorCostTable {
         out.extend_from_slice(&self.opcode_memorysize.to_le_bytes());
         out.extend_from_slice(&self.opcode_nop.to_le_bytes());
         out.extend_from_slice(&self.opcode_reffunc.to_le_bytes());
-        out.extend_from_slice(&self.opcode_refisnull.to_le_bytes());
-        out.extend_from_slice(&self.opcode_refnull.to_le_bytes());
-        out.extend_from_slice(&self.opcode_rethrow.to_le_bytes());
         out.extend_from_slice(&self.opcode_return.to_le_bytes());
-        out.extend_from_slice(&self.opcode_returncall.to_le_bytes());
-        out.extend_from_slice(&self.opcode_returncallindirect.to_le_bytes());
         out.extend_from_slice(&self.opcode_select.to_le_bytes());
-        out.extend_from_slice(&self.opcode_throw.to_le_bytes());
-        out.extend_from_slice(&self.opcode_try.to_le_bytes());
-        out.extend_from_slice(&self.opcode_typedselect.to_le_bytes());
         out.extend_from_slice(&self.opcode_unreachable.to_le_bytes());
-        out.extend_from_slice(&self.opcode_unwind.to_le_bytes());
     }
 }
