@@ -1,6 +1,5 @@
 //! The raw-bytes check that runs before compilation (`wasmer_module_prepass.rs`): the opcode
-//! whitelist, the start function and the reference types in signatures (when
-//! `value_type_whitelist` is set), in one pass.
+//! whitelist, the start function and the value types, in one pass.
 //!
 //! Under `centralized_errors`: without it (legacy), the validator of the compiler reads the module
 //! first, and its errors come first (see `binary_format_test.rs`).
@@ -10,7 +9,6 @@ use multiversx_chain_vm_executor::{
     CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, OpcodeVersion, VMHooksLegacyDefault,
 };
 use multiversx_chain_vm_executor_wasmer::WasmerExecutor;
-use std::panic::{AssertUnwindSafe, catch_unwind};
 use wat::parse_bytes as wat2wasm;
 
 const OPTIONS: CompilationOptionsLegacy = CompilationOptionsLegacy {
@@ -22,12 +20,11 @@ const REF_TYPES: &str = "reference types in function signatures are not allowed"
 const START_FUNCTION: &str = "start function is not allowed";
 const UNSUPPORTED: &str = "Error in middleware metering_middleware: Unsupported operator";
 
-fn executor(opcode_version: OpcodeVersion, value_type_whitelist: bool) -> WasmerExecutor {
+fn executor(opcode_version: OpcodeVersion) -> WasmerExecutor {
     let mut executor = WasmerExecutor::new(Box::new(VMHooksLegacyDefault));
     executor
         .set_instance_config(InstanceConfig {
             opcode_version,
-            value_type_whitelist,
             centralized_errors: true,
             ..InstanceConfig::default()
         })
@@ -62,11 +59,7 @@ fn module(extra: &str, body: &str) -> String {
 
 #[test]
 fn forbidden_opcode_is_rejected_with_the_middleware_error() {
-    let err = compile(
-        &executor(OpcodeVersion::V1_1, false),
-        &module("", REF_NULL_BODY),
-    )
-    .unwrap_err();
+    let err = compile(&executor(OpcodeVersion::V1_1), &module("", REF_NULL_BODY)).unwrap_err();
     assert!(err.contains(UNSUPPORTED), "{err}");
     assert!(err.contains("RefNull"), "{err}");
 }
@@ -76,7 +69,7 @@ fn whitelist_error_comes_before_the_validator_error() {
     // tail calls are not enabled in the validator; `V1_1` has no such opcode, so the whitelist
     // answers first, with the same error as for any other forbidden opcode
     let err = compile(
-        &executor(OpcodeVersion::V1_1, false),
+        &executor(OpcodeVersion::V1_1),
         &module("", "(return_call $init)"),
     )
     .unwrap_err();
@@ -87,54 +80,29 @@ fn whitelist_error_comes_before_the_validator_error() {
 }
 
 #[test]
-fn forbidden_opcode_keeps_the_module_away_from_the_compiler() {
-    // An import with a reference type in its signature panics Singlepass while compiling
-    // (wasmer #5309). The whitelist finds `ref.null` in the body first, so the compiler
-    // is never reached, even with `value_type_whitelist` off.
-    let wat = module(
-        r#"(import "env" "bigIntNew" (func (param externref)))"#,
-        REF_NULL_BODY,
-    );
-    let outcome = catch_unwind(AssertUnwindSafe(|| {
-        compile(&executor(OpcodeVersion::V1_1, false), &wat)
-    }));
-    let err = outcome
-        .expect("the compiler must not be reached")
-        .unwrap_err();
-    assert!(err.contains(UNSUPPORTED), "{err}");
-}
-
-#[test]
 fn ref_types_and_opcodes_are_checked_in_the_same_pass() {
     let wat = module(
         r#"(import "env" "bigIntNew" (func (param externref)))"#,
         REF_NULL_BODY,
     );
-    // the type section comes first: with the flag on, the signature is what is reported
-    let err = compile(&executor(OpcodeVersion::V1_1, true), &wat).unwrap_err();
+    // the type section comes first: the signature is what is reported, and the compiler, which
+    // panics on it (wasmer #5309), is never reached
+    let err = compile(&executor(OpcodeVersion::V1_1), &wat).unwrap_err();
     assert!(err.contains(REF_TYPES), "{err}");
-    // with the flag off only the whitelist applies
-    let err = compile(&executor(OpcodeVersion::V1_1, false), &wat).unwrap_err();
-    assert!(
-        !err.contains(REF_TYPES) && err.contains(UNSUPPORTED),
-        "{err}"
-    );
 }
 
 #[test]
 fn opcode_version_selects_the_whitelist() {
     let wat = module("(elem declare func $init)", "(drop (ref.func $init))");
-    compile(&executor(OpcodeVersion::V1_0, false), &wat).expect("allowed in V1_0");
-    assert!(compile(&executor(OpcodeVersion::V1_1, false), &wat).is_err());
+    compile(&executor(OpcodeVersion::V1_0), &wat).expect("allowed in V1_0");
+    assert!(compile(&executor(OpcodeVersion::V1_1), &wat).is_err());
 }
 
 #[test]
 fn allowed_module_is_not_affected() {
     let wat = module("", "(drop (i32.add (i32.const 1) (i32.const 2)))");
     for version in [OpcodeVersion::V1_0, OpcodeVersion::V1_1] {
-        for value_type_whitelist in [false, true] {
-            compile(&executor(version, value_type_whitelist), &wat).unwrap();
-        }
+        compile(&executor(version), &wat).unwrap();
     }
 }
 
@@ -144,10 +112,10 @@ fn malformed_bytes_are_refused_by_the_prepass() {
     let wasm = wat2wasm(wat.as_bytes()).unwrap();
     // cut in the middle of the code section: refused here, not left to the compiler
     let truncated = &wasm[..wasm.len() - 6];
-    let err = compile_bytes(&executor(OpcodeVersion::V1_1, true), truncated).unwrap_err();
+    let err = compile_bytes(&executor(OpcodeVersion::V1_1), truncated).unwrap_err();
     assert!(err.contains("malformed contract code"), "{err}");
     // not binary: refused before anything reads it (see binary_format_test.rs)
-    let err = compile_bytes(&executor(OpcodeVersion::V1_1, true), b"not wasm").unwrap_err();
+    let err = compile_bytes(&executor(OpcodeVersion::V1_1), b"not wasm").unwrap_err();
     assert!(err.contains("not a binary WebAssembly module"), "{err}");
 }
 
@@ -155,18 +123,7 @@ const START: &str = "(start $init)";
 
 #[test]
 fn start_function_is_rejected_before_compilation() {
-    // The externref import panics Singlepass while compiling (wasmer #5309); with the
-    // reference types check off, only a check before compilation keeps the compiler away.
-    let wat = module(
-        r#"(import "env" "bigIntNew" (func (param externref))) (start $init)"#,
-        "",
-    );
-    let outcome = catch_unwind(AssertUnwindSafe(|| {
-        compile(&executor(OpcodeVersion::V1_1, false), &wat)
-    }));
-    let err = outcome
-        .expect("the compiler must not be reached")
-        .unwrap_err();
+    let err = compile(&executor(OpcodeVersion::V1_1), &module(START, "")).unwrap_err();
     assert!(err.contains(START_FUNCTION), "{err}");
 }
 
@@ -177,8 +134,9 @@ fn checks_report_in_the_order_of_the_sections() {
         &format!(r#"(import "env" "bigIntNew" (func (param externref))) {START}"#),
         REF_NULL_BODY,
     );
-    let err = compile(&executor(OpcodeVersion::V1_1, true), &all).unwrap_err();
+    let err = compile(&executor(OpcodeVersion::V1_1), &all).unwrap_err();
     assert!(err.contains(REF_TYPES), "{err}");
-    let err = compile(&executor(OpcodeVersion::V1_1, false), &all).unwrap_err();
+    let start_and_code = module(START, REF_NULL_BODY);
+    let err = compile(&executor(OpcodeVersion::V1_1), &start_and_code).unwrap_err();
     assert!(err.contains(START_FUNCTION), "{err}");
 }

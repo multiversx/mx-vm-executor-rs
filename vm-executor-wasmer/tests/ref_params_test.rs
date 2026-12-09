@@ -1,15 +1,13 @@
 //! Singlepass panics (`todo!`) while compiling a function or import whose
 //! signature has a `funcref`/`externref` parameter or result (wasmer #5309). Locals of those
-//! types are refused with the same flag.
-//! When `InstanceConfig::value_type_whitelist` is set, the executor rejects such
-//! modules from the raw bytes, before compilation, so the panic is never reached.
+//! types are refused too. The executor rejects such modules from the raw bytes, before
+//! compilation, so the panic is never reached.
 
 use multiversx_chain_vm_executor::CodedError;
 use multiversx_chain_vm_executor::{
     CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, InstanceLegacy, VMHooksLegacyDefault,
 };
 use multiversx_chain_vm_executor_wasmer::WasmerExecutor;
-use std::panic::{AssertUnwindSafe, catch_unwind};
 use wat::parse_bytes as wat2wasm;
 
 const COMPILATION_OPTIONS: CompilationOptionsLegacy = CompilationOptionsLegacy {
@@ -49,19 +47,8 @@ const PLAIN_WAT: &str = r#"(module
   (export "memory" (memory 0))
   (export "init" (func $init)))"#;
 
-fn new_executor(value_type_whitelist: bool) -> WasmerExecutor {
-    let mut executor = WasmerExecutor::new(Box::new(VMHooksLegacyDefault));
-    set_value_type_whitelist(&mut executor, value_type_whitelist);
-    executor
-}
-
-fn set_value_type_whitelist(executor: &mut WasmerExecutor, value_type_whitelist: bool) {
-    executor
-        .set_instance_config(InstanceConfig {
-            value_type_whitelist,
-            ..InstanceConfig::default()
-        })
-        .unwrap();
+fn new_executor() -> WasmerExecutor {
+    WasmerExecutor::new(Box::new(VMHooksLegacyDefault))
 }
 
 fn try_new_instance(
@@ -75,15 +62,14 @@ fn try_new_instance(
 }
 
 fn assert_rejected(wat: &str) {
-    let executor = new_executor(true);
-    let err = try_new_instance(&executor, wat)
-        .err()
-        .expect("module with a reference type in a signature must be rejected");
+    let Err(err) = try_new_instance(&new_executor(), wat) else {
+        panic!("module with a reference type in a signature must be rejected");
+    };
     assert!(err.contains(REF_NOT_ALLOWED), "unexpected error: {err:?}");
 }
 
 #[test]
-fn ref_types_in_function_signatures_are_rejected_when_disallowed() {
+fn ref_types_in_function_signatures_are_rejected() {
     for ty in [
         FUNCREF_PARAM,
         EXTERNREF_PARAM,
@@ -95,7 +81,7 @@ fn ref_types_in_function_signatures_are_rejected_when_disallowed() {
 }
 
 #[test]
-fn ref_types_in_import_signatures_are_rejected_when_disallowed() {
+fn ref_types_in_import_signatures_are_rejected() {
     assert_rejected(REF_IMPORT_WAT);
 }
 
@@ -111,7 +97,7 @@ fn module_with_locals(first_function_locals: &str, second_function_locals: &str)
 }
 
 #[test]
-fn ref_typed_locals_are_rejected_when_disallowed() {
+fn ref_typed_locals_are_rejected() {
     // locals are declared in the function body, not in the type section: the signatures here
     // are all plain
     for locals in [
@@ -127,62 +113,19 @@ fn ref_typed_locals_are_rejected_when_disallowed() {
 }
 
 #[test]
-fn unused_ref_typed_local_is_rejected_when_disallowed() {
+fn unused_ref_typed_local_is_rejected() {
     assert_rejected(&module_with_locals("(local externref) nop", ""));
 }
 
 #[test]
-fn plain_locals_are_accepted_when_disallowed() {
-    let executor = new_executor(true);
+fn plain_locals_are_accepted() {
     let wat = module_with_locals("(local i32 i64) (local $a i32)", "(local i32) (local i32)");
-    try_new_instance(&executor, &wat).expect("plain locals must instantiate");
+    try_new_instance(&new_executor(), &wat).expect("plain locals must instantiate");
 }
 
 #[test]
-fn flag_off_does_not_check_locals() {
-    // With the flag off the executor keeps its previous behaviour, whatever the compiler does
-    // with the local (accept it or panic). The check's error must not appear.
-    let executor = new_executor(false);
-    let wat = module_with_locals("(local externref)", "");
-    let wasm_bytes = wat2wasm(wat.as_bytes()).unwrap();
-    let outcome = catch_unwind(AssertUnwindSafe(|| {
-        executor
-            .new_instance(&wasm_bytes, &COMPILATION_OPTIONS)
-            .map(|_| ())
-            .map_err(|err| err.legacy_message())
-    }));
-    match outcome {
-        Err(_panic) => println!("flag off, local: compiler panicked"),
-        Ok(Ok(())) => println!("flag off, local: module accepted"),
-        Ok(Err(err)) => assert!(!err.contains(REF_NOT_ALLOWED), "unexpected error: {err:?}"),
-    }
-}
-
-#[test]
-fn module_without_ref_types_is_accepted_when_disallowed() {
-    let executor = new_executor(true);
-    try_new_instance(&executor, PLAIN_WAT).expect("plain module must instantiate");
-}
-
-#[test]
-fn flag_off_does_not_run_the_check() {
-    // With the flag off the executor keeps its previous behaviour: the module
-    // reaches the compiler, where Singlepass panics on the import trampoline
-    // (function signatures alone compile; imports hit the `todo!`). The check's error must not
-    // appear, whatever the compiler does (panic here; it may be fixed upstream).
-    let executor = new_executor(false);
-    let wasm_bytes = wat2wasm(REF_IMPORT_WAT.as_bytes()).unwrap();
-    let outcome = catch_unwind(AssertUnwindSafe(|| {
-        executor
-            .new_instance(&wasm_bytes, &COMPILATION_OPTIONS)
-            .map(|_| ())
-            .map_err(|err| err.legacy_message())
-    }));
-    match outcome {
-        Err(_panic) => println!("flag off: compiler panicked"),
-        Ok(Ok(())) => println!("flag off: module accepted"),
-        Ok(Err(err)) => assert!(!err.contains(REF_NOT_ALLOWED), "unexpected error: {err:?}"),
-    }
+fn module_without_ref_types_is_accepted() {
+    try_new_instance(&new_executor(), PLAIN_WAT).expect("plain module must instantiate");
 }
 
 #[test]
@@ -191,7 +134,6 @@ fn malformed_bytes_are_refused_by_the_prepass() {
     let mut executor = WasmerExecutor::new(Box::new(VMHooksLegacyDefault));
     executor
         .set_instance_config(InstanceConfig {
-            value_type_whitelist: true,
             centralized_errors: true,
             ..InstanceConfig::default()
         })
@@ -208,29 +150,4 @@ fn malformed_bytes_are_refused_by_the_prepass() {
         err.contains("malformed contract code"),
         "unexpected error: {err:?}"
     );
-}
-
-#[test]
-fn cache_from_before_ref_params_flag_change_is_rejected() {
-    let mut executor = new_executor(false);
-    let instance = try_new_instance(&executor, PLAIN_WAT).unwrap();
-    let cache_bytes = instance.cache().unwrap();
-    drop(instance);
-
-    // Even a module the flag would accept: it was compiled under another config.
-    set_value_type_whitelist(&mut executor, true);
-    let err = executor
-        .new_instance_from_cache(&cache_bytes, &COMPILATION_OPTIONS)
-        .err()
-        .expect("a module cached before the flag change must be refused")
-        .legacy_message();
-    assert!(
-        err.contains("different instance config"),
-        "unexpected error: {err:?}"
-    );
-
-    set_value_type_whitelist(&mut executor, false);
-    executor
-        .new_instance_from_cache(&cache_bytes, &COMPILATION_OPTIONS)
-        .expect("plain cached module must instantiate under its own config");
 }

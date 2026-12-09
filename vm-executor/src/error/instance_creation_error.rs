@@ -84,10 +84,9 @@ pub enum InstanceCreationError {
     /// `start function is not allowed in smart contracts`
     StartFunctionNotAllowed,
 
-    /// With `value_type_whitelist`, which allows `i32` and `i64` only: a value type outside the
-    /// whitelist, or a block with a function type. One error, one code; the kind tells which, and
-    /// is part of the short message (`value type not allowed (float)`). Its legacy
-    /// message depends on the kind (the flag is not released: legacy never reaches it).
+    /// A value type other than `i32` and `i64`, or a block with a function type. One error, one
+    /// code; the kind tells which, and is part of the short message (`value type not allowed
+    /// (float)`). Its legacy message depends on the kind.
     ValueTypeNotAllowed { kind: ValueTypeKind },
 
     /// `only function imports are allowed in smart contracts`

@@ -41,16 +41,14 @@ pub struct WasmerInstance {
     executor_instance_config: Arc<Mutex<InstanceConfig>>,
 }
 
-/// The features of the engine: the defaults of Singlepass (which has no multi-value), minus SIMD when `value_type_whitelist` is set.
+/// The features of the engine: the defaults of Singlepass (which has no multi-value), minus SIMD.
 /// Setting features replaces those defaults, so they are rebuilt here instead of using
 /// `Features::default()`. The prepass already refuses `v128` everywhere, this makes the
 /// validator refuse the SIMD opcodes as well.
-fn engine_features(config: &InstanceConfig) -> Features {
+fn engine_features() -> Features {
     let mut features = Features::default();
     features.multi_value(false);
-    if config.value_type_whitelist {
-        features.simd(false);
-    }
+    features.simd(false);
     features
 }
 
@@ -75,7 +73,7 @@ impl WasmerInstance {
         // Only binary modules, never text: refused before anything reads them.
         check_binary_header(wasm_bytes)?;
         if !config.centralized_errors {
-            validate_before_prepass(wasm_bytes, &config)?;
+            validate_before_prepass(wasm_bytes)?;
         }
         let prepass = prepass_module(wasm_bytes, &config)?;
 
@@ -93,7 +91,7 @@ impl WasmerInstance {
         // Create the store
         let store = Store::new(
             &Universal::new(compiler)
-                .features(engine_features(&config))
+                .features(engine_features())
                 .engine(),
         );
 
@@ -127,7 +125,7 @@ impl WasmerInstance {
         // Create the store
         let store = Store::new(
             &Universal::new(compiler)
-                .features(engine_features(&config))
+                .features(engine_features())
                 .engine(),
         );
 
@@ -273,14 +271,11 @@ fn compile_module(
 /// behaviour): the released VM had no prepass, and the validator was the first to refuse an
 /// invalid module, with its own error. The error is the one `Module::from_binary` returns for the
 /// same module, which validates it the same way before compiling it.
-fn validate_before_prepass(
-    wasm_bytes: &[u8],
-    config: &InstanceConfig,
-) -> Result<(), InstanceCreationError> {
+fn validate_before_prepass(wasm_bytes: &[u8]) -> Result<(), InstanceCreationError> {
     // Validation does not depend on the middlewares, only on the features of the engine.
     let store = Store::new(
         &Universal::new(Singlepass::default())
-            .features(engine_features(config))
+            .features(engine_features())
             .engine(),
     );
     Module::validate(&store, wasm_bytes).map_err(|err| {

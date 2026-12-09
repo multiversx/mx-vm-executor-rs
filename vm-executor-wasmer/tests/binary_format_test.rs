@@ -14,8 +14,8 @@
 //! * with the stack model on, a module without frame weights is refused by the prepass, however
 //!   many functions it defines (import-only modules included).
 //!
-//! Each case is checked under every combination of `centralized_errors`, `value_type_whitelist`,
-//! opcode version and stack model version.
+//! Each case is checked under every combination of `centralized_errors`, opcode version and stack
+//! model version.
 
 use multiversx_chain_vm_executor::CodedError;
 use multiversx_chain_vm_executor::{
@@ -85,19 +85,14 @@ const ALL_WAT: [&str; 5] = [
 fn all_configs() -> Vec<InstanceConfig> {
     let mut configs = Vec::new();
     for centralized_errors in [false, true] {
-        for value_type_whitelist in [false, true] {
-            for opcode_version in [OpcodeVersion::V1_0, OpcodeVersion::V1_1] {
-                for stack_model_version in
-                    [StackModelVersion::Unconstrained, StackModelVersion::V1_0]
-                {
-                    configs.push(InstanceConfig {
-                        centralized_errors,
-                        value_type_whitelist,
-                        opcode_version,
-                        stack_model_version,
-                        ..InstanceConfig::default()
-                    });
-                }
+        for opcode_version in [OpcodeVersion::V1_0, OpcodeVersion::V1_1] {
+            for stack_model_version in [StackModelVersion::Unconstrained, StackModelVersion::V1_0] {
+                configs.push(InstanceConfig {
+                    centralized_errors,
+                    opcode_version,
+                    stack_model_version,
+                    ..InstanceConfig::default()
+                });
             }
         }
     }
@@ -135,10 +130,8 @@ fn assert_refused_with(config: &InstanceConfig, bytes: &[u8], expected: &str) {
         Ok(()) => panic!("accepted under {config:?}"),
         Err(err) => assert!(
             err.contains(expected),
-            "{err} (len {}, under ref {} {:?})",
+            "{err} (len {}, under {config:?})",
             bytes.len(),
-            config.value_type_whitelist,
-            config.stack_model_version,
         ),
     }
 }
@@ -174,15 +167,13 @@ fn text_modules_are_refused() {
 
 #[test]
 fn import_only_start_and_ref_modules_are_refused_in_binary() {
-    // the binary form of the import-only modules: refused by the prepass when the flags are on,
-    // with or without the stack model (no local function for the middleware to refuse)
+    // the binary form of the import-only modules: refused by the prepass, with or without the
+    // stack model (no local function for the middleware to refuse)
     let start = wat2wasm(IMPORT_ONLY_START_WAT.as_bytes()).unwrap();
     let ref_import = wat2wasm(IMPORT_ONLY_REF_WAT.as_bytes()).unwrap();
     for config in all_configs() {
         assert_refused_with(&config, &start, START_REFUSED);
-        if config.value_type_whitelist {
-            assert_refused_with(&config, &ref_import, REF_REFUSED);
-        }
+        assert_refused_with(&config, &ref_import, REF_REFUSED);
     }
 }
 

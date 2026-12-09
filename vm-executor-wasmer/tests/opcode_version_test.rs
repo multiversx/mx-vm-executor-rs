@@ -44,7 +44,10 @@ fn refused_by_every_version() -> Vec<(&'static str, String)> {
         ("RefNull", module_wat("(drop (ref.null func))", "")),
         (
             "RefIsNull",
-            module_wat("(local funcref) (drop (ref.is_null (local.get 0)))", ""),
+            module_wat(
+                "(drop (ref.is_null (ref.func $init)))",
+                "(elem declare func $init)",
+            ),
         ),
     ]
 }

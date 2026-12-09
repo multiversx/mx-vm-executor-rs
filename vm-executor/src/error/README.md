@@ -175,7 +175,7 @@ text. "Contract text" means that the contract's author chooses part of the messa
 | `UnknownSection` | 205 | `malformed contract code: unknown section id {id}` | closed | yes |
 | `ModuleLinkingSection` | 206 | `malformed contract code: module linking sections are not supported` | closed | yes |
 | `StartFunctionNotAllowed` | 207 | `start function is not allowed in smart contracts` | closed | yes |
-| `ValueTypeNotAllowed` | 208 | with `value_type_whitelist`, by kind: `reference types in function signatures are not allowed in smart contracts`, `v128 (SIMD) types are not allowed in smart contracts`, `float types are not allowed in smart contracts`, otherwise `value type is not allowed in smart contracts` | closed. `value_type_whitelist` allows `i32` and `i64` only; the kind (`ValueTypeKind`: float, v128, reference, multi-value block, other) is in the short message, e.g. `value type not allowed (float)` | yes |
+| `ValueTypeNotAllowed` | 208 | by kind: `reference types in function signatures are not allowed in smart contracts`, `v128 (SIMD) types are not allowed in smart contracts`, `float types are not allowed in smart contracts`, otherwise `value type is not allowed in smart contracts` | closed. Only `i32` and `i64` are allowed; the kind (`ValueTypeKind`: float, v128, reference, multi-value block, other) is in the short message, e.g. `value type not allowed (float)` | yes |
 | `NonFunctionImportNotAllowed` | 209 | `only function imports are allowed in smart contracts` | closed | yes |
 | `TableElementTypeNotFuncref` | 210 | `table element type must be funcref` | closed | yes |
 | `TableMaximumMissing` | 211 | `table must declare a maximum size` | closed | yes |

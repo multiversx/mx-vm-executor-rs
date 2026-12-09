@@ -22,7 +22,7 @@
 //!   Singlepass. The error is the same one that the middleware raises.
 //! * the **start function** (section id 8). The engine runs it as part of instantiation, so it
 //!   must never get that far. Found here, it also saves compiling a module that is refused anyway.
-//! * the **value types**, when `InstanceConfig::value_type_whitelist` is set: only `i32` and
+//! * the **value types**: only `i32` and
 //!   `i64`, wherever a value type can appear (function and import signatures, globals, locals,
 //!   block results and typed `select`), and a block has no result or one of these, never a
 //!   function type (multi-value). Everything else is refused, including types that a later
@@ -31,7 +31,7 @@
 //!   expose the compiler to code it does not handle: Singlepass panics on reference-typed
 //!   signatures (wasmer #5309) and on some `v128` declarations (an unused `v128` signature
 //!   compiles on x86_64 but panics on arm64). SIMD is also turned off in the features of the
-//!   engine, with the same flag.
+//!   engine.
 //! * **imports other than functions** (table, memory, global). The import object only provides
 //!   functions, so instantiation would refuse them anyway ("unknown import"); this makes the rule
 //!   explicit and refuses them before compiling.
@@ -92,16 +92,10 @@ use wasmparser::{
 /// The magic (`\0asm`) and the version (1) that every binary module starts with.
 const WASM_BINARY_HEADER: [u8; 8] = *b"\0asm\x01\0\0\0";
 
-/// Checks a value type found in a signature, a global, a local or a typed select: with
-/// `value_type_whitelist`, only `i32` and `i64`. A whitelist: whatever is not listed is refused,
-/// including the types that a later wasmparser adds.
-fn check_value_type(
-    ty: &Type,
-    instance_config: &InstanceConfig,
-) -> Result<(), InstanceCreationError> {
-    if !instance_config.value_type_whitelist {
-        return Ok(());
-    }
+/// Checks a value type found in a signature, a global, a local or a typed select: only `i32` and
+/// `i64`. A whitelist: whatever is not listed is refused, including the types that a later
+/// wasmparser adds.
+fn check_value_type(ty: &Type) -> Result<(), InstanceCreationError> {
     let kind = match ty {
         Type::I32 | Type::I64 => return Ok(()),
         Type::F32 | Type::F64 => ValueTypeKind::Float,
@@ -121,19 +115,15 @@ fn reject_value_type(kind: ValueTypeKind, ty: &str) -> InstanceCreationError {
 }
 
 /// Checks the type of a block, a loop or an if: no result, or one value type that
-/// `check_value_type` accepts. A function type (multi-value) is refused with
-/// `value_type_whitelist`.
-fn check_block_type(
-    ty: &TypeOrFuncType,
-    instance_config: &InstanceConfig,
-) -> Result<(), InstanceCreationError> {
+/// `check_value_type` accepts. A function type (multi-value) is refused.
+fn check_block_type(ty: &TypeOrFuncType) -> Result<(), InstanceCreationError> {
     match ty {
         TypeOrFuncType::Type(Type::EmptyBlockType) => Ok(()),
-        TypeOrFuncType::Type(ty) => check_value_type(ty, instance_config),
-        TypeOrFuncType::FuncType(index) if instance_config.value_type_whitelist => Err(
-            reject_value_type(ValueTypeKind::MultiValueBlock, &format!("type {index}")),
-        ),
-        TypeOrFuncType::FuncType(_) => Ok(()),
+        TypeOrFuncType::Type(ty) => check_value_type(ty),
+        TypeOrFuncType::FuncType(index) => Err(reject_value_type(
+            ValueTypeKind::MultiValueBlock,
+            &format!("type {index}"),
+        )),
     }
 }
 
@@ -264,7 +254,7 @@ pub(crate) fn prepass_module(
                 for _ in 0..reader.get_count() {
                     if let TypeDef::Func(func_type) = read_or_reject(reader.read())? {
                         for ty in func_type.params.iter().chain(func_type.returns.iter()) {
-                            check_value_type(ty, instance_config)?;
+                            check_value_type(ty)?;
                         }
                         if let Some(weights) = frame_weights.as_mut() {
                             weights.add_type(func_type.params.len(), func_type.returns.len());
@@ -297,7 +287,7 @@ pub(crate) fn prepass_module(
             Payload::GlobalSection(mut reader) => {
                 for _ in 0..reader.get_count() {
                     let global = read_or_reject(reader.read())?;
-                    check_value_type(&global.ty.content_type, instance_config)?;
+                    check_value_type(&global.ty.content_type)?;
                 }
             }
             Payload::MemorySection(mut reader) => {
@@ -328,16 +318,16 @@ pub(crate) fn prepass_module(
                 let mut locals = read_or_reject(body.get_locals_reader())?;
                 for _ in 0..locals.get_count() {
                     let (_, ty) = read_or_reject(locals.read())?;
-                    check_value_type(&ty, instance_config)?;
+                    check_value_type(&ty)?;
                 }
                 let mut operators = read_or_reject(body.get_operators_reader())?;
                 while !operators.eof() {
                     let operator = read_or_reject(operators.read())?;
                     match &operator {
                         Operator::Block { ty } | Operator::Loop { ty } | Operator::If { ty } => {
-                            check_block_type(ty, instance_config)?;
+                            check_block_type(ty)?;
                         }
-                        Operator::TypedSelect { ty } => check_value_type(ty, instance_config)?,
+                        Operator::TypedSelect { ty } => check_value_type(ty)?,
                         _ => {}
                     }
                     if matches!(

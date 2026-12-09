@@ -40,22 +40,6 @@ pub struct InstanceConfig {
     /// stops the call with the memory-limit breakpoint.
     pub max_memory_grow_delta: u32,
 
-    /// When set, the executor only accepts the value types `i32` and `i64`, wherever a value type
-    /// can be declared: function and import signatures, globals, locals, block results and typed
-    /// `select`. Everything else is refused, including types a later wasmparser adds. A block may
-    /// still have no result, but not a function type (multi-value). It also turns the SIMD
-    /// feature off in the engine.
-    ///
-    /// The other types have no use in a contract (no float or SIMD opcode is on the opcode
-    /// whitelist), and only expose the compiler to code it does not handle: Singlepass panics on
-    /// reference-typed signatures (wasmer #5309) and on some `v128` declarations (an unused `v128`
-    /// signature compiles on x86_64 but panics on arm64), and floats are where architectures
-    /// differ most.
-    ///
-    /// When not set (the legacy behaviour), any value type that the validator accepts is
-    /// accepted.
-    pub value_type_whitelist: bool,
-
     /// The stack model: how the stack use of each function is estimated, and the budget of live
     /// frame weight for one instance. `Unconstrained` turns stack tracking off.
     ///
@@ -107,7 +91,6 @@ impl InstanceConfig {
         out.extend_from_slice(&self.local_allocate_cost.to_le_bytes());
         out.extend_from_slice(&self.max_memory_grow.to_le_bytes());
         out.extend_from_slice(&self.max_memory_grow_delta.to_le_bytes());
-        out.push(self.value_type_whitelist as u8);
         out.extend_from_slice(&self.stack_model_version.to_u32().to_le_bytes());
         out.push(self.centralized_errors as u8);
         out
@@ -124,7 +107,6 @@ impl Default for InstanceConfig {
             local_allocate_cost: 0,
             max_memory_grow: 0,
             max_memory_grow_delta: 0,
-            value_type_whitelist: false,
             stack_model_version: StackModelVersion::Unconstrained,
             centralized_errors: false,
         }

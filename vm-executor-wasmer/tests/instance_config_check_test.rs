@@ -49,13 +49,6 @@ fn changed_configs() -> Vec<(&'static str, InstanceConfig)> {
             },
         ),
         (
-            "value_type_whitelist",
-            InstanceConfig {
-                value_type_whitelist: true,
-                ..base.clone()
-            },
-        ),
-        (
             "stack_model_version",
             InstanceConfig {
                 stack_model_version: StackModelVersion::V1_0,
