@@ -15,7 +15,9 @@
 
 mod common;
 
-use common::{assert_rejected, compile_under_every_opcode_version as compile};
+use common::{
+    assert_refused_by_validator, assert_rejected, compile_under_every_opcode_version as compile,
+};
 use multiversx_chain_vm_executor::{
     BreakpointValueLegacy, CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig,
     InstanceLegacy, MAX_MEMORIES, MAX_MEMORY_GROW_INSTRUCTIONS, MAX_MEMORY_PAGES,
@@ -26,7 +28,7 @@ use multiversx_chain_vm_executor_wasmer::WasmerExecutor;
 use wat::parse_bytes as wat2wasm;
 
 const PAGE: u64 = 65536;
-const TOO_LARGE: &str = "memory size exceeds maximum allowed";
+const TOO_LARGE: &str = "memory too large";
 
 // ---- declaration ----
 
@@ -67,17 +69,14 @@ fn empty_memory_is_accepted() {
 
 #[test]
 fn minimum_over_maximum_is_rejected() {
-    assert_rejected(
-        &with_memory("(memory 2 1)"),
-        "size minimum must not be greater than maximum",
-    );
+    assert_rejected(&with_memory("(memory 2 1)"), "memory minimum over maximum");
 }
 
 #[test]
 fn sizes_over_the_validator_cap_are_rejected() {
     // the fork's own cap (1000 pages) answers before the executor's, with upstream's message
     for memory in ["(memory 1001)", "(memory 1 1001)", "(memory 1 65536)"] {
-        assert_rejected(
+        assert_refused_by_validator(
             &with_memory(memory),
             "memory size must be at most 65536 pages",
         );
@@ -86,11 +85,11 @@ fn sizes_over_the_validator_cap_are_rejected() {
 
 #[test]
 fn shared_memory_and_memory64_are_rejected() {
-    assert_rejected(
+    assert_refused_by_validator(
         &with_memory("(memory 1 1 shared)"),
         "threads must be enabled for shared memories",
     );
-    assert_rejected(
+    assert_refused_by_validator(
         &with_memory("(memory i64 1 1)"),
         "memory64 must be enabled for 64-bit memories",
     );
@@ -106,7 +105,7 @@ fn memory_count_is_capped() {
 fn memory_is_required() {
     assert_rejected(
         r#"(module (func $init) (export "init" (func $init)))"#,
-        "no memory declared in smart contract",
+        "no memory",
     );
 }
 
@@ -117,7 +116,7 @@ fn memory_must_be_exported_once() {
   (func $init)
   (memory 1)
   (export "init" (func $init)))"#,
-        "no memory declared in smart contract",
+        "no memory",
     );
     assert_rejected(
         r#"(module
@@ -126,7 +125,7 @@ fn memory_must_be_exported_once() {
   (export "memory" (memory 0))
   (export "memory2" (memory 0))
   (export "init" (func $init)))"#,
-        "more than one memory declared in smart contract",
+        "multiple memories",
     );
 }
 
@@ -179,7 +178,7 @@ fn try_instance(
     };
     executor
         .new_instance(&wat2wasm(wat.as_bytes()).unwrap(), &options)
-        .map_err(|e| e.legacy_message())
+        .map_err(|e| e.to_string())
 }
 
 fn pages(instance: &dyn InstanceLegacy) -> u64 {
@@ -384,7 +383,7 @@ fn memory_grow_instructions_are_capped() {
     let err = try_instance(&wat(MAX_MEMORY_GROW_INSTRUCTIONS + 1), 10, 10)
         .err()
         .unwrap();
-    assert!(err.contains("memory.grow limit exceeded"), "{err}");
+    assert!(err.contains("too many memory grow instructions"), "{err}");
 }
 
 #[test]
@@ -397,9 +396,8 @@ fn host_grow_is_bound_by_the_declared_maximum_only() {
     assert!(instance.memory_grow(1).is_err());
 }
 
-/// The memory section is checked by the prepass. With `centralized_errors` it runs first and
-/// gives these their own errors; without it, the validator, which runs first, refuses them as it
-/// did in the released VM.
+/// The memory section is checked by the prepass, before the validator, which refuses these too:
+/// they get errors of their own.
 #[test]
 fn memory_declarations_are_checked_before_compiling() {
     let cases = [
@@ -407,40 +405,23 @@ fn memory_declarations_are_checked_before_compiling() {
             "(memory 1) (memory 1)",
             ErrorCode::MultipleMemories,
             "could not create wasmer instance: multiple memories",
-            "Validation error: multiple memories",
         ),
         (
             "(memory 2 1)",
             ErrorCode::MemoryMinimumOverMaximum,
             "could not create wasmer instance: memory minimum over maximum",
-            "Validation error: size minimum must not be greater than maximum",
         ),
     ];
     let options = CompilationOptionsLegacy {
         gas_limit: 1_000_000,
         opcode_trace: false,
     };
-    for (memory, code, short, legacy) in cases {
+    let executor = WasmerExecutor::new(Box::new(VMHooksLegacyDefault));
+    for (memory, code, short) in cases {
         let wat = with_memory(memory);
         let wasm = wat2wasm(wat.as_bytes()).unwrap();
-        for centralized_errors in [true, false] {
-            let mut executor = WasmerExecutor::new(Box::new(VMHooksLegacyDefault));
-            executor
-                .set_instance_config(InstanceConfig {
-                    centralized_errors,
-                    ..InstanceConfig::default()
-                })
-                .unwrap();
-            let err = executor.new_instance(&wasm, &options).err().unwrap();
-            if centralized_errors {
-                assert_eq!(err.code(), code, "{memory}");
-                assert_eq!(err.short_message().to_string(), short, "{memory}");
-            } else {
-                assert!(
-                    err.legacy_message().starts_with(legacy),
-                    "{memory}: {err:?}"
-                );
-            }
-        }
+        let err = executor.new_instance(&wasm, &options).err().unwrap();
+        assert_eq!(err.code(), code, "{memory}");
+        assert_eq!(err.short_message().to_string(), short, "{memory}");
     }
 }

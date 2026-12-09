@@ -7,13 +7,10 @@
 
 mod common;
 
-use common::{assert_rejected, compile_under_every_opcode_version as compile};
-use multiversx_chain_vm_executor::CodedError;
-use multiversx_chain_vm_executor::{
-    CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, MAX_ELEMENT_SEGMENT_ITEMS,
-    MAX_TABLE_ELEMENTS, MAX_TABLES, VMHooksLegacyDefault,
+use common::{
+    assert_refused_by_validator, assert_rejected, compile_under_every_opcode_version as compile,
 };
-use multiversx_chain_vm_executor_wasmer::WasmerExecutor;
+use multiversx_chain_vm_executor::{MAX_ELEMENT_SEGMENT_ITEMS, MAX_TABLE_ELEMENTS, MAX_TABLES};
 
 /// A contract with the given table, used through an element segment and `call_indirect`.
 fn with_table(table: &str) -> String {
@@ -52,10 +49,7 @@ fn module_without_table_is_accepted() {
 
 #[test]
 fn table_without_maximum_is_rejected() {
-    assert_rejected(
-        &with_table("(table 1 funcref)"),
-        "table must declare a maximum size",
-    );
+    assert_rejected(&with_table("(table 1 funcref)"), "table maximum missing");
 }
 
 #[test]
@@ -63,37 +57,21 @@ fn table_maximum_over_the_limit_is_rejected() {
     let over = MAX_TABLE_ELEMENTS + 1;
     assert_rejected(
         &with_table(&format!("(table 1 {over} funcref)")),
-        "table maximum exceeds the allowed limit",
+        "table maximum over limit",
     );
     assert_rejected(
         &with_table("(table 1 0xffffffff funcref)"),
-        "table maximum exceeds the allowed limit",
+        "table maximum over limit",
     );
 }
 
 #[test]
 fn table_minimum_over_its_maximum_is_rejected() {
-    let wat = with_table("(table 2 1 funcref)");
-    // the validator refuses it too: without `centralized_errors` (legacy) it runs first
-    assert_rejected(&wat, "size minimum must not be greater than maximum");
-
-    let mut executor = WasmerExecutor::new(Box::new(VMHooksLegacyDefault));
-    executor
-        .set_instance_config(InstanceConfig {
-            centralized_errors: true,
-            ..InstanceConfig::default()
-        })
-        .unwrap();
-    let options = CompilationOptionsLegacy {
-        gas_limit: 1_000_000,
-        opcode_trace: false,
-    };
-    let err = executor
-        .new_instance(&wat::parse_bytes(wat.as_bytes()).unwrap(), &options)
-        .err()
-        .unwrap()
-        .legacy_message();
-    assert_eq!(err, "table minimum exceeds its maximum");
+    // the validator refuses it too, but the prepass runs first
+    assert_rejected(
+        &with_table("(table 2 1 funcref)"),
+        "table minimum over maximum",
+    );
 }
 
 #[test]
@@ -104,7 +82,7 @@ fn externref_table_is_rejected() {
   (memory 1)
   (export "memory" (memory 0))
   (export "init" (func $init)))"#;
-    assert_rejected(wat, "table element type must be funcref");
+    assert_rejected(wat, "invalid table element type");
 }
 
 #[test]
@@ -121,7 +99,7 @@ fn table_count_is_capped() {
         )
     };
     compile(&tables(MAX_TABLES)).unwrap();
-    assert_rejected(&tables(MAX_TABLES + 1), "multiple tables");
+    assert_refused_by_validator(&tables(MAX_TABLES + 1), "multiple tables");
 }
 
 #[test]
@@ -141,7 +119,7 @@ fn element_segment_items_are_capped() {
         )
     };
     compile(&segment(MAX_ELEMENT_SEGMENT_ITEMS)).unwrap();
-    assert_rejected(
+    assert_refused_by_validator(
         &segment(MAX_ELEMENT_SEGMENT_ITEMS + 1),
         "num_elements is out of bounds",
     );

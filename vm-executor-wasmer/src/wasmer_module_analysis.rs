@@ -10,9 +10,6 @@ use crate::wasmer_stack_frames::{FrameTableBuilderAdapter, weigh_module};
 /// The prepass of the executor alone: the opcode whitelist, the start function, the reference types
 /// in signatures, and the frame weights when the stack model of the config is on. `Ok` when the
 /// module passes.
-///
-/// Binary modules only: unlike instance creation, it does not assemble WebAssembly text when
-/// `disallow_text_format` is off (the caller does, if it needs to).
 pub fn run_prepass(
     wasm: &[u8],
     instance_config: &InstanceConfig,

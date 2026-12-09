@@ -218,11 +218,8 @@ impl ExperimentalInstance {
 
         trace!("Compiling module ...");
         let module = Module::new(&store, wasm_bytes).map_err(|err| {
-            if instance_config.centralized_errors {
-                InstanceCreationError::CompilationFailed
-            } else {
-                InstanceCreationError::Compilation(ForeignMessage::new(err))
-            }
+            trace!("Compilation failed ({err}), rejecting");
+            InstanceCreationError::CompilationFailed
         })?;
 
         Ok(Self::try_from_module(

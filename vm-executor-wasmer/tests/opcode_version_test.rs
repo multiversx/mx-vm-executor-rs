@@ -2,7 +2,6 @@
 //! The other reference-type opcodes (`RefNull`, `RefIsNull`, `TypedSelect`), the tail-call and the
 //! legacy exception handling ones are in neither whitelist: they never occurred on chain.
 
-use multiversx_chain_vm_executor::CodedError;
 use multiversx_chain_vm_executor::{
     CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, OpcodeVersion, VMHooksLegacyDefault,
 };
@@ -44,7 +43,10 @@ fn refused_by_every_version() -> Vec<(&'static str, String)> {
         ("RefNull", module_wat("(drop (ref.null func))", "")),
         (
             "RefIsNull",
-            module_wat("(local funcref) (drop (ref.is_null (local.get 0)))", ""),
+            module_wat(
+                "(drop (ref.is_null (ref.func $init)))",
+                "(elem declare func $init)",
+            ),
         ),
     ]
 }
@@ -70,7 +72,7 @@ fn compile(executor: &WasmerExecutor, wat: &str) -> Result<(), String> {
     executor
         .new_instance(&wasm_bytes, &COMPILATION_OPTIONS)
         .map(|_| ())
-        .map_err(|err| err.legacy_message())
+        .map_err(|err| err.to_string())
 }
 
 #[test]
@@ -82,10 +84,9 @@ fn v1_0_accepts_ref_func() {
 #[test]
 fn v1_1_rejects_ref_func() {
     let err = compile(&new_executor(OpcodeVersion::V1_1), &ref_func_module())
-        .err()
-        .expect("RefFunc accepted by V1_1");
+        .expect_err("RefFunc accepted by V1_1");
     assert!(
-        err.contains("Unsupported operator"),
+        err.contains("opcode not allowed"),
         "unexpected error {err:?}"
     );
 }
@@ -99,7 +100,7 @@ fn other_reference_type_opcodes_are_rejected_under_every_version() {
                 .err()
                 .unwrap_or_else(|| panic!("{opcode} accepted by {version:?}"));
             assert!(
-                err.contains("Unsupported operator"),
+                err.contains("opcode not allowed"),
                 "{opcode} under {version:?}: unexpected error {err:?}"
             );
         }
@@ -123,38 +124,16 @@ fn tail_call_modules() -> Vec<(&'static str, String)> {
 
 #[test]
 fn tail_calls_are_rejected_under_every_version() {
-    // no version has a tail call opcode, so under `centralized_errors` the whitelist of the
-    // prepass, which runs first, refuses them; otherwise the validator does, where tail calls are
-    // not enabled
-    for (version, centralized_errors, expected) in [
-        (
-            OpcodeVersion::V1_0,
-            false,
-            "tail calls support is not enabled",
-        ),
-        (OpcodeVersion::V1_0, true, "Unsupported operator"),
-        (
-            OpcodeVersion::V1_1,
-            false,
-            "tail calls support is not enabled",
-        ),
-        (OpcodeVersion::V1_1, true, "Unsupported operator"),
-    ] {
-        let mut executor = WasmerExecutor::new(Box::new(VMHooksLegacyDefault));
-        executor
-            .set_instance_config(InstanceConfig {
-                opcode_version: version,
-                centralized_errors,
-                ..InstanceConfig::default()
-            })
-            .unwrap();
+    // no version has a tail call opcode: the whitelist of the prepass refuses them
+    for version in [OpcodeVersion::V1_0, OpcodeVersion::V1_1] {
+        let executor = new_executor(version);
         for (opcode, wat) in tail_call_modules() {
             let err = compile(&executor, &wat)
                 .err()
                 .unwrap_or_else(|| panic!("{opcode} accepted by {version:?}"));
             assert!(
-                err.contains(expected),
-                "{opcode} under {version:?}, centralized_errors {centralized_errors}: unexpected error {err:?}"
+                err.contains("opcode not allowed"),
+                "{opcode} under {version:?}: unexpected error {err:?}"
             );
         }
     }
@@ -193,9 +172,9 @@ fn cache_from_before_opcode_version_change_is_rejected() {
         .new_instance_from_cache(&cache_bytes, &COMPILATION_OPTIONS)
         .err()
         .expect("an artifact compiled under V1_0 must not load under V1_1")
-        .legacy_message();
+        .to_string();
     assert!(
-        err.contains("different instance config"),
+        err.contains("cache config mismatch"),
         "unexpected error {err:?}"
     );
 }

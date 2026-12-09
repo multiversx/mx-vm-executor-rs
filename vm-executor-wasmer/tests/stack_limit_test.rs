@@ -6,7 +6,6 @@
 //! The expected frame counts below follow from the weights of stack model V1_0: a function with
 //! no params weighs `80 + 8 * locals + 16 * max operand height`, and the weight budget is 262144.
 
-use multiversx_chain_vm_executor::CodedError;
 use multiversx_chain_vm_executor::{
     BreakpointValueLegacy, CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig,
     InstanceLegacy, OperatorCostTable, StackModelVersion, VMHooksLegacyDefault,
@@ -61,7 +60,7 @@ fn new_instance(wat: &str, version: StackModelVersion) -> Result<Box<dyn Instanc
     let wasm = wat2wasm(wat.as_bytes()).unwrap();
     executor
         .new_instance(&wasm, &options())
-        .map_err(|e| e.legacy_message())
+        .map_err(|e| e.to_string())
 }
 
 fn depth_in_memory(instance: &dyn InstanceLegacy) -> u32 {

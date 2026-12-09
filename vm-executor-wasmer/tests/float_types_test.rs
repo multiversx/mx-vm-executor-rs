@@ -1,9 +1,8 @@
-//! With `value_type_whitelist`, `f32` and `f64` are refused everywhere a value type can be
+//! `f32` and `f64` are refused everywhere a value type can be
 //! declared. The float opcodes are not on the whitelist, so a declared float is never used.
 
-use multiversx_chain_vm_executor::CodedError;
 use multiversx_chain_vm_executor::{
-    CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, VMHooksLegacyDefault,
+    CompilationOptionsLegacy, ExecutorLegacy, VMHooksLegacyDefault,
 };
 use multiversx_chain_vm_executor_wasmer::WasmerExecutor;
 use wat::parse_bytes as wat2wasm;
@@ -13,7 +12,7 @@ const COMPILATION_OPTIONS: CompilationOptionsLegacy = CompilationOptionsLegacy {
     opcode_trace: false,
 };
 
-const FLOAT_NOT_ALLOWED: &str = "float types are not allowed";
+const FLOAT_NOT_ALLOWED: &str = "value type not allowed (float)";
 
 fn module(extra: &str) -> String {
     format!(
@@ -26,19 +25,13 @@ fn module(extra: &str) -> String {
     )
 }
 
-fn compile(wat: &str, value_type_whitelist: bool) -> Result<(), String> {
-    let mut executor = WasmerExecutor::new(Box::new(VMHooksLegacyDefault));
-    executor
-        .set_instance_config(InstanceConfig {
-            value_type_whitelist,
-            ..InstanceConfig::default()
-        })
-        .unwrap();
+fn compile(wat: &str) -> Result<(), String> {
+    let executor = WasmerExecutor::new(Box::new(VMHooksLegacyDefault));
     let bytes = wat2wasm(wat.as_bytes()).unwrap();
     executor
         .new_instance(&bytes, &COMPILATION_OPTIONS)
         .map(|_| ())
-        .map_err(|err| err.legacy_message())
+        .map_err(|err| err.to_string())
 }
 
 /// Every place where a float can be declared, as a module with that single occurrence, for each
@@ -102,11 +95,10 @@ fn occurrences(ty: &str) -> Vec<(String, String)> {
 }
 
 #[test]
-fn each_float_occurrence_is_rejected_when_disallowed() {
+fn each_float_occurrence_is_rejected() {
     for ty in ["f32", "f64"] {
         for (name, extra) in occurrences(ty) {
-            let err =
-                compile(&module(&extra), true).expect_err(&format!("{name}: must be rejected"));
+            let err = compile(&module(&extra)).expect_err(&format!("{name}: must be rejected"));
             assert!(
                 err.contains(FLOAT_NOT_ALLOWED),
                 "{name}: unexpected error {err:?}"
@@ -116,19 +108,6 @@ fn each_float_occurrence_is_rejected_when_disallowed() {
 }
 
 #[test]
-fn float_declarations_are_accepted_when_not_disallowed() {
-    // the behavior before the flag: declared, never computed with
-    for extra in [
-        "(type (func (param f32 f64) (result f64)))",
-        "(func (param f32) (result f64) unreachable)",
-        "(func (local f32 f64))",
-        "(global f64 (f64.const 0))",
-    ] {
-        compile(&module(extra), false).unwrap_or_else(|err| panic!("{extra}: {err}"));
-    }
-}
-
-#[test]
 fn plain_module_still_compiles() {
-    compile(&module("(global (mut i64) (i64.const 1))"), true).unwrap();
+    compile(&module("(global (mut i64) (i64.const 1))")).unwrap();
 }

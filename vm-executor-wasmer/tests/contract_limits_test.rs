@@ -9,8 +9,10 @@
 
 mod common;
 
-use common::{assert_rejected, compile_under_every_opcode_version as compile};
-use multiversx_chain_vm_executor::CodedError;
+use common::{
+    COMPILATION_FAILED, assert_refused_by_validator, assert_rejected,
+    compile_under_every_opcode_version as compile, validator_error,
+};
 use multiversx_chain_vm_executor::{
     CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, MAX_BR_TABLE_TARGETS,
     MAX_DATA_SEGMENTS, MAX_FUNCTION_LOCALS, MAX_FUNCTION_NAME_LENGTH, MAX_FUNCTION_PARAMS,
@@ -42,7 +44,7 @@ fn repeat(item: &str, n: u32) -> String {
 fn function_count_is_capped() {
     // `$init` is one of them
     compile(&contract(&repeat("(func)", MAX_FUNCTIONS - 1))).unwrap();
-    assert_rejected(
+    assert_refused_by_validator(
         &contract(&repeat("(func)", MAX_FUNCTIONS)),
         "funcs count is out of bounds",
     );
@@ -55,7 +57,7 @@ fn imported_and_defined_functions_count_together() {
         format!("{}{}", repeat(import, imports), repeat("(func)", defined))
     };
     compile(&contract(&items(1, MAX_FUNCTIONS - 2))).unwrap();
-    assert_rejected(
+    assert_refused_by_validator(
         &contract(&items(1, MAX_FUNCTIONS - 1)),
         "funcs count is out of bounds",
     );
@@ -65,7 +67,7 @@ fn imported_and_defined_functions_count_together() {
 fn type_count_is_capped() {
     // explicit type definitions are not merged; `$init` reuses the first one
     compile(&contract(&repeat("(type (func))", MAX_TYPES))).unwrap();
-    assert_rejected(
+    assert_refused_by_validator(
         &contract(&repeat("(type (func))", MAX_TYPES + 1)),
         "types count is out of bounds",
     );
@@ -109,7 +111,7 @@ fn compile_metered(wat: &str) -> Result<(), String> {
     executor
         .new_instance(&wasm, &options)
         .map(|_| ())
-        .map_err(|e| e.legacy_message())
+        .map_err(|e| e.to_string())
 }
 
 fn with_function(signature: &str, body: &str) -> String {
@@ -141,11 +143,9 @@ fn multiple_results_are_rejected() {
     assert_eq!(MAX_FUNCTION_RESULTS, 1);
     compile_metered(&with_function("(result i32)", "(i32.const 0)"))
         .expect("one result is accepted");
-    let err = compile_metered(&with_function(
-        "(result i32 i32)",
-        "(i32.const 0) (i32.const 0)",
-    ))
-    .unwrap_err();
+    let wat = with_function("(result i32 i32)", "(i32.const 0) (i32.const 0)");
+    assert_eq!(compile_metered(&wat).unwrap_err(), COMPILATION_FAILED);
+    let err = validator_error(&wat);
     assert!(err.contains("returns multiple values"), "{err}");
 }
 
@@ -156,7 +156,9 @@ fn locals_at_the_limit_are_accepted() {
 
 #[test]
 fn locals_over_the_limit_are_rejected() {
-    let err = compile_metered(&locals_wat(MAX_LOCALS + 1)).unwrap_err();
+    let wat = locals_wat(MAX_LOCALS + 1);
+    assert_eq!(compile_metered(&wat).unwrap_err(), COMPILATION_FAILED);
+    let err = validator_error(&wat);
     assert!(err.to_lowercase().contains("locals"), "{err}");
 }
 
@@ -188,7 +190,9 @@ fn params_count_toward_the_locals_limit() {
         )
     };
     compile_metered(&wat(MAX_LOCALS - MAX_PARAMS)).expect("params + locals == max");
-    let err = compile_metered(&wat(MAX_LOCALS - MAX_PARAMS + 1)).unwrap_err();
+    let over = wat(MAX_LOCALS - MAX_PARAMS + 1);
+    assert_eq!(compile_metered(&over).unwrap_err(), COMPILATION_FAILED);
+    let err = validator_error(&over);
     assert!(err.to_lowercase().contains("locals"), "{err}");
 }
 
@@ -198,7 +202,7 @@ fn params_count_toward_the_locals_limit() {
 fn global_count_is_capped() {
     let global = "(global i32 (i32.const 0))";
     compile(&contract(&repeat(global, MAX_GLOBALS))).unwrap();
-    assert_rejected(
+    assert_refused_by_validator(
         &contract(&repeat(global, MAX_GLOBALS + 1)),
         "globals count is out of bounds",
     );
@@ -208,7 +212,7 @@ fn global_count_is_capped() {
 fn data_segment_count_is_capped() {
     let segment = r#"(data (i32.const 0) "")"#;
     compile(&contract(&repeat(segment, MAX_DATA_SEGMENTS))).unwrap();
-    assert_rejected(
+    assert_refused_by_validator(
         &contract(&repeat(segment, MAX_DATA_SEGMENTS + 1)),
         "segments count is out of bounds",
     );
@@ -232,7 +236,7 @@ fn name_length_is_capped() {
         )
     };
     compile(&global_export(MAX_NAME_BYTES)).unwrap();
-    assert_rejected(
+    assert_refused_by_validator(
         &global_export(MAX_NAME_BYTES + 1),
         "string size out of bounds",
     );
@@ -249,10 +253,7 @@ fn name_length_is_capped() {
         )
     };
     compile(&endpoint(MAX_FUNCTION_NAME_LENGTH - 1)).unwrap();
-    assert_rejected(
-        &endpoint(MAX_FUNCTION_NAME_LENGTH),
-        "invalid function (invalid name)",
-    );
+    assert_rejected(&endpoint(MAX_FUNCTION_NAME_LENGTH), "invalid export name");
 }
 
 /// Known gap: exports are not limited by count (the fork's `MAX_WASM_EXPORTS` only applies to

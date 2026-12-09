@@ -297,19 +297,12 @@ mod tests {
             )
         }
     }
-    use multiversx_chain_vm_executor::{ExecutorLegacy, InstanceConfig, VMHooksLegacyDefault};
+    use multiversx_chain_vm_executor::VMHooksLegacyDefault;
     use multiversx_chain_vm_executor_wasmer::WasmerExecutor;
 
-    fn executor(centralized_errors: bool) -> CapiExecutor {
-        let mut executor = WasmerExecutor::new(Box::new(VMHooksLegacyDefault));
-        executor
-            .set_instance_config(InstanceConfig {
-                centralized_errors,
-                ..InstanceConfig::default()
-            })
-            .unwrap();
+    fn executor() -> CapiExecutor {
         CapiExecutor {
-            content: Box::new(executor),
+            content: Box::new(WasmerExecutor::new(Box::new(VMHooksLegacyDefault))),
         }
     }
 
@@ -323,7 +316,7 @@ mod tests {
     /// still refused by the C API.
     #[test]
     fn empty_code_may_come_without_a_pointer() {
-        let mut executor = executor(true);
+        let mut executor = executor();
         let executor_ptr = &mut executor as *mut CapiExecutor as *mut vm_exec_executor_t;
         let mut instance_ptr: *mut vm_exec_instance_t = std::ptr::null_mut();
         let mut error = new_error();
@@ -349,7 +342,10 @@ mod tests {
             short_message(&error),
             "could not create wasmer instance: empty code"
         );
-        assert_eq!(get_last_error_string(), "contract code is empty");
+        assert_eq!(
+            get_last_error_string(),
+            "could not create wasmer instance: empty code"
+        );
 
         // the same for the cache: an empty cached module has no header
         let result = unsafe {

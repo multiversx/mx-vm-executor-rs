@@ -4,11 +4,9 @@
 //! the error. On failure, it writes the error in two places:
 //!
 //! * its short message (`CodedError::short_message`), in the [`vm_exec_error_t`] that the caller
-//!   passes as the last argument: for the VM with `InstanceConfig::centralized_errors`;
-//! * its legacy message (`CodedError::legacy_message`), as the last error of the thread
-//!   (`vm_exec_last_error_message`): for the VM without it.
-//!
-//! The host reads one or the other. The last error is meant to go away with the flag.
+//!   passes as the last argument: for the VM, which may pass it on to contracts;
+//! * its long message (the `Display` of the error, with the details), as the last error of the
+//!   thread (`vm_exec_last_error_message`): for logs.
 
 use libc::{c_char, c_int};
 use meta::capi_safe_unwind;
@@ -52,9 +50,9 @@ fn write_short_message(error: *mut vm_exec_error_t, short_message: &str) {
     error.short_message[end] = 0;
 }
 
-/// Writes an error in both places: the short message in `error`, the legacy one as the last error.
-fn write_error(error: *mut vm_exec_error_t, legacy_message: String, short_message: &str) {
-    with_service(|service| service.update_last_error_str(legacy_message));
+/// Writes an error in both places: the short message in `error`, the long one as the last error.
+fn write_error(error: *mut vm_exec_error_t, long_message: String, short_message: &str) {
+    with_service(|service| service.update_last_error_str(long_message));
     write_short_message(error, short_message);
 }
 
@@ -63,11 +61,7 @@ pub(crate) fn report_error(
     error: *mut vm_exec_error_t,
     coded: impl CodedError,
 ) -> vm_exec_result_t {
-    write_error(
-        error,
-        coded.legacy_message(),
-        &coded.short_message().to_string(),
-    );
+    write_error(error, coded.to_string(), &coded.short_message().to_string());
     coded.code().as_u32()
 }
 
@@ -130,7 +124,9 @@ pub(crate) fn get_last_error_string() -> String {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use multiversx_chain_vm_executor::{InstanceCreationError, MAX_SHORT_MESSAGE_LEN};
+    use multiversx_chain_vm_executor::{
+        ForeignMessage, InstanceCreationError, MAX_SHORT_MESSAGE_LEN,
+    };
     use std::ffi::CStr;
 
     pub(crate) fn new_error() -> vm_exec_error_t {
@@ -153,18 +149,22 @@ pub(crate) mod tests {
         assert!(PANIC_SHORT_MESSAGE.len() <= MAX_SHORT_MESSAGE_LEN);
     }
 
-    /// Both places get the error: the short message in the struct, the legacy one as the last
-    /// error.
+    /// Both places get the error: the short message in the struct, the long one, with the
+    /// details, as the last error.
     #[test]
     fn both_messages_are_reported() {
         let mut error = new_error();
-        let code = report_error(&mut error, InstanceCreationError::EmptyCode);
-        assert_eq!(code, 201);
+        let malformed = InstanceCreationError::Malformed(ForeignMessage::new("unexpected end"));
+        let code = report_error(&mut error, malformed);
+        assert_eq!(code, 204);
         assert_eq!(
             short_message(&error),
-            "could not create wasmer instance: empty code"
+            "could not create wasmer instance: malformed code"
         );
-        assert_eq!(get_last_error_string(), "contract code is empty");
+        assert_eq!(
+            get_last_error_string(),
+            "could not create wasmer instance: malformed code: unexpected end"
+        );
     }
 
     #[test]

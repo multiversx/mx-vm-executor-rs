@@ -4,17 +4,12 @@
 //! It reads the module with the wasmparser that the compiler uses, once, and does all of this:
 //!
 //! * the **binary format**: the bytes must start with the wasm magic and version 1. Anything
-//!   else is refused before it is parsed. WebAssembly text never gets here: [`binary_module`]
-//!   runs first, and either refuses it (`InstanceConfig::disallow_text_format`) or assembles it,
-//!   as Wasmer's `Module::new` used to. The compiler is called with `Module::from_binary` on the
-//!   same bytes, which never converts anything, so the bytes compiled are always the bytes
-//!   checked here.
+//!   else, WebAssembly text included, is refused before it is parsed ([`check_binary_header`]).
+//!   The compiler is called with `Module::from_binary` on the same bytes, which never converts
+//!   anything, so the bytes compiled are always the bytes checked here.
 //! * **fail closed**: every section and entry that the checks below read must parse. Bytes that
 //!   cannot be parsed are refused here ("malformed contract code: ..."), never left to a later
-//!   stage, so that no check is skipped because the parser stopped early. Without
-//!   `InstanceConfig::centralized_errors` (the legacy behaviour), the validator of the compiler has
-//!   already read the whole module, with the same parser, and refused what it cannot parse, with
-//!   its own error: the prepass then only sees modules that parse.
+//!   stage, so that no check is skipped because the parser stopped early.
 //! * the **opcode whitelist**: every operator of every function body must have a cost in the
 //!   opcode version of the instance config. The metering middleware applies the same rule while
 //!   compiling, but by then the validator has already run, so the error depended on the
@@ -22,11 +17,9 @@
 //!   started to generate code, where some inputs panic. Checking first gives one error for every
 //!   forbidden opcode, whatever the compiler thinks of it, and keeps such opcodes away from
 //!   Singlepass. The error is the same one that the middleware raises.
-//! * the **start function** (section id 8), when `InstanceConfig::disallow_start_function` is
-//!   set. The engine runs it as part of instantiation, so it must never get that far. Found
-//!   here, it also saves compiling a module that is refused anyway.
-//! * the **value types**, when `InstanceConfig::value_type_whitelist` is set: only `i32` and
-//!   `i64`, wherever a value type can appear (function and import signatures, globals, locals,
+//! * the **start function** (section id 8). The engine runs it as part of instantiation, so it
+//!   must never get that far. Found here, it also saves compiling a module that is refused anyway.
+//! * the **value types**: only `i32` and `i64`, wherever a value type can appear (function and import signatures, globals, locals,
 //!   block results and typed `select`), and a block has no result or one of these, never a
 //!   function type (multi-value). Everything else is refused, including types that a later
 //!   wasmparser adds. One error, `ValueTypeNotAllowed`, whose kind tells which (a float, `v128`,
@@ -34,11 +27,10 @@
 //!   expose the compiler to code it does not handle: Singlepass panics on reference-typed
 //!   signatures (wasmer #5309) and on some `v128` declarations (an unused `v128` signature
 //!   compiles on x86_64 but panics on arm64). SIMD is also turned off in the features of the
-//!   engine, with the same flag.
-//! * **imports other than functions** (table, memory, global), when
-//!   `InstanceConfig::disallow_non_function_imports` is set. The import object only provides
-//!   functions, so instantiation refuses them anyway ("unknown import"), which is what happens
-//!   without the flag; this makes the rule explicit and refuses them before compiling.
+//!   engine.
+//! * **imports other than functions** (table, memory, global). The import object only provides
+//!   functions, so instantiation would refuse them anyway ("unknown import"); this makes the rule
+//!   explicit and refuses them before compiling.
 //! * **table declarations**: always. The element type must be `funcref`, and a maximum must be
 //!   declared, no smaller than the minimum and at most [`MAX_TABLE_ELEMENTS`]. The validator of the
 //!   wasmparser fork already caps the number of tables (1) and the minimum (10_000); the maximum
@@ -46,10 +38,9 @@
 //!   of the Go VM validator (`verifyTableSection`, `verifyImportSection`), which applies them on
 //!   deploy and upgrade only.
 //! * **memory declarations**: always. At most one memory, whose minimum is not over its maximum.
-//!   The validator refuses both too (multi-memory is off), so without
-//!   `InstanceConfig::centralized_errors`, where it runs first, these checks are never reached;
-//!   with it, the prepass gives them errors of their own instead of the fixed error of a failed
-//!   compilation. Two memories get the error of the same check on the instance
+//!   The validator refuses both too (multi-memory is off), but it runs later: the prepass gives
+//!   them errors of their own instead of the fixed error of a failed compilation. Two memories
+//!   get the error of the same check on the instance
 //!   (`InstanceSetupError::MultipleMemories`), found earlier.
 //!
 //! * the **function limits** of the stack model (`FunctionLimits`), when the stack model is on:
@@ -88,7 +79,6 @@ use crate::executor_interface::{
 use crate::wasmer_stack_frames::FrameTableBuilderAdapter;
 use crate::{executor_interface::OperatorCost, get_operator_cost};
 use log::trace;
-use std::borrow::Cow;
 use wasmparser::{
     ImportSectionEntryType, MemoryType, Operator, Parser, Payload, TableType, Type, TypeDef,
     TypeOrFuncType,
@@ -97,16 +87,10 @@ use wasmparser::{
 /// The magic (`\0asm`) and the version (1) that every binary module starts with.
 const WASM_BINARY_HEADER: [u8; 8] = *b"\0asm\x01\0\0\0";
 
-/// Checks a value type found in a signature, a global, a local or a typed select: with
-/// `value_type_whitelist`, only `i32` and `i64`. A whitelist: whatever is not listed is refused,
-/// including the types that a later wasmparser adds.
-fn check_value_type(
-    ty: &Type,
-    instance_config: &InstanceConfig,
-) -> Result<(), InstanceCreationError> {
-    if !instance_config.value_type_whitelist {
-        return Ok(());
-    }
+/// Checks a value type found in a signature, a global, a local or a typed select: only `i32` and
+/// `i64`. A whitelist: whatever is not listed is refused, including the types that a later
+/// wasmparser adds.
+fn check_value_type(ty: &Type) -> Result<(), InstanceCreationError> {
     let kind = match ty {
         Type::I32 | Type::I64 => return Ok(()),
         Type::F32 | Type::F64 => ValueTypeKind::Float,
@@ -126,19 +110,15 @@ fn reject_value_type(kind: ValueTypeKind, ty: &str) -> InstanceCreationError {
 }
 
 /// Checks the type of a block, a loop or an if: no result, or one value type that
-/// `check_value_type` accepts. A function type (multi-value) is refused with
-/// `value_type_whitelist`.
-fn check_block_type(
-    ty: &TypeOrFuncType,
-    instance_config: &InstanceConfig,
-) -> Result<(), InstanceCreationError> {
+/// `check_value_type` accepts. A function type (multi-value) is refused.
+fn check_block_type(ty: &TypeOrFuncType) -> Result<(), InstanceCreationError> {
     match ty {
         TypeOrFuncType::Type(Type::EmptyBlockType) => Ok(()),
-        TypeOrFuncType::Type(ty) => check_value_type(ty, instance_config),
-        TypeOrFuncType::FuncType(index) if instance_config.value_type_whitelist => Err(
-            reject_value_type(ValueTypeKind::MultiValueBlock, &format!("type {index}")),
-        ),
-        TypeOrFuncType::FuncType(_) => Ok(()),
+        TypeOrFuncType::Type(ty) => check_value_type(ty),
+        TypeOrFuncType::FuncType(index) => Err(reject_value_type(
+            ValueTypeKind::MultiValueBlock,
+            &format!("type {index}"),
+        )),
     }
 }
 
@@ -233,27 +213,13 @@ fn reject_memory_grow() -> InstanceCreationError {
     InstanceCreationError::MemoryGrowLimitExceeded
 }
 
-/// The binary module that the prepass checks and the compiler compiles.
-///
-/// With `disallow_text_format`, bytes that do not start with the wasm magic and version 1 are
-/// refused. Without it (the legacy behaviour), what does not start with the wasm magic is
-/// assembled as WebAssembly text, exactly as Wasmer's `Module::new` did with its `wat` feature
-/// (same function, same error), and the result is what gets checked and compiled; binary input
-/// is returned as it is.
-pub(crate) fn binary_module<'a>(
-    wasm_bytes: &'a [u8],
-    instance_config: &InstanceConfig,
-) -> Result<Cow<'a, [u8]>, InstanceCreationError> {
-    if instance_config.disallow_text_format {
-        if !wasm_bytes.starts_with(&WASM_BINARY_HEADER) {
-            return Err(reject_not_binary());
-        }
-        return Ok(Cow::Borrowed(wasm_bytes));
+/// Refuses bytes that do not start with the wasm magic and version 1: only binary modules are
+/// accepted, never WebAssembly text.
+pub(crate) fn check_binary_header(wasm_bytes: &[u8]) -> Result<(), InstanceCreationError> {
+    if !wasm_bytes.starts_with(&WASM_BINARY_HEADER) {
+        return Err(reject_not_binary());
     }
-    wat::parse_bytes(wasm_bytes).map_err(|e| {
-        trace!("Smart contract is neither binary nor valid text ({e}), rejecting");
-        InstanceCreationError::WatConversion(ForeignMessage::new(e))
-    })
+    Ok(())
 }
 
 /// Reads the next item of a section, or refuses the module.
@@ -266,11 +232,8 @@ pub(crate) fn prepass_module(
     wasm_bytes: &[u8],
     instance_config: &InstanceConfig,
 ) -> Result<PrepassResult, InstanceCreationError> {
-    // Binary modules only (text has been refused or assembled by `binary_module`): anything else
-    // is refused here, before the parser.
-    if !wasm_bytes.starts_with(&WASM_BINARY_HEADER) {
-        return Err(reject_not_binary());
-    }
+    // Binary modules only: anything else is refused here, before the parser.
+    check_binary_header(wasm_bytes)?;
 
     // `None` when the stack model is disabled, or after a failure
     let mut frame_weights = FrameTableBuilderAdapter::new(instance_config.stack_model_version);
@@ -279,14 +242,14 @@ pub(crate) fn prepass_module(
 
     for payload in Parser::new(0).parse_all(wasm_bytes) {
         match read_or_reject(payload)? {
-            Payload::StartSection { .. } if instance_config.disallow_start_function => {
+            Payload::StartSection { .. } => {
                 return Err(reject_start_function());
             }
             Payload::TypeSection(mut reader) => {
                 for _ in 0..reader.get_count() {
                     if let TypeDef::Func(func_type) = read_or_reject(reader.read())? {
                         for ty in func_type.params.iter().chain(func_type.returns.iter()) {
-                            check_value_type(ty, instance_config)?;
+                            check_value_type(ty)?;
                         }
                         if let Some(weights) = frame_weights.as_mut() {
                             weights.add_type(func_type.params.len(), func_type.returns.len());
@@ -303,8 +266,6 @@ pub(crate) fn prepass_module(
                                 weights.add_imported_function(type_index);
                             }
                         }
-                        // left to instantiation, which refuses it (no function index is added)
-                        _ if !instance_config.disallow_non_function_imports => {}
                         ImportSectionEntryType::Table(_) => {
                             return Err(reject_non_function_import("table"));
                         }
@@ -321,7 +282,7 @@ pub(crate) fn prepass_module(
             Payload::GlobalSection(mut reader) => {
                 for _ in 0..reader.get_count() {
                     let global = read_or_reject(reader.read())?;
-                    check_value_type(&global.ty.content_type, instance_config)?;
+                    check_value_type(&global.ty.content_type)?;
                 }
             }
             Payload::MemorySection(mut reader) => {
@@ -352,16 +313,16 @@ pub(crate) fn prepass_module(
                 let mut locals = read_or_reject(body.get_locals_reader())?;
                 for _ in 0..locals.get_count() {
                     let (_, ty) = read_or_reject(locals.read())?;
-                    check_value_type(&ty, instance_config)?;
+                    check_value_type(&ty)?;
                 }
                 let mut operators = read_or_reject(body.get_operators_reader())?;
                 while !operators.eof() {
                     let operator = read_or_reject(operators.read())?;
                     match &operator {
                         Operator::Block { ty } | Operator::Loop { ty } | Operator::If { ty } => {
-                            check_block_type(ty, instance_config)?;
+                            check_block_type(ty)?;
                         }
-                        Operator::TypedSelect { ty } => check_value_type(ty, instance_config)?,
+                        Operator::TypedSelect { ty } => check_value_type(ty)?,
                         _ => {}
                     }
                     if matches!(

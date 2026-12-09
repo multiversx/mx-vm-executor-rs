@@ -12,14 +12,13 @@
 //!
 //! Every error has a numeric code ([`CodedError`]), which the C API returns: see `error_code`.
 //!
-//! The VM can put the text of these errors in consensus-visible output (a return message, a log),
-//! so the text is part of the specification: every variant documents its exact message, and the
-//! messages must not change without a flag on the VM side. The full list is in `error/README.md`.
+//! Every error has a short message, fixed by its code, which the VM can put in consensus-visible
+//! output (a return message, a log), and a long message, its `Display`, for tooling and logs only,
+//! with the details: see `error_code`. The full list is in `error/README.md`.
 //!
-//! Most variants are closed: their text is a fixed string, or a fixed string with numbers. A few
-//! carry text that this crate does not control, in a [`ForeignMessage`]. These are the "open"
-//! errors. Each says where its text comes from and what can make it differ between two nodes that
-//! run the same transaction.
+//! Some details are text that this crate does not control (from Wasmer, wasmparser, the host or
+//! the contract): they are kept apart, in a [`ForeignMessage`], and never reach the short
+//! message.
 
 mod error_code;
 mod executor_init_error;
@@ -33,12 +32,12 @@ mod instance_runtime_error;
 mod instance_setup_error;
 mod memory_error;
 
+use error_code::write_long;
 pub use error_code::{
     CodedError, ErrorCode, MAX_SHORT_MESSAGE_LEN, PREFIX_EXECUTOR_INIT, PREFIX_INSTANCE_CACHE,
     PREFIX_INSTANCE_CREATION, PREFIX_INSTANCE_FROM_CACHE, PREFIX_INSTANCE_RESET,
     PREFIX_INSTANCE_RUNTIME, ShortMessage,
 };
-use error_code::{format_with, write_long};
 pub use executor_init_error::ExecutorInitError;
 pub use foreign_message::ForeignMessage;
 pub use global_access_error::GlobalAccessError;

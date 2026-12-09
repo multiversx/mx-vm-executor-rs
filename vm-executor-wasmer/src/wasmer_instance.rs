@@ -7,7 +7,7 @@ use crate::executor_interface::{
 };
 use crate::wasmer_export_rules::check_exported_function_names;
 use crate::wasmer_helpers::export_error;
-use crate::wasmer_module_prepass::{StackLimitPlan, binary_module, prepass_module};
+use crate::wasmer_module_prepass::{StackLimitPlan, check_binary_header, prepass_module};
 use crate::wasmer_opcode_trace::OpcodeTracer;
 use crate::wasmer_protected_globals::ProtectedGlobals;
 use crate::wasmer_stack_limit::{StackLimit, reset_stack_counters};
@@ -41,16 +41,14 @@ pub struct WasmerInstance {
     executor_instance_config: Arc<Mutex<InstanceConfig>>,
 }
 
-/// The features of the engine: the defaults of Singlepass (which has no multi-value), minus SIMD when `value_type_whitelist` is set.
+/// The features of the engine: the defaults of Singlepass (which has no multi-value), minus SIMD.
 /// Setting features replaces those defaults, so they are rebuilt here instead of using
 /// `Features::default()`. The prepass already refuses `v128` everywhere, this makes the
 /// validator refuse the SIMD opcodes as well.
-fn engine_features(config: &InstanceConfig) -> Features {
+fn engine_features() -> Features {
     let mut features = Features::default();
     features.multi_value(false);
-    if config.value_type_whitelist {
-        features.simd(false);
-    }
+    features.simd(false);
     features
 }
 
@@ -66,19 +64,14 @@ impl WasmerInstance {
         // reject, so this must run before compilation.
         // The same pass computes the frame weights when the stack model is on.
         let config = snapshot_instance_config(&instance_config)?;
-        // Empty code is refused first: no check below has anything to say about it. Without
-        // `centralized_errors`, the host refuses it before calling the executor.
-        if config.centralized_errors && wasm_bytes.is_empty() {
+        // Empty code is refused first: no check below has anything to say about it.
+        if wasm_bytes.is_empty() {
             trace!("Smart contract code is empty, rejecting");
             return Err(InstanceCreationError::EmptyCode);
         }
-        // Text is refused or assembled first (`disallow_text_format`): from here on, the bytes are
-        // a binary module, the one that is checked and compiled.
-        let wasm_bytes = binary_module(wasm_bytes, &config)?;
-        if !config.centralized_errors {
-            validate_before_prepass(&wasm_bytes, &config)?;
-        }
-        let prepass = prepass_module(&wasm_bytes, &config)?;
+        // Only binary modules, never text: refused before anything reads them.
+        check_binary_header(wasm_bytes)?;
+        let prepass = prepass_module(wasm_bytes, &config)?;
 
         // Use Singlepass compiler with the default settings
         let mut compiler = Singlepass::default();
@@ -94,14 +87,14 @@ impl WasmerInstance {
         // Create the store
         let store = Store::new(
             &Universal::new(compiler)
-                .features(engine_features(&config))
+                .features(engine_features())
                 .engine(),
         );
 
         // `from_binary`, not `new`: no format conversion, the bytes compiled are the bytes the
         // prepass checked.
         trace!("Compiling module ...");
-        let module = compile_module(&store, &wasm_bytes, &config)?;
+        let module = compile_module(&store, wasm_bytes)?;
 
         Ok(Self::instantiate(
             &store,
@@ -128,7 +121,7 @@ impl WasmerInstance {
         // Create the store
         let store = Store::new(
             &Universal::new(compiler)
-                .features(engine_features(&config))
+                .features(engine_features())
                 .engine(),
         );
 
@@ -243,20 +236,10 @@ fn get_memories(wasmer_instance: &wasmer::Instance) -> Vec<(&String, &wasmer::Me
         .collect::<Vec<_>>()
 }
 
-/// Copies the executor's current config. The instance is compiled from, and keeps, this copy, so
-/// that what it records is exactly what it was compiled with.
-/// `Module::from_binary`, with the error of `centralized_errors`: whatever the compiler says, or
-/// a panic of it (Singlepass compiles the functions in parallel: which error, or which panic, comes
-/// back depends on the threads), the module is refused with [`COMPILATION_FAILED`].
-fn compile_module(
-    store: &Store,
-    wasm_bytes: &[u8],
-    config: &InstanceConfig,
-) -> Result<Module, InstanceCreationError> {
-    if !config.centralized_errors {
-        return Module::from_binary(store, wasm_bytes)
-            .map_err(|err| InstanceCreationError::Compilation(ForeignMessage::new(err)));
-    }
+/// `Module::from_binary`, with one error: whatever the compiler says, or a panic of it (Singlepass
+/// compiles the functions in parallel: which error, or which panic, comes back depends on the
+/// threads), the module is refused with [`InstanceCreationError::CompilationFailed`].
+fn compile_module(store: &Store, wasm_bytes: &[u8]) -> Result<Module, InstanceCreationError> {
     match std::panic::catch_unwind(AssertUnwindSafe(|| Module::from_binary(store, wasm_bytes))) {
         Ok(Ok(module)) => Ok(module),
         Ok(Err(error)) => {
@@ -268,26 +251,6 @@ fn compile_module(
             Err(InstanceCreationError::CompilationFailed)
         }
     }
-}
-
-/// The validation of the compiler, before the prepass, without `centralized_errors` (the legacy
-/// behaviour): the released VM had no prepass, and the validator was the first to refuse an
-/// invalid module, with its own error. The error is the one `Module::from_binary` returns for the
-/// same module, which validates it the same way before compiling it.
-fn validate_before_prepass(
-    wasm_bytes: &[u8],
-    config: &InstanceConfig,
-) -> Result<(), InstanceCreationError> {
-    // Validation does not depend on the middlewares, only on the features of the engine.
-    let store = Store::new(
-        &Universal::new(Singlepass::default())
-            .features(engine_features(config))
-            .engine(),
-    );
-    Module::validate(&store, wasm_bytes).map_err(|err| {
-        trace!("Smart contract does not validate ({err}), rejecting");
-        InstanceCreationError::Compilation(ForeignMessage::new(err))
-    })
 }
 
 /// The error of a failed instantiation: the link errors of imports are told apart, the message
@@ -307,6 +270,8 @@ fn instantiation_error(error: wasmer::InstantiationError) -> InstanceSetupError 
     }
 }
 
+/// Copies the executor's current config. The instance is compiled from, and keeps, this copy, so
+/// that what it records is exactly what it was compiled with.
 fn snapshot_instance_config(
     instance_config: &Mutex<InstanceConfig>,
 ) -> Result<Arc<InstanceConfig>, InstanceSetupError> {

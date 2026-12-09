@@ -3,7 +3,6 @@
 //! exist. The instance must not be created, and the error must say why. (The Go VM turns the error
 //! into the return code of an invalid contract: see `vmhost/hosttest/executor/import_signature_test.go`.)
 
-use multiversx_chain_vm_executor::CodedError;
 use multiversx_chain_vm_executor::{
     CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, OpcodeVersion, VMHooksLegacyDefault,
 };
@@ -41,7 +40,7 @@ fn instantiate(version: OpcodeVersion, wasm: &[u8]) -> Result<(), String> {
     executor
         .new_instance(wasm, &COMPILATION_OPTIONS)
         .map(|_| ())
-        .map_err(|e| e.legacy_message())
+        .map_err(|e| e.to_string())
 }
 
 /// `env.bigIntNew` is `(i64) -> i32` in the VM.

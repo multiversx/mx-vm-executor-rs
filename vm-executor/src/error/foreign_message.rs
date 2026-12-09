@@ -1,10 +1,10 @@
 use std::fmt::{self, Display, Formatter};
 
-/// Text that comes from a dependency (Wasmer, wasmparser, wat), or from the contract itself, and
-/// not from this crate.
+/// Text that comes from a dependency (Wasmer, wasmparser), from the host, or from the contract
+/// itself, and not from this crate.
 ///
-/// Kept apart so that the open errors are visible in the types: a variant without a
-/// `ForeignMessage` has text fully defined here.
+/// Only ever part of the details of a long message, never of a short message: kept apart so
+/// that this is visible in the types.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ForeignMessage(pub String);
 
