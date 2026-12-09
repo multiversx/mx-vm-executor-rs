@@ -20,9 +20,8 @@
 //!   started to generate code, where some inputs panic. Checking first gives one error for every
 //!   forbidden opcode, whatever the compiler thinks of it, and keeps such opcodes away from
 //!   Singlepass. The error is the same one that the middleware raises.
-//! * the **start function** (section id 8), when `InstanceConfig::disallow_start_function` is
-//!   set. The engine runs it as part of instantiation, so it must never get that far. Found
-//!   here, it also saves compiling a module that is refused anyway.
+//! * the **start function** (section id 8). The engine runs it as part of instantiation, so it
+//!   must never get that far. Found here, it also saves compiling a module that is refused anyway.
 //! * the **value types**, when `InstanceConfig::value_type_whitelist` is set: only `i32` and
 //!   `i64`, wherever a value type can appear (function and import signatures, globals, locals,
 //!   block results and typed `select`), and a block has no result or one of these, never a
@@ -259,7 +258,7 @@ pub(crate) fn prepass_module(
 
     for payload in Parser::new(0).parse_all(wasm_bytes) {
         match read_or_reject(payload)? {
-            Payload::StartSection { .. } if instance_config.disallow_start_function => {
+            Payload::StartSection { .. } => {
                 return Err(reject_start_function());
             }
             Payload::TypeSection(mut reader) => {

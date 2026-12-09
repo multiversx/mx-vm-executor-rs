@@ -49,13 +49,6 @@ fn changed_configs() -> Vec<(&'static str, InstanceConfig)> {
             },
         ),
         (
-            "disallow_start_function",
-            InstanceConfig {
-                disallow_start_function: true,
-                ..base.clone()
-            },
-        ),
-        (
             "value_type_whitelist",
             InstanceConfig {
                 value_type_whitelist: true,

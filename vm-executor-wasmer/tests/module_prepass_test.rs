@@ -1,6 +1,6 @@
 //! The raw-bytes check that runs before compilation (`wasmer_module_prepass.rs`): the opcode
-//! whitelist, the start function (when `disallow_start_function` is set) and the reference types
-//! in signatures (when `value_type_whitelist` is set), in one pass.
+//! whitelist, the start function and the reference types in signatures (when
+//! `value_type_whitelist` is set), in one pass.
 //!
 //! Under `centralized_errors`: without it (legacy), the validator of the compiler reads the module
 //! first, and its errors come first (see `binary_format_test.rs`).
@@ -23,20 +23,11 @@ const START_FUNCTION: &str = "start function is not allowed";
 const UNSUPPORTED: &str = "Error in middleware metering_middleware: Unsupported operator";
 
 fn executor(opcode_version: OpcodeVersion, value_type_whitelist: bool) -> WasmerExecutor {
-    executor_with(opcode_version, value_type_whitelist, false)
-}
-
-fn executor_with(
-    opcode_version: OpcodeVersion,
-    value_type_whitelist: bool,
-    disallow_start_function: bool,
-) -> WasmerExecutor {
     let mut executor = WasmerExecutor::new(Box::new(VMHooksLegacyDefault));
     executor
         .set_instance_config(InstanceConfig {
             opcode_version,
             value_type_whitelist,
-            disallow_start_function,
             centralized_errors: true,
             ..InstanceConfig::default()
         })
@@ -171,19 +162,12 @@ fn start_function_is_rejected_before_compilation() {
         "",
     );
     let outcome = catch_unwind(AssertUnwindSafe(|| {
-        compile(&executor_with(OpcodeVersion::V1_1, false, true), &wat)
+        compile(&executor(OpcodeVersion::V1_1, false), &wat)
     }));
     let err = outcome
         .expect("the compiler must not be reached")
         .unwrap_err();
     assert!(err.contains(START_FUNCTION), "{err}");
-}
-
-#[test]
-fn start_function_is_allowed_when_not_disallowed() {
-    let wat = module(START, "");
-    compile(&executor_with(OpcodeVersion::V1_1, false, false), &wat).unwrap();
-    assert!(compile(&executor_with(OpcodeVersion::V1_1, false, true), &wat).is_err());
 }
 
 #[test]
@@ -193,10 +177,8 @@ fn checks_report_in_the_order_of_the_sections() {
         &format!(r#"(import "env" "bigIntNew" (func (param externref))) {START}"#),
         REF_NULL_BODY,
     );
-    let err = compile(&executor_with(OpcodeVersion::V1_1, true, true), &all).unwrap_err();
+    let err = compile(&executor(OpcodeVersion::V1_1, true), &all).unwrap_err();
     assert!(err.contains(REF_TYPES), "{err}");
-    let err = compile(&executor_with(OpcodeVersion::V1_1, false, true), &all).unwrap_err();
+    let err = compile(&executor(OpcodeVersion::V1_1, false), &all).unwrap_err();
     assert!(err.contains(START_FUNCTION), "{err}");
-    let err = compile(&executor_with(OpcodeVersion::V1_1, false, false), &all).unwrap_err();
-    assert!(err.contains(UNSUPPORTED), "{err}");
 }

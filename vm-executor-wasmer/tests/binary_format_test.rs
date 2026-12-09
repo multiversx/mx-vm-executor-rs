@@ -14,8 +14,8 @@
 //! * with the stack model on, a module without frame weights is refused by the prepass, however
 //!   many functions it defines (import-only modules included).
 //!
-//! Each case is checked under every combination of `centralized_errors`,
-//! `disallow_start_function`, `value_type_whitelist`, opcode version and stack model version.
+//! Each case is checked under every combination of `centralized_errors`, `value_type_whitelist`,
+//! opcode version and stack model version.
 
 use multiversx_chain_vm_executor::CodedError;
 use multiversx_chain_vm_executor::{
@@ -43,7 +43,7 @@ const PLAIN_WAT: &str = r#"(module
   (export "memory" (memory 0))
   (export "init" (func $init)))"#;
 
-/// A guest start function: refused when `disallow_start_function` is set.
+/// A guest start function: always refused.
 const START_WAT: &str = r#"(module
   (func $start (i32.store8 (i32.const 0) (i32.const 42)))
   (start $start)
@@ -85,21 +85,18 @@ const ALL_WAT: [&str; 5] = [
 fn all_configs() -> Vec<InstanceConfig> {
     let mut configs = Vec::new();
     for centralized_errors in [false, true] {
-        for disallow_start_function in [false, true] {
-            for value_type_whitelist in [false, true] {
-                for opcode_version in [OpcodeVersion::V1_0, OpcodeVersion::V1_1] {
-                    for stack_model_version in
-                        [StackModelVersion::Unconstrained, StackModelVersion::V1_0]
-                    {
-                        configs.push(InstanceConfig {
-                            centralized_errors,
-                            disallow_start_function,
-                            value_type_whitelist,
-                            opcode_version,
-                            stack_model_version,
-                            ..InstanceConfig::default()
-                        });
-                    }
+        for value_type_whitelist in [false, true] {
+            for opcode_version in [OpcodeVersion::V1_0, OpcodeVersion::V1_1] {
+                for stack_model_version in
+                    [StackModelVersion::Unconstrained, StackModelVersion::V1_0]
+                {
+                    configs.push(InstanceConfig {
+                        centralized_errors,
+                        value_type_whitelist,
+                        opcode_version,
+                        stack_model_version,
+                        ..InstanceConfig::default()
+                    });
                 }
             }
         }
@@ -138,9 +135,8 @@ fn assert_refused_with(config: &InstanceConfig, bytes: &[u8], expected: &str) {
         Ok(()) => panic!("accepted under {config:?}"),
         Err(err) => assert!(
             err.contains(expected),
-            "{err} (len {}, under start {} ref {} {:?})",
+            "{err} (len {}, under ref {} {:?})",
             bytes.len(),
-            config.disallow_start_function,
             config.value_type_whitelist,
             config.stack_model_version,
         ),
@@ -183,9 +179,7 @@ fn import_only_start_and_ref_modules_are_refused_in_binary() {
     let start = wat2wasm(IMPORT_ONLY_START_WAT.as_bytes()).unwrap();
     let ref_import = wat2wasm(IMPORT_ONLY_REF_WAT.as_bytes()).unwrap();
     for config in all_configs() {
-        if config.disallow_start_function {
-            assert_refused_with(&config, &start, START_REFUSED);
-        }
+        assert_refused_with(&config, &start, START_REFUSED);
         if config.value_type_whitelist {
             assert_refused_with(&config, &ref_import, REF_REFUSED);
         }
@@ -261,7 +255,7 @@ fn every_truncation_is_refused() {
                 // cut inside a section: must not get past the prepass (which may first refuse
                 // the start section, before the cut)
                 let err = compile(&config, prefix).expect_err("truncated module accepted");
-                let start_refused = config.disallow_start_function && err.contains(START_REFUSED);
+                let start_refused = err.contains(START_REFUSED);
                 assert!(
                     err.contains(unparsable(&config)) || start_refused,
                     "len {len}: {err}"

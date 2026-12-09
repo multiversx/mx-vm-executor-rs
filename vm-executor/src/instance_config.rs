@@ -40,14 +40,6 @@ pub struct InstanceConfig {
     /// stops the call with the memory-limit breakpoint.
     pub max_memory_grow_delta: u32,
 
-    /// When set, the executor rejects modules that declare a WebAssembly
-    /// start function.
-    ///
-    /// The start function runs as part of instantiation, before any exported
-    /// function can be called, so it is checked after compilation (or
-    /// deserialization) but before instantiation.
-    pub disallow_start_function: bool,
-
     /// When set, the executor only accepts the value types `i32` and `i64`, wherever a value type
     /// can be declared: function and import signatures, globals, locals, block results and typed
     /// `select`. Everything else is refused, including types a later wasmparser adds. A block may
@@ -123,7 +115,6 @@ impl InstanceConfig {
         out.extend_from_slice(&self.local_allocate_cost.to_le_bytes());
         out.extend_from_slice(&self.max_memory_grow.to_le_bytes());
         out.extend_from_slice(&self.max_memory_grow_delta.to_le_bytes());
-        out.push(self.disallow_start_function as u8);
         out.push(self.value_type_whitelist as u8);
         out.extend_from_slice(&self.stack_model_version.to_u32().to_le_bytes());
         out.push(self.centralized_errors as u8);
@@ -142,7 +133,6 @@ impl Default for InstanceConfig {
             local_allocate_cost: 0,
             max_memory_grow: 0,
             max_memory_grow_delta: 0,
-            disallow_start_function: false,
             value_type_whitelist: false,
             stack_model_version: StackModelVersion::Unconstrained,
             centralized_errors: false,

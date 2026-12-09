@@ -25,6 +25,7 @@ pub struct vm_exec_instance_config_t {
     pub local_allocate_cost: u32,
     pub max_memory_grow: u32,
     pub max_memory_grow_delta: u32,
+    // not read: a start function is always refused
     pub disallow_start_function: bool,
     pub value_type_whitelist: bool,
     // not read: text is always refused
@@ -59,7 +60,6 @@ impl vm_exec_instance_config_t {
             local_allocate_cost: self.local_allocate_cost,
             max_memory_grow: self.max_memory_grow,
             max_memory_grow_delta: self.max_memory_grow_delta,
-            disallow_start_function: self.disallow_start_function,
             value_type_whitelist: self.value_type_whitelist,
             stack_model_version,
             centralized_errors: self.centralized_errors,
@@ -175,7 +175,6 @@ mod tests {
         c_config.operator_cost_table.opcode_i32add = 5;
         let config = c_config.to_instance_config().unwrap();
         assert_eq!(config.opcode_version, OpcodeVersion::V1_1);
-        assert!(config.disallow_start_function);
         assert!(config.value_type_whitelist);
         assert_eq!(config.stack_model_version, StackModelVersion::V1_0);
         assert!(config.centralized_errors);
