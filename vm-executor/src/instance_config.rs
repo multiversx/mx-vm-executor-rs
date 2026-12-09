@@ -85,14 +85,6 @@ pub struct InstanceConfig {
     /// and a compiler panic is not caught. The errors of the prepass and of instantiation are
     /// deterministic either way.
     pub centralized_errors: bool,
-
-    /// When set, the prepass refuses a module that imports anything other than functions (a
-    /// table, a memory, a global).
-    ///
-    /// When not set (the legacy behaviour), such a module gets to instantiation, which refuses it
-    /// anyway, since the import object only provides functions, with Wasmer's error ("Error while
-    /// importing ...: unknown import ..."), as in the released VM.
-    pub disallow_non_function_imports: bool,
 }
 
 /// The error of a module that fails to compile, with [`InstanceConfig::centralized_errors`].
@@ -118,7 +110,6 @@ impl InstanceConfig {
         out.push(self.value_type_whitelist as u8);
         out.extend_from_slice(&self.stack_model_version.to_u32().to_le_bytes());
         out.push(self.centralized_errors as u8);
-        out.push(self.disallow_non_function_imports as u8);
         out
     }
 }
@@ -136,7 +127,6 @@ impl Default for InstanceConfig {
             value_type_whitelist: false,
             stack_model_version: StackModelVersion::Unconstrained,
             centralized_errors: false,
-            disallow_non_function_imports: false,
         }
     }
 }

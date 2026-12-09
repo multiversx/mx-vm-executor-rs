@@ -33,7 +33,6 @@ fn compile(wat: &str, value_type_whitelist: bool) -> Result<(), String> {
             // the errors of the prepass; without it, the validator refuses `v128` first, since
             // SIMD is off in the engine with `value_type_whitelist`
             centralized_errors: true,
-            disallow_non_function_imports: true,
             ..InstanceConfig::default()
         })
         .unwrap();

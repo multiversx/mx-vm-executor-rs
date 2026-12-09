@@ -32,10 +32,9 @@
 //!   signatures (wasmer #5309) and on some `v128` declarations (an unused `v128` signature
 //!   compiles on x86_64 but panics on arm64). SIMD is also turned off in the features of the
 //!   engine, with the same flag.
-//! * **imports other than functions** (table, memory, global), when
-//!   `InstanceConfig::disallow_non_function_imports` is set. The import object only provides
-//!   functions, so instantiation refuses them anyway ("unknown import"), which is what happens
-//!   without the flag; this makes the rule explicit and refuses them before compiling.
+//! * **imports other than functions** (table, memory, global). The import object only provides
+//!   functions, so instantiation would refuse them anyway ("unknown import"); this makes the rule
+//!   explicit and refuses them before compiling.
 //! * **table declarations**: always. The element type must be `funcref`, and a maximum must be
 //!   declared, no smaller than the minimum and at most [`MAX_TABLE_ELEMENTS`]. The validator of the
 //!   wasmparser fork already caps the number of tables (1) and the minimum (10_000); the maximum
@@ -282,8 +281,6 @@ pub(crate) fn prepass_module(
                                 weights.add_imported_function(type_index);
                             }
                         }
-                        // left to instantiation, which refuses it (no function index is added)
-                        _ if !instance_config.disallow_non_function_imports => {}
                         ImportSectionEntryType::Table(_) => {
                             return Err(reject_non_function_import("table"));
                         }

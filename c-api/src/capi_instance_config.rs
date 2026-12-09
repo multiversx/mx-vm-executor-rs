@@ -32,6 +32,7 @@ pub struct vm_exec_instance_config_t {
     pub disallow_text_format: bool,
     pub stack_model_version: u32,
     pub centralized_errors: bool,
+    // not read: non-function imports are always refused
     pub disallow_non_function_imports: bool,
 }
 
@@ -63,7 +64,6 @@ impl vm_exec_instance_config_t {
             value_type_whitelist: self.value_type_whitelist,
             stack_model_version,
             centralized_errors: self.centralized_errors,
-            disallow_non_function_imports: self.disallow_non_function_imports,
         })
     }
 }
@@ -178,7 +178,6 @@ mod tests {
         assert!(config.value_type_whitelist);
         assert_eq!(config.stack_model_version, StackModelVersion::V1_0);
         assert!(config.centralized_errors);
-        assert!(config.disallow_non_function_imports);
         assert!(config.meter_locals_per_function);
         assert_eq!(config.unmetered_locals, 2);
         assert_eq!(config.local_allocate_cost, 6);

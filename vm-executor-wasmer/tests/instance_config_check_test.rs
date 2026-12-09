@@ -70,13 +70,6 @@ fn changed_configs() -> Vec<(&'static str, InstanceConfig)> {
             },
         ),
         (
-            "disallow_non_function_imports",
-            InstanceConfig {
-                disallow_non_function_imports: true,
-                ..base.clone()
-            },
-        ),
-        (
             "meter_locals_per_function",
             InstanceConfig {
                 meter_locals_per_function: true,
