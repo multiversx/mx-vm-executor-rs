@@ -7,7 +7,7 @@ use crate::executor_interface::{
 };
 use crate::wasmer_export_rules::check_exported_function_names;
 use crate::wasmer_helpers::export_error;
-use crate::wasmer_module_prepass::{StackLimitPlan, binary_module, prepass_module};
+use crate::wasmer_module_prepass::{StackLimitPlan, check_binary_header, prepass_module};
 use crate::wasmer_opcode_trace::OpcodeTracer;
 use crate::wasmer_protected_globals::ProtectedGlobals;
 use crate::wasmer_stack_limit::{StackLimit, reset_stack_counters};
@@ -72,13 +72,12 @@ impl WasmerInstance {
             trace!("Smart contract code is empty, rejecting");
             return Err(InstanceCreationError::EmptyCode);
         }
-        // Text is refused or assembled first (`disallow_text_format`): from here on, the bytes are
-        // a binary module, the one that is checked and compiled.
-        let wasm_bytes = binary_module(wasm_bytes, &config)?;
+        // Only binary modules, never text: refused before anything reads them.
+        check_binary_header(wasm_bytes)?;
         if !config.centralized_errors {
-            validate_before_prepass(&wasm_bytes, &config)?;
+            validate_before_prepass(wasm_bytes, &config)?;
         }
-        let prepass = prepass_module(&wasm_bytes, &config)?;
+        let prepass = prepass_module(wasm_bytes, &config)?;
 
         // Use Singlepass compiler with the default settings
         let mut compiler = Singlepass::default();
@@ -101,7 +100,7 @@ impl WasmerInstance {
         // `from_binary`, not `new`: no format conversion, the bytes compiled are the bytes the
         // prepass checked.
         trace!("Compiling module ...");
-        let module = compile_module(&store, &wasm_bytes, &config)?;
+        let module = compile_module(&store, wasm_bytes, &config)?;
 
         Ok(Self::instantiate(
             &store,

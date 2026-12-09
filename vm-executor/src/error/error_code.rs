@@ -51,6 +51,9 @@ pub enum ErrorCode {
     // InstanceCreationError: the checks before compilation, and compilation
     EmptyCode = 201,
     NotBinaryWasm = 202,
+    // Retired: no error has this code any more (text contracts are always refused, as
+    // `NotBinaryWasm`). Kept so that the C header does not change, and so that the number is not
+    // reused.
     WatConversion = 203,
     Malformed = 204,
     UnknownSection = 205,
@@ -243,7 +246,6 @@ mod tests {
             (Box::new(ExecutorInitError::InstanceConfigWriteLock), 102),
             (Box::new(C::EmptyCode), 201),
             (Box::new(C::NotBinaryWasm), 202),
-            (Box::new(C::WatConversion(foreign())), 203),
             (Box::new(C::Malformed(foreign())), 204),
             (Box::new(C::UnknownSection { id: 1 }), 205),
             (Box::new(C::ModuleLinkingSection), 206),
@@ -369,7 +371,6 @@ mod tests {
             "102 could not init executor: config lock poisoned",
             "201 could not create wasmer instance: empty code",
             "202 could not create wasmer instance: not a wasm binary",
-            "203 could not create wasmer instance: invalid text format",
             "204 could not create wasmer instance: malformed code",
             "205 could not create wasmer instance: unknown section",
             "206 could not create wasmer instance: module linking not allowed",

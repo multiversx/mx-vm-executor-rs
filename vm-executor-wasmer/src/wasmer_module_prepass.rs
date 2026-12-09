@@ -4,11 +4,9 @@
 //! It reads the module with the wasmparser that the compiler uses, once, and does all of this:
 //!
 //! * the **binary format**: the bytes must start with the wasm magic and version 1. Anything
-//!   else is refused before it is parsed. WebAssembly text never gets here: [`binary_module`]
-//!   runs first, and either refuses it (`InstanceConfig::disallow_text_format`) or assembles it,
-//!   as Wasmer's `Module::new` used to. The compiler is called with `Module::from_binary` on the
-//!   same bytes, which never converts anything, so the bytes compiled are always the bytes
-//!   checked here.
+//!   else, WebAssembly text included, is refused before it is parsed ([`check_binary_header`]).
+//!   The compiler is called with `Module::from_binary` on the same bytes, which never converts
+//!   anything, so the bytes compiled are always the bytes checked here.
 //! * **fail closed**: every section and entry that the checks below read must parse. Bytes that
 //!   cannot be parsed are refused here ("malformed contract code: ..."), never left to a later
 //!   stage, so that no check is skipped because the parser stopped early. Without
@@ -88,7 +86,6 @@ use crate::executor_interface::{
 use crate::wasmer_stack_frames::FrameTableBuilderAdapter;
 use crate::{executor_interface::OperatorCost, get_operator_cost};
 use log::trace;
-use std::borrow::Cow;
 use wasmparser::{
     ImportSectionEntryType, MemoryType, Operator, Parser, Payload, TableType, Type, TypeDef,
     TypeOrFuncType,
@@ -233,27 +230,13 @@ fn reject_memory_grow() -> InstanceCreationError {
     InstanceCreationError::MemoryGrowLimitExceeded
 }
 
-/// The binary module that the prepass checks and the compiler compiles.
-///
-/// With `disallow_text_format`, bytes that do not start with the wasm magic and version 1 are
-/// refused. Without it (the legacy behaviour), what does not start with the wasm magic is
-/// assembled as WebAssembly text, exactly as Wasmer's `Module::new` did with its `wat` feature
-/// (same function, same error), and the result is what gets checked and compiled; binary input
-/// is returned as it is.
-pub(crate) fn binary_module<'a>(
-    wasm_bytes: &'a [u8],
-    instance_config: &InstanceConfig,
-) -> Result<Cow<'a, [u8]>, InstanceCreationError> {
-    if instance_config.disallow_text_format {
-        if !wasm_bytes.starts_with(&WASM_BINARY_HEADER) {
-            return Err(reject_not_binary());
-        }
-        return Ok(Cow::Borrowed(wasm_bytes));
+/// Refuses bytes that do not start with the wasm magic and version 1: only binary modules are
+/// accepted, never WebAssembly text.
+pub(crate) fn check_binary_header(wasm_bytes: &[u8]) -> Result<(), InstanceCreationError> {
+    if !wasm_bytes.starts_with(&WASM_BINARY_HEADER) {
+        return Err(reject_not_binary());
     }
-    wat::parse_bytes(wasm_bytes).map_err(|e| {
-        trace!("Smart contract is neither binary nor valid text ({e}), rejecting");
-        InstanceCreationError::WatConversion(ForeignMessage::new(e))
-    })
+    Ok(())
 }
 
 /// Reads the next item of a section, or refuses the module.
@@ -266,11 +249,8 @@ pub(crate) fn prepass_module(
     wasm_bytes: &[u8],
     instance_config: &InstanceConfig,
 ) -> Result<PrepassResult, InstanceCreationError> {
-    // Binary modules only (text has been refused or assembled by `binary_module`): anything else
-    // is refused here, before the parser.
-    if !wasm_bytes.starts_with(&WASM_BINARY_HEADER) {
-        return Err(reject_not_binary());
-    }
+    // Binary modules only: anything else is refused here, before the parser.
+    check_binary_header(wasm_bytes)?;
 
     // `None` when the stack model is disabled, or after a failure
     let mut frame_weights = FrameTableBuilderAdapter::new(instance_config.stack_model_version);

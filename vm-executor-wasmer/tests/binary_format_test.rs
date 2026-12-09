@@ -3,13 +3,9 @@
 //! Advisory finding: `prepass_module` stopped at bytes it could not parse and returned `Ok`, and
 //! `Module::new` (with wasmer's `wat` feature on) assembled WebAssembly text. A contract deployed
 //! as text therefore skipped every prepass check (start function, reference types, tables) and
-//! was compiled anyway. Text contracts could be deployed on chain this way, so refusing them is
-//! behind a flag. Now:
+//! was compiled anyway. Now:
 //!
-//! * with `disallow_text_format`, anything that does not start with the binary magic and
-//!   version 1 is refused;
-//! * without it (legacy), text is assembled first, as `Module::new` did, and the prepass checks
-//!   and the compiler compile the result: text is accepted, but no longer skips any check;
+//! * anything that does not start with the binary magic and version 1 is refused, text included;
 //! * the prepass refuses any input it cannot parse, instead of leaving it to a later stage;
 //! * without `centralized_errors` (legacy), the validator of the compiler reads the module before the
 //!   prepass, as in the released VM, so it refuses what cannot be parsed first, with its own
@@ -18,7 +14,7 @@
 //! * with the stack model on, a module without frame weights is refused by the prepass, however
 //!   many functions it defines (import-only modules included).
 //!
-//! Each case is checked under every combination of `centralized_errors`, `disallow_text_format`,
+//! Each case is checked under every combination of `centralized_errors`,
 //! `disallow_start_function`, `value_type_whitelist`, opcode version and stack model version.
 
 use multiversx_chain_vm_executor::CodedError;
@@ -37,10 +33,8 @@ const OPTIONS: CompilationOptionsLegacy = CompilationOptionsLegacy {
 const NOT_BINARY: &str = "contract code is not a binary WebAssembly module";
 const MALFORMED: &str = "malformed contract code";
 const VALIDATION: &str = "Validation error";
-const NOT_TEXT_EITHER: &str = "Error when converting wat";
 const START_REFUSED: &str = "start function is not allowed";
 const REF_REFUSED: &str = "reference types in function signatures";
-const TABLE_REFUSED: &str = "table must declare a maximum size";
 
 /// A valid contract.
 const PLAIN_WAT: &str = r#"(module
@@ -90,13 +84,23 @@ const ALL_WAT: [&str; 5] = [
 
 fn all_configs() -> Vec<InstanceConfig> {
     let mut configs = Vec::new();
-    for disallow_text_format in [false, true] {
-        for config in configs_with_text_flag(disallow_text_format) {
-            for centralized_errors in [false, true] {
-                configs.push(InstanceConfig {
-                    centralized_errors,
-                    ..config.clone()
-                });
+    for centralized_errors in [false, true] {
+        for disallow_start_function in [false, true] {
+            for value_type_whitelist in [false, true] {
+                for opcode_version in [OpcodeVersion::V1_0, OpcodeVersion::V1_1] {
+                    for stack_model_version in
+                        [StackModelVersion::Unconstrained, StackModelVersion::V1_0]
+                    {
+                        configs.push(InstanceConfig {
+                            centralized_errors,
+                            disallow_start_function,
+                            value_type_whitelist,
+                            opcode_version,
+                            stack_model_version,
+                            ..InstanceConfig::default()
+                        });
+                    }
+                }
             }
         }
     }
@@ -111,29 +115,6 @@ fn unparsable(config: &InstanceConfig) -> &'static str {
     } else {
         VALIDATION
     }
-}
-
-fn configs_with_text_flag(disallow_text_format: bool) -> Vec<InstanceConfig> {
-    let mut configs = Vec::new();
-    for disallow_start_function in [false, true] {
-        for value_type_whitelist in [false, true] {
-            for opcode_version in [OpcodeVersion::V1_0, OpcodeVersion::V1_1] {
-                for stack_model_version in
-                    [StackModelVersion::Unconstrained, StackModelVersion::V1_0]
-                {
-                    configs.push(InstanceConfig {
-                        disallow_text_format,
-                        disallow_start_function,
-                        value_type_whitelist,
-                        opcode_version,
-                        stack_model_version,
-                        ..InstanceConfig::default()
-                    });
-                }
-            }
-        }
-    }
-    configs
 }
 
 fn executor(config: &InstanceConfig) -> WasmerExecutor {
@@ -157,9 +138,8 @@ fn assert_refused_with(config: &InstanceConfig, bytes: &[u8], expected: &str) {
         Ok(()) => panic!("accepted under {config:?}"),
         Err(err) => assert!(
             err.contains(expected),
-            "{err} (len {}, under text {} start {} ref {} {:?})",
+            "{err} (len {}, under start {} ref {} {:?})",
             bytes.len(),
-            config.disallow_text_format,
             config.disallow_start_function,
             config.value_type_whitelist,
             config.stack_model_version,
@@ -186,88 +166,12 @@ fn text_variants(wat: &str) -> [String; 3] {
 }
 
 #[test]
-fn text_modules_are_refused_with_the_flag() {
-    for config in configs_with_text_flag(true) {
+fn text_modules_are_refused() {
+    for config in all_configs() {
         for wat in ALL_WAT {
             for text in text_variants(wat) {
                 assert_refused_with(&config, text.as_bytes(), NOT_BINARY);
             }
-        }
-    }
-}
-
-#[test]
-fn text_modules_are_assembled_then_checked_without_the_flag() {
-    for config in configs_with_text_flag(false) {
-        for text in text_variants(PLAIN_WAT) {
-            compile(&config, text.as_bytes())
-                .unwrap_or_else(|err| panic!("{err} (under {config:?})"));
-        }
-        for text in text_variants(START_WAT) {
-            if config.disallow_start_function {
-                assert_refused_with(&config, text.as_bytes(), START_REFUSED);
-            } else {
-                compile(&config, text.as_bytes())
-                    .unwrap_or_else(|err| panic!("{err} (under {config:?})"));
-            }
-        }
-        for text in text_variants(IMPORT_ONLY_START_WAT) {
-            if config.disallow_start_function {
-                assert_refused_with(&config, text.as_bytes(), START_REFUSED);
-            }
-        }
-        for text in text_variants(IMPORT_ONLY_REF_WAT) {
-            if config.value_type_whitelist {
-                assert_refused_with(&config, text.as_bytes(), REF_REFUSED);
-            }
-        }
-        for text in text_variants(TABLE_WAT) {
-            // the table rule is always on: it was skipped for text before
-            assert_refused_with(&config, text.as_bytes(), TABLE_REFUSED);
-        }
-    }
-}
-
-#[test]
-fn text_modules_behave_like_their_binary_without_the_flag() {
-    for config in configs_with_text_flag(false) {
-        for wat in ALL_WAT {
-            if wat == IMPORT_ONLY_REF_WAT && !config.value_type_whitelist {
-                // Singlepass panics compiling it, binary or text (the reason for the flag)
-                continue;
-            }
-            let binary = wat2wasm(wat.as_bytes()).unwrap();
-            let expected = compile(&config, &binary);
-            for text in text_variants(wat) {
-                assert_eq!(
-                    compile(&config, text.as_bytes()),
-                    expected,
-                    "{wat} (under {config:?})"
-                );
-            }
-        }
-    }
-}
-
-#[test]
-fn start_function_of_a_text_module_runs_without_the_flag() {
-    // what the finding is about: the start function runs during instantiation (the Go scenario
-    // `test/wat-text` shows it on chain)
-    let config = InstanceConfig::default();
-    assert!(!config.disallow_text_format && !config.disallow_start_function);
-    let instance = instantiate(&config, START_WAT.as_bytes()).unwrap();
-    assert_eq!(instance.memory_load(0, 1).unwrap(), &[42]);
-}
-
-#[test]
-fn invalid_text_is_refused_without_the_flag() {
-    for config in configs_with_text_flag(false) {
-        for bytes in [
-            &b"(module"[..],
-            b"not wasm",
-            b"(module (func $f (i32.nope)))",
-        ] {
-            assert_refused_with(&config, bytes, NOT_TEXT_EITHER);
         }
     }
 }
@@ -291,11 +195,9 @@ fn import_only_start_and_ref_modules_are_refused_in_binary() {
 #[test]
 fn wrong_magic_or_version_is_refused() {
     let wasm = wat2wasm(PLAIN_WAT.as_bytes()).unwrap().to_vec();
-    // not even the magic: refused as not binary with the flag, as invalid text without it
-    // (empty code: `empty_code_is_refused`)
+    // not even the magic (empty code: `empty_code_is_refused`)
     let mut no_magic: Vec<Vec<u8>> = vec![b"\0as".to_vec()];
-    // the magic, but not version 1: refused either way (text assembly leaves anything that
-    // starts with the magic as it is)
+    // the magic, but not version 1
     let mut wrong_version: Vec<Vec<u8>> = vec![b"\0asm".to_vec()];
     for (index, value) in [(0, b'x'), (1, b'A'), (4, 2), (4, 0), (5, 1), (7, 1)] {
         let mut bytes = wasm.clone();
@@ -306,26 +208,10 @@ fn wrong_magic_or_version_is_refused() {
             wrong_version.push(bytes);
         }
     }
+    // the header is checked before anything else reads the bytes
     for config in all_configs() {
-        // `disallow_text_format` checks the header before anything else; otherwise, without
-        // `centralized_errors`, the validator reads it first
-        let wrong_version_error = if config.disallow_text_format || config.centralized_errors {
-            NOT_BINARY
-        } else {
-            VALIDATION
-        };
-        for bytes in &wrong_version {
-            assert_refused_with(&config, bytes, wrong_version_error);
-        }
-        for bytes in &no_magic {
-            if config.disallow_text_format {
-                assert_refused_with(&config, bytes, NOT_BINARY);
-            } else {
-                assert!(
-                    compile(&config, bytes).is_err(),
-                    "{bytes:?} (under {config:?})"
-                );
-            }
+        for bytes in wrong_version.iter().chain(&no_magic) {
+            assert_refused_with(&config, bytes, NOT_BINARY);
         }
     }
 }

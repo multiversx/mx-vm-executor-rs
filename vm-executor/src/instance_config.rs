@@ -64,15 +64,6 @@ pub struct InstanceConfig {
     /// accepted.
     pub value_type_whitelist: bool,
 
-    /// When set, the executor only accepts modules in the binary format: bytes that do not start
-    /// with the wasm magic and version 1 are rejected before anything else.
-    ///
-    /// When not set (the legacy behaviour), anything that does not start with the wasm magic is
-    /// assembled as WebAssembly text first, as Wasmer's `Module::new` did, and the result is
-    /// checked and compiled. Text contracts could be deployed that way, and they could do things
-    /// the binary checks of the host refuse (the Go validator only looked at binary modules).
-    pub disallow_text_format: bool,
-
     /// The stack model: how the stack use of each function is estimated, and the budget of live
     /// frame weight for one instance. `Unconstrained` turns stack tracking off.
     ///
@@ -134,7 +125,6 @@ impl InstanceConfig {
         out.extend_from_slice(&self.max_memory_grow_delta.to_le_bytes());
         out.push(self.disallow_start_function as u8);
         out.push(self.value_type_whitelist as u8);
-        out.push(self.disallow_text_format as u8);
         out.extend_from_slice(&self.stack_model_version.to_u32().to_le_bytes());
         out.push(self.centralized_errors as u8);
         out.push(self.disallow_non_function_imports as u8);
@@ -154,7 +144,6 @@ impl Default for InstanceConfig {
             max_memory_grow_delta: 0,
             disallow_start_function: false,
             value_type_whitelist: false,
-            disallow_text_format: false,
             stack_model_version: StackModelVersion::Unconstrained,
             centralized_errors: false,
             disallow_non_function_imports: false,

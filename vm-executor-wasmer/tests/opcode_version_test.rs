@@ -82,8 +82,7 @@ fn v1_0_accepts_ref_func() {
 #[test]
 fn v1_1_rejects_ref_func() {
     let err = compile(&new_executor(OpcodeVersion::V1_1), &ref_func_module())
-        .err()
-        .expect("RefFunc accepted by V1_1");
+        .expect_err("RefFunc accepted by V1_1");
     assert!(
         err.contains("Unsupported operator"),
         "unexpected error {err:?}"

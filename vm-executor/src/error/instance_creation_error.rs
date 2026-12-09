@@ -70,10 +70,6 @@ pub enum InstanceCreationError {
     /// `contract code is not a binary WebAssembly module (magic and version 1 expected)`
     NotBinaryWasm,
 
-    /// OPEN: `WebAssembly translation error: Error when converting wat: {message}`, where the
-    /// message is the `wat` crate's error. Only without `disallow_text_format`. Deterministic.
-    WatConversion(ForeignMessage),
-
     /// OPEN: `malformed contract code: {message}`, where the message is wasmparser's
     /// `BinaryReaderError` (a description and a byte offset). Deterministic for one wasmparser
     /// version.
@@ -178,8 +174,7 @@ impl InstanceCreationError {
     pub fn is_closed(&self) -> bool {
         use InstanceCreationError::*;
         match self {
-            WatConversion(_)
-            | Malformed(_)
+            Malformed(_)
             | OperatorNotAllowed { .. }
             | NoFrameWeights(_)
             | Compilation(_)
@@ -217,12 +212,6 @@ impl InstanceCreationError {
             NotBinaryWasm => f.write_str(
                 "contract code is not a binary WebAssembly module (magic and version 1 expected)",
             ),
-            WatConversion(message) => {
-                write!(
-                    f,
-                    "{COMPILE_ERROR_PREFIX}: Error when converting wat: {message}"
-                )
-            }
             Malformed(message) => write!(f, "{MALFORMED_MODULE}: {message}"),
             UnknownSection { id } => write!(f, "{MALFORMED_MODULE}: unknown section id {id}"),
             ModuleLinkingSection => write!(
@@ -284,8 +273,7 @@ impl InstanceCreationError {
     fn details(&self) -> Option<String> {
         use InstanceCreationError::*;
         match self {
-            WatConversion(message)
-            | Malformed(message)
+            Malformed(message)
             | NoFrameWeights(message)
             | Compilation(message)
             | ContractNotAvailable(message) => Some(message.0.clone()),
@@ -320,7 +308,6 @@ impl CodedError for InstanceCreationError {
         match self {
             EmptyCode => ErrorCode::EmptyCode,
             NotBinaryWasm => ErrorCode::NotBinaryWasm,
-            WatConversion(_) => ErrorCode::WatConversion,
             Malformed(_) => ErrorCode::Malformed,
             UnknownSection { .. } => ErrorCode::UnknownSection,
             ModuleLinkingSection => ErrorCode::ModuleLinkingSection,
@@ -349,7 +336,6 @@ impl CodedError for InstanceCreationError {
         let reason = match self {
             EmptyCode => "empty code",
             NotBinaryWasm => "not a wasm binary",
-            WatConversion(_) => "invalid text format",
             Malformed(_) => "malformed code",
             UnknownSection { .. } => "unknown section",
             ModuleLinkingSection => "module linking not allowed",
@@ -405,10 +391,6 @@ mod tests {
             (
                 NotBinaryWasm,
                 "contract code is not a binary WebAssembly module (magic and version 1 expected)",
-            ),
-            (
-                WatConversion(foreign("expected `(`")),
-                "WebAssembly translation error: Error when converting wat: expected `(`",
             ),
             (
                 Malformed(foreign("unexpected end (at offset 0x8)")),

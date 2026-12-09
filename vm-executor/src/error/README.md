@@ -43,7 +43,7 @@ Every short message (a setup error, 3xx, has one per operation it is part of):
 | 102 | `could not init executor: config lock poisoned` |
 | 201 | `could not create wasmer instance: empty code` |
 | 202 | `could not create wasmer instance: not a wasm binary` |
-| 203 | `could not create wasmer instance: invalid text format` |
+| 203 | retired: no error has it any more (text is refused as 202) |
 | 204 | `could not create wasmer instance: malformed code` |
 | 205 | `could not create wasmer instance: unknown section` |
 | 206 | `could not create wasmer instance: module linking not allowed` |
@@ -171,7 +171,6 @@ text. "Contract text" means that the contract's author chooses part of the messa
 |---|---|---|---|---|
 | `EmptyCode` | 201 | `contract code is empty` | closed. Only with `centralized_errors`, before any other check | yes |
 | `NotBinaryWasm` | 202 | `contract code is not a binary WebAssembly module (magic and version 1 expected)` | closed | yes |
-| `WatConversion` | 203 | `WebAssembly translation error: Error when converting wat: {message}` | **open**: text from the `wat` crate; contract text. Only possible when `disallow_text_format` is off | yes |
 | `Malformed` | 204 | `malformed contract code: {message}` | **open**: wasmparser's `BinaryReaderError` (a description and a byte offset) | yes, for a given wasmparser version |
 | `UnknownSection` | 205 | `malformed contract code: unknown section id {id}` | closed | yes |
 | `ModuleLinkingSection` | 206 | `malformed contract code: module linking sections are not supported` | closed | yes |
