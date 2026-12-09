@@ -9,10 +9,7 @@
 //!   anything, so the bytes compiled are always the bytes checked here.
 //! * **fail closed**: every section and entry that the checks below read must parse. Bytes that
 //!   cannot be parsed are refused here ("malformed contract code: ..."), never left to a later
-//!   stage, so that no check is skipped because the parser stopped early. Without
-//!   `InstanceConfig::centralized_errors` (the legacy behaviour), the validator of the compiler has
-//!   already read the whole module, with the same parser, and refused what it cannot parse, with
-//!   its own error: the prepass then only sees modules that parse.
+//!   stage, so that no check is skipped because the parser stopped early.
 //! * the **opcode whitelist**: every operator of every function body must have a cost in the
 //!   opcode version of the instance config. The metering middleware applies the same rule while
 //!   compiling, but by then the validator has already run, so the error depended on the
@@ -22,8 +19,7 @@
 //!   Singlepass. The error is the same one that the middleware raises.
 //! * the **start function** (section id 8). The engine runs it as part of instantiation, so it
 //!   must never get that far. Found here, it also saves compiling a module that is refused anyway.
-//! * the **value types**: only `i32` and
-//!   `i64`, wherever a value type can appear (function and import signatures, globals, locals,
+//! * the **value types**: only `i32` and `i64`, wherever a value type can appear (function and import signatures, globals, locals,
 //!   block results and typed `select`), and a block has no result or one of these, never a
 //!   function type (multi-value). Everything else is refused, including types that a later
 //!   wasmparser adds. One error, `ValueTypeNotAllowed`, whose kind tells which (a float, `v128`,
@@ -42,10 +38,9 @@
 //!   of the Go VM validator (`verifyTableSection`, `verifyImportSection`), which applies them on
 //!   deploy and upgrade only.
 //! * **memory declarations**: always. At most one memory, whose minimum is not over its maximum.
-//!   The validator refuses both too (multi-memory is off), so without
-//!   `InstanceConfig::centralized_errors`, where it runs first, these checks are never reached;
-//!   with it, the prepass gives them errors of their own instead of the fixed error of a failed
-//!   compilation. Two memories get the error of the same check on the instance
+//!   The validator refuses both too (multi-memory is off), but it runs later: the prepass gives
+//!   them errors of their own instead of the fixed error of a failed compilation. Two memories
+//!   get the error of the same check on the instance
 //!   (`InstanceSetupError::MultipleMemories`), found earlier.
 //!
 //! * the **function limits** of the stack model (`FunctionLimits`), when the stack model is on:

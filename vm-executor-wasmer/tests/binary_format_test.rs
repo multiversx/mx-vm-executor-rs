@@ -7,15 +7,11 @@
 //!
 //! * anything that does not start with the binary magic and version 1 is refused, text included;
 //! * the prepass refuses any input it cannot parse, instead of leaving it to a later stage;
-//! * without `centralized_errors` (legacy), the validator of the compiler reads the module before the
-//!   prepass, as in the released VM, so it refuses what cannot be parsed first, with its own
-//!   error ("Validation error: ...");
 //! * the compiler is called with `Module::from_binary`, and wasmer is built without `wat`;
 //! * with the stack model on, a module without frame weights is refused by the prepass, however
 //!   many functions it defines (import-only modules included).
 //!
-//! Each case is checked under every combination of `centralized_errors`, opcode version and stack
-//! model version.
+//! Each case is checked under every combination of opcode version and stack model version.
 
 use multiversx_chain_vm_executor::CodedError;
 use multiversx_chain_vm_executor::{
@@ -32,7 +28,6 @@ const OPTIONS: CompilationOptionsLegacy = CompilationOptionsLegacy {
 
 const NOT_BINARY: &str = "contract code is not a binary WebAssembly module";
 const MALFORMED: &str = "malformed contract code";
-const VALIDATION: &str = "Validation error";
 const START_REFUSED: &str = "start function is not allowed";
 const REF_REFUSED: &str = "reference types in function signatures";
 
@@ -84,29 +79,16 @@ const ALL_WAT: [&str; 5] = [
 
 fn all_configs() -> Vec<InstanceConfig> {
     let mut configs = Vec::new();
-    for centralized_errors in [false, true] {
-        for opcode_version in [OpcodeVersion::V1_0, OpcodeVersion::V1_1] {
-            for stack_model_version in [StackModelVersion::Unconstrained, StackModelVersion::V1_0] {
-                configs.push(InstanceConfig {
-                    centralized_errors,
-                    opcode_version,
-                    stack_model_version,
-                    ..InstanceConfig::default()
-                });
-            }
+    for opcode_version in [OpcodeVersion::V1_0, OpcodeVersion::V1_1] {
+        for stack_model_version in [StackModelVersion::Unconstrained, StackModelVersion::V1_0] {
+            configs.push(InstanceConfig {
+                opcode_version,
+                stack_model_version,
+                ..InstanceConfig::default()
+            });
         }
     }
     configs
-}
-
-/// The error of a binary module that cannot be parsed: the prepass's when it runs first, the
-/// validator's otherwise.
-fn unparsable(config: &InstanceConfig) -> &'static str {
-    if config.centralized_errors {
-        MALFORMED
-    } else {
-        VALIDATION
-    }
 }
 
 fn executor(config: &InstanceConfig) -> WasmerExecutor {
@@ -247,10 +229,7 @@ fn every_truncation_is_refused() {
                 // the start section, before the cut)
                 let err = compile(&config, prefix).expect_err("truncated module accepted");
                 let start_refused = err.contains(START_REFUSED);
-                assert!(
-                    err.contains(unparsable(&config)) || start_refused,
-                    "len {len}: {err}"
-                );
+                assert!(err.contains(MALFORMED) || start_refused, "len {len}: {err}");
             }
         }
     }
@@ -276,16 +255,16 @@ fn garbage_after_the_header_is_refused() {
     cases.push(trailing);
     for config in all_configs() {
         for bytes in &cases {
-            assert_refused_with(&config, bytes, unparsable(&config));
+            assert_refused_with(&config, bytes, MALFORMED);
         }
     }
 }
 
-/// Without `centralized_errors`, a module that the validator refuses gets the validator's error, as in
-/// the released VM, even when the prepass would refuse it first (here: an operator that is not on
-/// the whitelist, before the invalid function).
+/// The prepass runs before the validator of the compiler: a module that both refuse gets the error
+/// of the prepass (here: bytes it cannot parse, and an operator that is not on the whitelist,
+/// before an invalid function).
 #[test]
-fn without_centralized_errors_the_validator_error_comes_first() {
+fn the_prepass_error_comes_first() {
     let unknown_section = b"\0asm\x01\0\0\0\x20\0".to_vec();
     let float_then_invalid = wat2wasm(
         br#"(module
@@ -295,40 +274,22 @@ fn without_centralized_errors_the_validator_error_comes_first() {
   (func (drop (i64.add (i32.const 1) (i32.const 2)))))"#,
     )
     .unwrap();
-    let released = InstanceConfig::default();
+    let config = InstanceConfig::default();
     assert_eq!(
-        compile(&released, &unknown_section).unwrap_err(),
-        "Validation error: invalid section code: 32 (at offset 10)"
-    );
-    assert!(
-        compile(&released, &float_then_invalid)
-            .unwrap_err()
-            .starts_with("Validation error: type mismatch"),
-    );
-
-    let hardened = InstanceConfig {
-        centralized_errors: true,
-        ..InstanceConfig::default()
-    };
-    assert_eq!(
-        compile(&hardened, &unknown_section).unwrap_err(),
+        compile(&config, &unknown_section).unwrap_err(),
         "malformed contract code: unknown section id 32"
     );
     assert!(
-        compile(&hardened, &float_then_invalid)
+        compile(&config, &float_then_invalid)
             .unwrap_err()
             .contains("Unsupported operator: F32Const"),
     );
 }
 
-/// Empty code is refused before any other check with `centralized_errors`. Without it, the host
-/// refuses empty code before calling the executor, which only checks that it is refused.
+/// Empty code is refused before any other check.
 #[test]
 fn empty_code_is_refused() {
     for config in all_configs() {
-        let err = compile(&config, &[]).unwrap_err();
-        if config.centralized_errors {
-            assert_eq!(err, "contract code is empty");
-        }
+        assert_eq!(compile(&config, &[]).unwrap_err(), "contract code is empty");
     }
 }

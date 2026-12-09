@@ -56,13 +56,6 @@ fn changed_configs() -> Vec<(&'static str, InstanceConfig)> {
             },
         ),
         (
-            "centralized_errors",
-            InstanceConfig {
-                centralized_errors: true,
-                ..base.clone()
-            },
-        ),
-        (
             "meter_locals_per_function",
             InstanceConfig {
                 meter_locals_per_function: true,

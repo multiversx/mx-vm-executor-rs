@@ -32,6 +32,7 @@ pub struct vm_exec_instance_config_t {
     // not read: text is always refused
     pub disallow_text_format: bool,
     pub stack_model_version: u32,
+    // not read: the errors are always the executor's own
     pub centralized_errors: bool,
     // not read: non-function imports are always refused
     pub disallow_non_function_imports: bool,
@@ -63,7 +64,6 @@ impl vm_exec_instance_config_t {
             max_memory_grow: self.max_memory_grow,
             max_memory_grow_delta: self.max_memory_grow_delta,
             stack_model_version,
-            centralized_errors: self.centralized_errors,
         })
     }
 }
@@ -176,7 +176,6 @@ mod tests {
         let config = c_config.to_instance_config().unwrap();
         assert_eq!(config.opcode_version, OpcodeVersion::V1_1);
         assert_eq!(config.stack_model_version, StackModelVersion::V1_0);
-        assert!(config.centralized_errors);
         assert!(config.meter_locals_per_function);
         assert_eq!(config.unmetered_locals, 2);
         assert_eq!(config.local_allocate_cost, 6);

@@ -48,30 +48,13 @@ pub struct InstanceConfig {
     /// budget also bounds the depth, since every frame weighs at least the base weight of the model.
     /// The model is generated code, selected by its version.
     pub stack_model_version: StackModelVersion,
-
-    /// When set, the errors of the creation of an instance are the executor's own, and
-    /// deterministic:
-    ///
-    /// * the prepass (the executor's own checks on the raw bytes) runs first, on bytes that
-    ///   nothing has read before: it refuses what it does not accept, whatever else is wrong with
-    ///   the module, and it fails closed on bytes it cannot parse;
-    /// * a module that fails to compile is refused with one fixed error, [`COMPILATION_FAILED`],
-    ///   whatever the reason: a validation error, a refusal of a middleware or of the code
-    ///   generator, a panic of the compiler. The details are only logged. Singlepass compiles the
-    ///   functions of a module in parallel, and when several fail, which error it returns depends
-    ///   on the threads; the error text, which the host may pass on to contracts, must not.
-    ///
-    /// When not set (the legacy behaviour), the errors are those of the released VM: the
-    /// validator of the compiler runs first, where there was no prepass, so a module that the
-    /// validator refuses gets the validator's error ("Validation error: ..."), and one that it
-    /// cannot parse its parse error, before any check of the prepass (the module is then
-    /// validated a second time, when it is compiled); the compiler's error is returned as it is,
-    /// and a compiler panic is not caught. The errors of the prepass and of instantiation are
-    /// deterministic either way.
-    pub centralized_errors: bool,
 }
 
-/// The error of a module that fails to compile, with [`InstanceConfig::centralized_errors`].
+/// The error of a module that fails to compile, whatever the reason: a validation error, a refusal
+/// of a middleware or of the code generator, a panic of the compiler. The details are only logged.
+/// Singlepass compiles the functions of a module in parallel, and when several fail, which error
+/// it returns depends on the threads; the error text, which the host may pass on to contracts,
+/// must not.
 pub const COMPILATION_FAILED: &str = "contract compilation failed";
 
 impl InstanceConfig {
@@ -92,7 +75,6 @@ impl InstanceConfig {
         out.extend_from_slice(&self.max_memory_grow.to_le_bytes());
         out.extend_from_slice(&self.max_memory_grow_delta.to_le_bytes());
         out.extend_from_slice(&self.stack_model_version.to_u32().to_le_bytes());
-        out.push(self.centralized_errors as u8);
         out
     }
 }
@@ -108,7 +90,6 @@ impl Default for InstanceConfig {
             max_memory_grow: 0,
             max_memory_grow_delta: 0,
             stack_model_version: StackModelVersion::Unconstrained,
-            centralized_errors: false,
         }
     }
 }

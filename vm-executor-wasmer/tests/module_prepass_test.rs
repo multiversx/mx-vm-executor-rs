@@ -1,8 +1,5 @@
 //! The raw-bytes check that runs before compilation (`wasmer_module_prepass.rs`): the opcode
 //! whitelist, the start function and the value types, in one pass.
-//!
-//! Under `centralized_errors`: without it (legacy), the validator of the compiler reads the module
-//! first, and its errors come first (see `binary_format_test.rs`).
 
 use multiversx_chain_vm_executor::CodedError;
 use multiversx_chain_vm_executor::{
@@ -25,7 +22,6 @@ fn executor(opcode_version: OpcodeVersion) -> WasmerExecutor {
     executor
         .set_instance_config(InstanceConfig {
             opcode_version,
-            centralized_errors: true,
             ..InstanceConfig::default()
         })
         .unwrap();

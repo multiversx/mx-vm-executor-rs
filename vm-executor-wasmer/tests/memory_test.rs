@@ -15,7 +15,9 @@
 
 mod common;
 
-use common::{assert_rejected, compile_under_every_opcode_version as compile};
+use common::{
+    assert_refused_by_validator, assert_rejected, compile_under_every_opcode_version as compile,
+};
 use multiversx_chain_vm_executor::{
     BreakpointValueLegacy, CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig,
     InstanceLegacy, MAX_MEMORIES, MAX_MEMORY_GROW_INSTRUCTIONS, MAX_MEMORY_PAGES,
@@ -69,7 +71,7 @@ fn empty_memory_is_accepted() {
 fn minimum_over_maximum_is_rejected() {
     assert_rejected(
         &with_memory("(memory 2 1)"),
-        "size minimum must not be greater than maximum",
+        "memory minimum exceeds its maximum",
     );
 }
 
@@ -77,7 +79,7 @@ fn minimum_over_maximum_is_rejected() {
 fn sizes_over_the_validator_cap_are_rejected() {
     // the fork's own cap (1000 pages) answers before the executor's, with upstream's message
     for memory in ["(memory 1001)", "(memory 1 1001)", "(memory 1 65536)"] {
-        assert_rejected(
+        assert_refused_by_validator(
             &with_memory(memory),
             "memory size must be at most 65536 pages",
         );
@@ -86,11 +88,11 @@ fn sizes_over_the_validator_cap_are_rejected() {
 
 #[test]
 fn shared_memory_and_memory64_are_rejected() {
-    assert_rejected(
+    assert_refused_by_validator(
         &with_memory("(memory 1 1 shared)"),
         "threads must be enabled for shared memories",
     );
-    assert_rejected(
+    assert_refused_by_validator(
         &with_memory("(memory i64 1 1)"),
         "memory64 must be enabled for 64-bit memories",
     );
@@ -99,7 +101,10 @@ fn shared_memory_and_memory64_are_rejected() {
 #[test]
 fn memory_count_is_capped() {
     assert_eq!(MAX_MEMORIES, 1);
-    assert_rejected(&with_memory("(memory 1) (memory 1)"), "multiple memories");
+    assert_rejected(
+        &with_memory("(memory 1) (memory 1)"),
+        "more than one memory declared in smart contract",
+    );
 }
 
 #[test]
@@ -397,9 +402,8 @@ fn host_grow_is_bound_by_the_declared_maximum_only() {
     assert!(instance.memory_grow(1).is_err());
 }
 
-/// The memory section is checked by the prepass. With `centralized_errors` it runs first and
-/// gives these their own errors; without it, the validator, which runs first, refuses them as it
-/// did in the released VM.
+/// The memory section is checked by the prepass, before the validator, which refuses these too:
+/// they get errors of their own.
 #[test]
 fn memory_declarations_are_checked_before_compiling() {
     let cases = [
@@ -407,40 +411,23 @@ fn memory_declarations_are_checked_before_compiling() {
             "(memory 1) (memory 1)",
             ErrorCode::MultipleMemories,
             "could not create wasmer instance: multiple memories",
-            "Validation error: multiple memories",
         ),
         (
             "(memory 2 1)",
             ErrorCode::MemoryMinimumOverMaximum,
             "could not create wasmer instance: memory minimum over maximum",
-            "Validation error: size minimum must not be greater than maximum",
         ),
     ];
     let options = CompilationOptionsLegacy {
         gas_limit: 1_000_000,
         opcode_trace: false,
     };
-    for (memory, code, short, legacy) in cases {
+    let executor = WasmerExecutor::new(Box::new(VMHooksLegacyDefault));
+    for (memory, code, short) in cases {
         let wat = with_memory(memory);
         let wasm = wat2wasm(wat.as_bytes()).unwrap();
-        for centralized_errors in [true, false] {
-            let mut executor = WasmerExecutor::new(Box::new(VMHooksLegacyDefault));
-            executor
-                .set_instance_config(InstanceConfig {
-                    centralized_errors,
-                    ..InstanceConfig::default()
-                })
-                .unwrap();
-            let err = executor.new_instance(&wasm, &options).err().unwrap();
-            if centralized_errors {
-                assert_eq!(err.code(), code, "{memory}");
-                assert_eq!(err.short_message().to_string(), short, "{memory}");
-            } else {
-                assert!(
-                    err.legacy_message().starts_with(legacy),
-                    "{memory}: {err:?}"
-                );
-            }
-        }
+        let err = executor.new_instance(&wasm, &options).err().unwrap();
+        assert_eq!(err.code(), code, "{memory}");
+        assert_eq!(err.short_message().to_string(), short, "{memory}");
     }
 }

@@ -4,7 +4,7 @@
 
 use multiversx_chain_vm_executor::CodedError;
 use multiversx_chain_vm_executor::{
-    CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, VMHooksLegacyDefault,
+    CompilationOptionsLegacy, ExecutorLegacy, VMHooksLegacyDefault,
 };
 use multiversx_chain_vm_executor_wasmer::WasmerExecutor;
 use wat::parse_bytes as wat2wasm;
@@ -26,15 +26,7 @@ fn module(extra: &str) -> String {
 }
 
 fn compile(wat: &str) -> Result<(), String> {
-    let mut executor = WasmerExecutor::new(Box::new(VMHooksLegacyDefault));
-    executor
-        .set_instance_config(InstanceConfig {
-            // the errors of the prepass; without it, the validator refuses `v128` first, since
-            // SIMD is off in the engine
-            centralized_errors: true,
-            ..InstanceConfig::default()
-        })
-        .unwrap();
+    let executor = WasmerExecutor::new(Box::new(VMHooksLegacyDefault));
     let bytes = wat2wasm(wat.as_bytes()).unwrap();
     executor
         .new_instance(&bytes, &COMPILATION_OPTIONS)
@@ -146,13 +138,7 @@ fn only_i32_and_i64_are_allowed() {
 #[test]
 fn every_refused_type_has_the_same_code() {
     use multiversx_chain_vm_executor::{ErrorCode, ValueTypeKind};
-    let mut executor = WasmerExecutor::new(Box::new(VMHooksLegacyDefault));
-    executor
-        .set_instance_config(InstanceConfig {
-            centralized_errors: true,
-            ..InstanceConfig::default()
-        })
-        .unwrap();
+    let executor = WasmerExecutor::new(Box::new(VMHooksLegacyDefault));
     for (extra, kind) in [
         ("(global f64 (f64.const 1))", ValueTypeKind::Float),
         ("(type (func (param v128)))", ValueTypeKind::V128),

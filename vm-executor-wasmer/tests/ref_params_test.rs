@@ -5,7 +5,7 @@
 
 use multiversx_chain_vm_executor::CodedError;
 use multiversx_chain_vm_executor::{
-    CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, InstanceLegacy, VMHooksLegacyDefault,
+    CompilationOptionsLegacy, ExecutorLegacy, InstanceLegacy, VMHooksLegacyDefault,
 };
 use multiversx_chain_vm_executor_wasmer::WasmerExecutor;
 use wat::parse_bytes as wat2wasm;
@@ -130,14 +130,7 @@ fn module_without_ref_types_is_accepted() {
 
 #[test]
 fn malformed_bytes_are_refused_by_the_prepass() {
-    // the prepass runs first: without `centralized_errors`, the validator refuses them first
-    let mut executor = WasmerExecutor::new(Box::new(VMHooksLegacyDefault));
-    executor
-        .set_instance_config(InstanceConfig {
-            centralized_errors: true,
-            ..InstanceConfig::default()
-        })
-        .unwrap();
+    let executor = WasmerExecutor::new(Box::new(VMHooksLegacyDefault));
     let err = executor
         .new_instance(
             &[0, 0x61, 0x73, 0x6d, 1, 0, 0, 0, 1, 0xff],

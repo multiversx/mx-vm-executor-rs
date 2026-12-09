@@ -64,7 +64,7 @@ pub enum InstanceCreationError {
     // ---------------------------------------------------------------------------------------------
     // Module checks, before compilation (the prepass)
     // ---------------------------------------------------------------------------------------------
-    /// `contract code is empty`: with `centralized_errors`, before anything else.
+    /// `contract code is empty`: before anything else.
     EmptyCode,
 
     /// `contract code is not a binary WebAssembly module (magic and version 1 expected)`
@@ -104,8 +104,8 @@ pub enum InstanceCreationError {
     /// `table maximum exceeds the allowed limit`
     TableMaximumOverLimit,
 
-    /// `memory minimum exceeds its maximum`. The validator refuses such a module too: without
-    /// `centralized_errors` it runs first, and this error is never reached.
+    /// `memory minimum exceeds its maximum`. The validator refuses such a module too, but it runs
+    /// after the prepass.
     MemoryMinimumOverMaximum,
 
     /// OPEN: `WebAssembly translation error: Error in middleware metering_middleware: Unsupported
@@ -135,7 +135,7 @@ pub enum InstanceCreationError {
     // ---------------------------------------------------------------------------------------------
     // Compilation
     // ---------------------------------------------------------------------------------------------
-    /// `contract compilation failed`: any compilation failure, with `centralized_errors`.
+    /// `contract compilation failed`: any compilation failure, a panic of the compiler included.
     CompilationFailed,
 
     /// OPEN: Wasmer's `CompileError`, without `centralized_errors`: the validator's,

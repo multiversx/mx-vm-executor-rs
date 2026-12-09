@@ -37,7 +37,7 @@ fn deploy_more_than_maximum_locals_fails() {
     // The metering middleware refuses it while compiling.
     assert!(matches!(
         try_instance(MAX_FUNCTION_LOCALS as usize + 1),
-        Err(InstanceCreationError::Compilation(_))
+        Err(InstanceCreationError::CompilationFailed)
     ));
 }
 

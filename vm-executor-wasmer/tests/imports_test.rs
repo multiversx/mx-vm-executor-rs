@@ -6,7 +6,9 @@
 
 mod common;
 
-use common::{assert_rejected, compile_under_every_opcode_version as compile};
+use common::{
+    assert_refused_by_validator, assert_rejected, compile_under_every_opcode_version as compile,
+};
 use multiversx_chain_vm_executor::CodedError;
 use multiversx_chain_vm_executor::{
     CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, MAX_FUNCTIONS, VMHooksLegacyDefault,
@@ -69,7 +71,7 @@ fn repeated_imports_count_as_functions() {
     let imports = |n: u32| FUNCTION_IMPORT.repeat(n as usize);
     // `$init` is a function too
     compile(&with_imports(&imports(MAX_FUNCTIONS - 1))).unwrap();
-    assert_rejected(
+    assert_refused_by_validator(
         &with_imports(&imports(MAX_FUNCTIONS)),
         "funcs count is out of bounds",
     );

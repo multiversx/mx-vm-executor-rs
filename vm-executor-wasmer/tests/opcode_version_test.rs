@@ -125,38 +125,16 @@ fn tail_call_modules() -> Vec<(&'static str, String)> {
 
 #[test]
 fn tail_calls_are_rejected_under_every_version() {
-    // no version has a tail call opcode, so under `centralized_errors` the whitelist of the
-    // prepass, which runs first, refuses them; otherwise the validator does, where tail calls are
-    // not enabled
-    for (version, centralized_errors, expected) in [
-        (
-            OpcodeVersion::V1_0,
-            false,
-            "tail calls support is not enabled",
-        ),
-        (OpcodeVersion::V1_0, true, "Unsupported operator"),
-        (
-            OpcodeVersion::V1_1,
-            false,
-            "tail calls support is not enabled",
-        ),
-        (OpcodeVersion::V1_1, true, "Unsupported operator"),
-    ] {
-        let mut executor = WasmerExecutor::new(Box::new(VMHooksLegacyDefault));
-        executor
-            .set_instance_config(InstanceConfig {
-                opcode_version: version,
-                centralized_errors,
-                ..InstanceConfig::default()
-            })
-            .unwrap();
+    // no version has a tail call opcode: the whitelist of the prepass refuses them
+    for version in [OpcodeVersion::V1_0, OpcodeVersion::V1_1] {
+        let executor = new_executor(version);
         for (opcode, wat) in tail_call_modules() {
             let err = compile(&executor, &wat)
                 .err()
                 .unwrap_or_else(|| panic!("{opcode} accepted by {version:?}"));
             assert!(
-                err.contains(expected),
-                "{opcode} under {version:?}, centralized_errors {centralized_errors}: unexpected error {err:?}"
+                err.contains("Unsupported operator"),
+                "{opcode} under {version:?}: unexpected error {err:?}"
             );
         }
     }
