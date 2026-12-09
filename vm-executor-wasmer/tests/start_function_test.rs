@@ -7,7 +7,6 @@
 //! re-run the start function). The executor rejects such modules from the raw
 //! bytes, before compilation.
 
-use multiversx_chain_vm_executor::CodedError;
 use multiversx_chain_vm_executor::{
     CompilationOptionsLegacy, ExecutorLegacy, InstanceLegacy, VMHooksLegacyDefault,
 };
@@ -56,14 +55,14 @@ const NO_START_FUNCTION_WAT: &str = r#"
   (export "init" (func $init)))
 "#;
 
-const START_FUNCTION_NOT_ALLOWED: &str = "start function is not allowed";
+const START_FUNCTION_NOT_ALLOWED: &str = "start function not allowed";
 
 fn try_new_instance(wat: &str) -> Result<Box<dyn InstanceLegacy>, String> {
     let executor = WasmerExecutor::new(Box::new(VMHooksLegacyDefault));
     let wasm_bytes = wat2wasm(wat.as_bytes()).unwrap();
     executor
         .new_instance(&wasm_bytes, &COMPILATION_OPTIONS)
-        .map_err(|err| err.legacy_message())
+        .map_err(|err| err.to_string())
 }
 
 #[test]

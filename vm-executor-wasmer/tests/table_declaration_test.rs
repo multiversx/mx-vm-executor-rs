@@ -49,10 +49,7 @@ fn module_without_table_is_accepted() {
 
 #[test]
 fn table_without_maximum_is_rejected() {
-    assert_rejected(
-        &with_table("(table 1 funcref)"),
-        "table must declare a maximum size",
-    );
+    assert_rejected(&with_table("(table 1 funcref)"), "table maximum missing");
 }
 
 #[test]
@@ -60,11 +57,11 @@ fn table_maximum_over_the_limit_is_rejected() {
     let over = MAX_TABLE_ELEMENTS + 1;
     assert_rejected(
         &with_table(&format!("(table 1 {over} funcref)")),
-        "table maximum exceeds the allowed limit",
+        "table maximum over limit",
     );
     assert_rejected(
         &with_table("(table 1 0xffffffff funcref)"),
-        "table maximum exceeds the allowed limit",
+        "table maximum over limit",
     );
 }
 
@@ -73,7 +70,7 @@ fn table_minimum_over_its_maximum_is_rejected() {
     // the validator refuses it too, but the prepass runs first
     assert_rejected(
         &with_table("(table 2 1 funcref)"),
-        "table minimum exceeds its maximum",
+        "table minimum over maximum",
     );
 }
 
@@ -85,7 +82,7 @@ fn externref_table_is_rejected() {
   (memory 1)
   (export "memory" (memory 0))
   (export "init" (func $init)))"#;
-    assert_rejected(wat, "table element type must be funcref");
+    assert_rejected(wat, "invalid table element type");
 }
 
 #[test]

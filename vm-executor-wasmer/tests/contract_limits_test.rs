@@ -10,15 +10,14 @@
 mod common;
 
 use common::{
-    assert_refused_by_validator, assert_rejected, compile_under_every_opcode_version as compile,
-    validator_error,
+    COMPILATION_FAILED, assert_refused_by_validator, assert_rejected,
+    compile_under_every_opcode_version as compile, validator_error,
 };
-use multiversx_chain_vm_executor::CodedError;
 use multiversx_chain_vm_executor::{
-    COMPILATION_FAILED, CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig,
-    MAX_BR_TABLE_TARGETS, MAX_DATA_SEGMENTS, MAX_FUNCTION_LOCALS, MAX_FUNCTION_NAME_LENGTH,
-    MAX_FUNCTION_PARAMS, MAX_FUNCTION_RESULTS, MAX_FUNCTIONS, MAX_GLOBALS, MAX_NAME_BYTES,
-    MAX_TYPES, VMHooksLegacyDefault,
+    CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, MAX_BR_TABLE_TARGETS,
+    MAX_DATA_SEGMENTS, MAX_FUNCTION_LOCALS, MAX_FUNCTION_NAME_LENGTH, MAX_FUNCTION_PARAMS,
+    MAX_FUNCTION_RESULTS, MAX_FUNCTIONS, MAX_GLOBALS, MAX_NAME_BYTES, MAX_TYPES,
+    VMHooksLegacyDefault,
 };
 use multiversx_chain_vm_executor_wasmer::WasmerExecutor;
 use wat::parse_bytes as wat2wasm;
@@ -112,7 +111,7 @@ fn compile_metered(wat: &str) -> Result<(), String> {
     executor
         .new_instance(&wasm, &options)
         .map(|_| ())
-        .map_err(|e| e.legacy_message())
+        .map_err(|e| e.to_string())
 }
 
 fn with_function(signature: &str, body: &str) -> String {
@@ -254,10 +253,7 @@ fn name_length_is_capped() {
         )
     };
     compile(&endpoint(MAX_FUNCTION_NAME_LENGTH - 1)).unwrap();
-    assert_rejected(
-        &endpoint(MAX_FUNCTION_NAME_LENGTH),
-        "invalid function (invalid name)",
-    );
+    assert_rejected(&endpoint(MAX_FUNCTION_NAME_LENGTH), "invalid export name");
 }
 
 /// Known gap: exports are not limited by count (the fork's `MAX_WASM_EXPORTS` only applies to

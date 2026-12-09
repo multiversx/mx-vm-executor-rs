@@ -5,7 +5,6 @@
 //!
 //! The contracts are WAT, like in the other executor tests. A NUL byte in a name is `\00`.
 
-use multiversx_chain_vm_executor::CodedError;
 use multiversx_chain_vm_executor::{
     CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, MAX_FUNCTION_NAME_LENGTH,
     VMHooksLegacyDefault,
@@ -18,7 +17,7 @@ const COMPILATION_OPTIONS: CompilationOptionsLegacy = CompilationOptionsLegacy {
     opcode_trace: false,
 };
 
-const INVALID_NAME: &str = "invalid function (invalid name)";
+const INVALID_NAME: &str = "invalid export name";
 
 /// A module whose functions are all void (`$f`), with one export per name. The names are the text
 /// between the quotes in WAT, so escapes like `\00` can be used.
@@ -44,7 +43,7 @@ fn compile(wat: &str) -> Result<(), String> {
     executor
         .new_instance(&wat2wasm(wat.as_bytes()).unwrap(), &COMPILATION_OPTIONS)
         .map(|_| ())
-        .map_err(|err| err.legacy_message())
+        .map_err(|err| err.to_string())
 }
 
 #[test]
@@ -145,7 +144,7 @@ fn other_errors_are_reported_before_the_names() {
                 r#"(module (memory 1) (export "memory" (memory 0))
   (func $f f32.const 0 drop) {bad_export})"#
             ),
-            "Unsupported operator",
+            "opcode not allowed",
         ),
         (
             "unknown import",

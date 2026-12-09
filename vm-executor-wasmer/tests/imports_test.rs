@@ -15,7 +15,7 @@ use multiversx_chain_vm_executor::{
 };
 use multiversx_chain_vm_executor_wasmer::WasmerExecutor;
 
-const ONLY_FUNCTION_IMPORTS: &str = "only function imports are allowed in smart contracts";
+const ONLY_FUNCTION_IMPORTS: &str = "non-function import not allowed";
 
 /// Asserts that a module with a non-function import is rejected by the prepass.
 fn assert_non_function_import_rejected(wat: &str) {
@@ -105,7 +105,7 @@ fn export_named_like_an_import_is_accepted() {
     compile(wat).unwrap();
 }
 
-/// The link errors of imports have codes of their own; their legacy message is Wasmer's.
+/// The link errors of imports have codes of their own; their details are Wasmer's message.
 #[test]
 fn link_errors_of_imports_have_their_codes() {
     let mut executor = WasmerExecutor::new(Box::new(VMHooksLegacyDefault));
@@ -133,6 +133,9 @@ fn link_errors_of_imports_have_their_codes() {
         let err = executor.new_instance(&wasm, &options).err().unwrap();
         assert_eq!(err.code().as_u32(), code);
         assert_eq!(err.short_message().to_string(), short);
-        assert!(err.legacy_message().starts_with("Error while importing"));
+        assert!(
+            err.to_string()
+                .starts_with(&format!("{short}: Error while importing"))
+        );
     }
 }

@@ -34,8 +34,7 @@
 //!   for a refused value type, from a fixed list): the same on every
 //!   node, and at most [`MAX_SHORT_MESSAGE_LEN`] bytes, so it can cross the C API in a fixed
 //!   buffer;
-//! * the **long message**, its `Display`, for tooling and logs (and for the VM before
-//!   `InstanceConfig::centralized_errors`, which gives the texts of the released VM): it holds the
+//! * the **long message**, its `Display`, for tooling and logs: the short message, then the
 //!   details, such as the names, the offsets, and the text of Wasmer or wasmparser.
 
 use std::fmt::{self, Display, Formatter};
@@ -71,6 +70,9 @@ pub enum ErrorCode {
     NoFrameWeights = 217,
     MemoryMinimumOverMaximum = 218,
     CompilationFailed = 230,
+    // Retired: no error has this code any more (it was the compiler's own error, now always
+    // `CompilationFailed`). Kept so that the C header does not change, and so that the number is
+    // not reused.
     Compilation = 231,
     ContractNotAvailable = 240,
     NoExecutor = 241,
@@ -183,22 +185,6 @@ pub trait CodedError: std::error::Error {
 
     /// The short message of the error, for the VM: see the module documentation.
     fn short_message(&self) -> ShortMessage;
-
-    /// The message of the released VM, frozen: what the VM gives without
-    /// `InstanceConfig::centralized_errors`. A node replaying the blocks from before that flag
-    /// needs these texts as they were, so they never change.
-    fn legacy_message(&self) -> String;
-}
-
-/// Writes a formatting function to a string: the legacy messages are written by such functions.
-pub(crate) fn format_with(write: impl Fn(&mut Formatter) -> fmt::Result) -> String {
-    struct FormatWith<W>(W);
-    impl<W: Fn(&mut Formatter) -> fmt::Result> Display for FormatWith<W> {
-        fn fmt(&self, f: &mut Formatter) -> fmt::Result {
-            (self.0)(f)
-        }
-    }
-    FormatWith(write).to_string()
 }
 
 /// Writes a long message: the short message, then the details, if any.
@@ -286,7 +272,6 @@ mod tests {
             (Box::new(C::NoFrameWeights(foreign())), 217),
             (Box::new(C::MemoryMinimumOverMaximum), 218),
             (Box::new(C::CompilationFailed), 230),
-            (Box::new(C::Compilation(foreign())), 231),
             (Box::new(C::ContractNotAvailable(foreign())), 240),
             (Box::new(C::NoExecutor), 241),
             (Box::new(C::Setup(S::NoMemory)), 303),
@@ -388,7 +373,6 @@ mod tests {
             "217 could not create wasmer instance: stack model not applicable",
             "218 could not create wasmer instance: memory minimum over maximum",
             "230 could not create wasmer instance: compilation failed",
-            "231 could not create wasmer instance: compiler error",
             "240 could not create wasmer instance: contract not available",
             "241 could not create wasmer instance: no executor",
             "303 could not create wasmer instance: no memory",

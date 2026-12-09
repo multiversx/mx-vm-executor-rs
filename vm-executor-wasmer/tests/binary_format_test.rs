@@ -13,7 +13,6 @@
 //!
 //! Each case is checked under every combination of opcode version and stack model version.
 
-use multiversx_chain_vm_executor::CodedError;
 use multiversx_chain_vm_executor::{
     CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, InstanceLegacy, OpcodeVersion,
     StackModelVersion, VMHooksLegacyDefault,
@@ -26,10 +25,10 @@ const OPTIONS: CompilationOptionsLegacy = CompilationOptionsLegacy {
     opcode_trace: false,
 };
 
-const NOT_BINARY: &str = "contract code is not a binary WebAssembly module";
-const MALFORMED: &str = "malformed contract code";
-const START_REFUSED: &str = "start function is not allowed";
-const REF_REFUSED: &str = "reference types in function signatures";
+const NOT_BINARY: &str = "not a wasm binary";
+const MALFORMED: &str = "malformed code";
+const START_REFUSED: &str = "start function not allowed";
+const REF_REFUSED: &str = "value type not allowed (reference)";
 
 /// A valid contract.
 const PLAIN_WAT: &str = r#"(module
@@ -100,7 +99,7 @@ fn executor(config: &InstanceConfig) -> WasmerExecutor {
 fn instantiate(config: &InstanceConfig, bytes: &[u8]) -> Result<Box<dyn InstanceLegacy>, String> {
     executor(config)
         .new_instance(bytes, &OPTIONS)
-        .map_err(|e| e.legacy_message())
+        .map_err(|e| e.to_string())
 }
 
 fn compile(config: &InstanceConfig, bytes: &[u8]) -> Result<(), String> {
@@ -237,25 +236,31 @@ fn every_truncation_is_refused() {
 
 #[test]
 fn garbage_after_the_header_is_refused() {
-    let mut cases: Vec<Vec<u8>> = vec![
+    let mut cases: Vec<(Vec<u8>, &str)> = vec![
         // unknown section id
-        b"\0asm\x01\0\0\0\x7f\x00".to_vec(),
+        (b"\0asm\x01\0\0\0\x7f\x00".to_vec(), "unknown section"),
         // section longer than the module
-        b"\0asm\x01\0\0\0\x01\x7f\x00".to_vec(),
+        (b"\0asm\x01\0\0\0\x01\x7f\x00".to_vec(), MALFORMED),
         // bad LEB128
-        b"\0asm\x01\0\0\0\x01\xff\xff\xff\xff\xff\x00".to_vec(),
+        (
+            b"\0asm\x01\0\0\0\x01\xff\xff\xff\xff\xff\x00".to_vec(),
+            MALFORMED,
+        ),
         // invalid type form
-        b"\0asm\x01\0\0\0\x01\x02\x01\xff".to_vec(),
+        (b"\0asm\x01\0\0\0\x01\x02\x01\xff".to_vec(), MALFORMED),
         // module-linking section (id 14)
-        b"\0asm\x01\0\0\0\x0e\x01\x00".to_vec(),
+        (
+            b"\0asm\x01\0\0\0\x0e\x01\x00".to_vec(),
+            "module linking not allowed",
+        ),
     ];
     // trailing garbage after a valid module
     let mut trailing = wat2wasm(PLAIN_WAT.as_bytes()).unwrap().to_vec();
     trailing.extend_from_slice(b"(module)");
-    cases.push(trailing);
+    cases.push((trailing, MALFORMED));
     for config in all_configs() {
-        for bytes in &cases {
-            assert_refused_with(&config, bytes, MALFORMED);
+        for (bytes, expected) in &cases {
+            assert_refused_with(&config, bytes, expected);
         }
     }
 }
@@ -277,12 +282,12 @@ fn the_prepass_error_comes_first() {
     let config = InstanceConfig::default();
     assert_eq!(
         compile(&config, &unknown_section).unwrap_err(),
-        "malformed contract code: unknown section id 32"
+        "could not create wasmer instance: unknown section: id 32"
     );
     assert!(
         compile(&config, &float_then_invalid)
             .unwrap_err()
-            .contains("Unsupported operator: F32Const"),
+            .contains("opcode not allowed: F32Const"),
     );
 }
 
@@ -290,6 +295,9 @@ fn the_prepass_error_comes_first() {
 #[test]
 fn empty_code_is_refused() {
     for config in all_configs() {
-        assert_eq!(compile(&config, &[]).unwrap_err(), "contract code is empty");
+        assert_eq!(
+            compile(&config, &[]).unwrap_err(),
+            "could not create wasmer instance: empty code"
+        );
     }
 }

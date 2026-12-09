@@ -2,7 +2,6 @@
 //! compiling: every module here is valid, and is compiled with the stack model off; with it on, a
 //! module with a function one over a limit is refused, and one at the limit compiles.
 
-use multiversx_chain_vm_executor::CodedError;
 use multiversx_chain_vm_executor::{
     CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, StackModel, StackModelVersion,
     VMHooksLegacyDefault,
@@ -15,7 +14,7 @@ const OPTIONS: CompilationOptionsLegacy = CompilationOptionsLegacy {
     opcode_trace: false,
 };
 
-const OVER_LIMIT: &str = "contract function is over the limits of the stack model";
+const OVER_LIMIT: &str = "could not create wasmer instance: function over stack limits";
 
 fn model() -> StackModel {
     StackModel::of_version(StackModelVersion::V1_0).unwrap()
@@ -33,7 +32,7 @@ fn compile(wat: &str, version: StackModelVersion) -> Result<(), String> {
     executor
         .new_instance(&wasm, &OPTIONS)
         .map(|_| ())
-        .map_err(|e| e.legacy_message())
+        .map_err(|e| e.to_string())
 }
 
 /// Compiles with the model off, then on, and returns the result with the model on.

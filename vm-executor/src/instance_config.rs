@@ -50,13 +50,6 @@ pub struct InstanceConfig {
     pub stack_model_version: StackModelVersion,
 }
 
-/// The error of a module that fails to compile, whatever the reason: a validation error, a refusal
-/// of a middleware or of the code generator, a panic of the compiler. The details are only logged.
-/// Singlepass compiles the functions of a module in parallel, and when several fail, which error
-/// it returns depends on the threads; the error text, which the host may pass on to contracts,
-/// must not.
-pub const COMPILATION_FAILED: &str = "contract compilation failed";
-
 impl InstanceConfig {
     /// A deterministic byte encoding of the whole config.
     ///

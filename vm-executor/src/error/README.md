@@ -1,22 +1,13 @@
 # Executor errors
 
-Every error that the executor reports to the VM through the C API. The VM can put this text in
-consensus-visible output: the `ReturnMessage` of a failed deploy or call (and from there, a
-callback's argument and its gas), or the `internalVMErrors` log. So the text is part of the
-specification. A message must not change unless the VM has a flag that switches to the new text.
-
-The definitions are in this directory, one file per operation. In each file, a test named
-`messages_are_the_specified_ones` checks the exact legacy text of every variant.
-
-## Messages
-
-Every error has three texts (see `CodedError`, in `error_code.rs`):
+Every error that the executor reports to the VM. Each has a numeric code and two texts:
 
 | Message | Method | For | Rules |
 |---|---|---|---|
-| short | `short_message` | the VM, with `InstanceConfig::centralized_errors` | `<prefix>: <reason>`: the prefix names the operation (one per type), the reason the error (one per code; a refused value type adds its kind, from a fixed list). Fixed, lowercase ASCII, nothing from the contract or the libraries, at most `MAX_SHORT_MESSAGE_LEN` (127) bytes, so that it crosses the C API in a buffer of 128 bytes (`VM_EXEC_MESSAGE_BUFFER_LEN`). The test `codes_are_the_specified_ones` pins every one |
-| long | `Display` | tooling (the framework, logs) | the short message, then the details: names, ids, the text of Wasmer or wasmparser. Free to change |
-| legacy | `legacy_message` | the VM, without `centralized_errors` | the text of the released VM, frozen: a node replaying the blocks from before the flag needs it as it was. The column "Message" in the tables below |
+| short | `short_message` | the VM, which can put it in consensus-visible output: the `ReturnMessage` of a failed deploy or call (and from there, a callback's argument and its gas), or the `internalVMErrors` log | `<prefix>: <reason>`: the prefix names the operation (one per type), the reason the error (one per code; a refused value type adds its kind, from a fixed list). Fixed, lowercase ASCII, nothing from the contract or the libraries, at most `MAX_SHORT_MESSAGE_LEN` (127) bytes, so that it crosses the C API in a buffer of 128 bytes (`VM_EXEC_MESSAGE_BUFFER_LEN`). Part of the specification: it must not change unless the VM has a flag that switches to the new text. The test `codes_are_the_specified_ones` (in `error_code.rs`) pins every one |
+| long | `Display` | tooling and logs (the framework, the node's logs) | the short message, then the details, if any: names, ids, limits, the text of Wasmer or wasmparser (a `ForeignMessage`). Free to change |
+
+The definitions are in this directory, one file per operation.
 
 The prefixes:
 
@@ -29,11 +20,9 @@ The prefixes:
 | `InstanceResetError` | `could not reset wasmer instance` |
 | `InstanceCacheError` | `could not cache wasmer instance` |
 
-Every C API function that can fail writes its error in two places: the short message in the
-`vm_exec_error_t` that the caller passes (a buffer of 128 bytes, which any short message fits),
-and the legacy message as the last error of the thread (`vm_exec_last_error_message`). The host
-reads one or the other, depending on `centralized_errors`; the last error is meant to go away with
-the flag.
+Every C API function that can fail returns the code, and writes the error in two places: the short
+message in the `vm_exec_error_t` that the caller passes (a buffer of 128 bytes, which any short
+message fits), and the long message as the last error of the thread (`vm_exec_last_error_message`).
 
 Every short message (a setup error, 3xx, has one per operation it is part of):
 
@@ -60,7 +49,7 @@ Every short message (a setup error, 3xx, has one per operation it is part of):
 | 217 | `could not create wasmer instance: stack model not applicable` |
 | 218 | `could not create wasmer instance: memory minimum over maximum` |
 | 230 | `could not create wasmer instance: compilation failed` |
-| 231 | `could not create wasmer instance: compiler error` |
+| 231 | retired: no error has it any more (every compilation failure is 230) |
 | 240 | `could not create wasmer instance: contract not available` |
 | 241 | `could not create wasmer instance: no executor` |
 | 303 | `could not create wasmer instance: no memory` |
@@ -116,7 +105,7 @@ Every short message (a setup error, 3xx, has one per operation it is part of):
 | `InstanceResetError` | `instance_reset_error.rs` | `InstanceLegacy::reset`, `Instance::reset` |
 | `InstanceCacheError` | `instance_cache_error.rs` | `InstanceLegacy::cache`, `Instance::cache` |
 | `GlobalAccessError` | `global_access_error.rs` | nested in the other errors: access to the middlewares' globals and to the memory |
-| `ForeignMessage` | `foreign_message.rs` | nested: text that this crate does not control |
+| `ForeignMessage` | `foreign_message.rs` | nested: text that this crate does not control, in the details of a long message only |
 
 ## Codes
 
@@ -143,174 +132,155 @@ A `GlobalAccessError` takes a range of 10 in the range of the error that contain
 
 Some variants are only reached through the new traits (`Executor`, `Instance`, `InstanceState`),
 never through the C API: `ContractNotAvailable` (240), `NoExecutor` (241 and 407), `CacheArtifactEmpty` (406),
-`InstanceDropped` (505), `EarlyExitNotSupported` (506) and `Memory` (531-534). Their legacy
-message is not frozen by a released VM; it is pinned all the same.
+`InstanceDropped` (505), `EarlyExitNotSupported` (506) and `Memory` (531-534).
 
-## Open and closed errors
+Retired codes are kept in `ErrorCode`, so that the C header does not change and the numbers are
+never reused: 203 (text contracts, now refused as 202) and 231 (the compiler's own error, now
+always 230).
 
-A **closed** error has text that this crate defines completely: a fixed string, or a fixed string
-plus numbers. An **open** error carries a `ForeignMessage`. Its text comes from a dependency
-(Wasmer, wasmparser, the `wat` crate), from the operating system, or from the contract itself.
-`is_closed()` on each type says which kind an error is.
+## The variants
 
-The "Same on every node" column says whether two nodes that run the same transaction get the same
-text. "Contract text" means that the contract's author chooses part of the message.
+The "Details" column is what the long message adds after the short message.
 
 ## `ExecutorInitError`
 
-| Variant | Code | Message | Kind |
+| Variant | Code | Details | When |
 |---|---|---|---|
-| `VMHooksAlreadySet` | 101 | `WasmerExecutor already set vmhooks, further configuration not allowed` | closed |
-| `InstanceConfigWriteLock` | 102 | `Failed to acquire lock for setting instance config` | closed (the lock is poisoned) |
+| `VMHooksAlreadySet` | 101 | | the VM hooks were already set |
+| `InstanceConfigWriteLock` | 102 | | the lock of the instance config is poisoned |
 
 ## `InstanceCreationError`
 
 ### Module checks before compilation (the prepass)
 
-| Variant | Code | Message | Kind | Same on every node |
-|---|---|---|---|---|
-| `EmptyCode` | 201 | `contract code is empty` | closed. Only with `centralized_errors`, before any other check | yes |
-| `NotBinaryWasm` | 202 | `contract code is not a binary WebAssembly module (magic and version 1 expected)` | closed | yes |
-| `Malformed` | 204 | `malformed contract code: {message}` | **open**: wasmparser's `BinaryReaderError` (a description and a byte offset) | yes, for a given wasmparser version |
-| `UnknownSection` | 205 | `malformed contract code: unknown section id {id}` | closed | yes |
-| `ModuleLinkingSection` | 206 | `malformed contract code: module linking sections are not supported` | closed | yes |
-| `StartFunctionNotAllowed` | 207 | `start function is not allowed in smart contracts` | closed | yes |
-| `ValueTypeNotAllowed` | 208 | by kind: `reference types in function signatures are not allowed in smart contracts`, `v128 (SIMD) types are not allowed in smart contracts`, `float types are not allowed in smart contracts`, otherwise `value type is not allowed in smart contracts` | closed. Only `i32` and `i64` are allowed; the kind (`ValueTypeKind`: float, v128, reference, multi-value block, other) is in the short message, e.g. `value type not allowed (float)` | yes |
-| `NonFunctionImportNotAllowed` | 209 | `only function imports are allowed in smart contracts` | closed | yes |
-| `TableElementTypeNotFuncref` | 210 | `table element type must be funcref` | closed | yes |
-| `TableMaximumMissing` | 211 | `table must declare a maximum size` | closed | yes |
-| `TableMinimumOverMaximum` | 212 | `table minimum exceeds its maximum` | closed | yes |
-| `TableMaximumOverLimit` | 213 | `table maximum exceeds the allowed limit` | closed | yes |
-| `MemoryMinimumOverMaximum` | 218 | `memory minimum exceeds its maximum` | closed. The validator refuses it too: only reached with `centralized_errors`, where the prepass runs first. Two memories get `MultipleMemories` (304), from the prepass | yes |
-| `OperatorNotAllowed` | 214 | `WebAssembly translation error: Error in middleware metering_middleware: Unsupported operator: {operator}` | **open**: the `Debug` text of wasmparser's `Operator`, which includes the operator's immediate values from the contract | yes, for a given wasmparser version |
-| `MemoryGrowLimitExceeded` | 215 | `WebAssembly translation error: Error in middleware MemoryGrowLimit: memory.grow limit exceeded` | closed | yes |
-| `FunctionOverLimit` | 216 | `contract function is over the limits of the stack model: function {function}: {limit} {value} is over the limit of {max}` | closed | yes |
-| `NoFrameWeights` | 217 | `no frame weights for the contract: stack limits cannot be applied ({message})` | **open**: a mix of our own text (with indexes from the contract), the `Debug` text of an `Operator`, and wasmparser errors | yes, for a given wasmparser version |
+The prepass reads the raw bytes before anything else does, and refuses at the first failed check,
+in the order of the sections (see `wasmer_module_prepass.rs`).
+
+| Variant | Code | Details | When |
+|---|---|---|---|
+| `EmptyCode` | 201 | | the code is empty: checked first |
+| `NotBinaryWasm` | 202 | | the code does not start with the binary magic and version 1 (text included) |
+| `Malformed` | 204 | wasmparser's `BinaryReaderError`: a description and a byte offset | a section or entry that cannot be parsed |
+| `UnknownSection` | 205 | `id {id}` | a section id the prepass does not know |
+| `ModuleLinkingSection` | 206 | | a module linking section |
+| `StartFunctionNotAllowed` | 207 | | a start function |
+| `ValueTypeNotAllowed` | 208 | | a value type other than `i32` and `i64`, or a block with a function type; the kind (`ValueTypeKind`: float, v128, reference, multi-value block, other) is in the short message, e.g. `value type not allowed (float)` |
+| `NonFunctionImportNotAllowed` | 209 | | an import other than a function |
+| `TableElementTypeNotFuncref` | 210 | | a table of another element type than `funcref` |
+| `TableMaximumMissing` | 211 | | a table without a maximum |
+| `TableMinimumOverMaximum` | 212 | | a table whose minimum is over its maximum |
+| `TableMaximumOverLimit` | 213 | | a table whose maximum is over `MAX_TABLE_ELEMENTS` |
+| `MemoryMinimumOverMaximum` | 218 | | a memory whose minimum is over its maximum. Two memories get `MultipleMemories` (304), from the prepass |
+| `OperatorNotAllowed` | 214 | the `Debug` text of wasmparser's `Operator`: its name and immediates | an operator that is not in the opcode version |
+| `MemoryGrowLimitExceeded` | 215 | | more than `MAX_MEMORY_GROW_INSTRUCTIONS` `memory.grow` |
+| `FunctionOverLimit` | 216 | `function {function}: {limit} {value} is over the limit of {max}` | a function over a limit of the stack model |
+| `NoFrameWeights` | 217 | a `StackModelError::Malformed`: our own text (with indexes from the contract), the `Debug` text of an `Operator`, or a wasmparser error | the stack model cannot weigh the functions |
 
 ### Compilation
 
-| Variant | Code | Message | Kind | Same on every node |
-|---|---|---|---|---|
-| `CompilationFailed` | 230 | `contract compilation failed` | closed: any compilation failure or panic, when `centralized_errors` is on | yes |
-| `Compilation` | 231 | Wasmer's `CompileError`, when `centralized_errors` is off | **open**: text from the validator, a middleware or Singlepass | **no**: Singlepass compiles functions in parallel, so which error is reported depends on thread timing |
+| Variant | Code | Details | When |
+|---|---|---|---|
+| `CompilationFailed` | 230 | | any compilation failure or panic: the validator, a middleware, Singlepass. The compiler's own error is only logged: Singlepass compiles functions in parallel, so which error it reports depends on thread timing |
+
+The validator of the wasmparser fork enforces most of the limits of `contract_limits.rs` (counts
+of functions, types, globals, data segments, ...): a module over one of them is `CompilationFailed`.
 
 ### The host
 
-| Variant | Code | Message | Kind | Same on every node |
-|---|---|---|---|---|
-| `ContractNotAvailable` | 240 | `{message}`: the host has only a placeholder for the contract, e.g. `Contract MISSING:{path}` from `check_missing_wasm` | **open**: the host's text | not reached on nodes: only test hosts have placeholders |
-| `NoExecutor` | 241 | `no executor: this context is not meant to run contracts` | closed: from `NoExecutor`, which a host puts in a context that must not run contracts. A bug of the host | not reached on nodes |
+| Variant | Code | Details | When |
+|---|---|---|---|
+| `ContractNotAvailable` | 240 | the host's text, e.g. `Contract MISSING:{path}` from `check_missing_wasm` | the host has only a placeholder for the contract. Not reached on nodes |
+| `NoExecutor` | 241 | | the host put a `NoExecutor` in a context that must not run contracts: a bug of the host. Not reached on nodes |
 
 ### Shared steps
 
-| Variant | Code | Message | Kind | Same on every node |
-|---|---|---|---|---|
-| `Setup` | 3xx | `{error}` (an `InstanceSetupError`, see below) | as the inner error | as the inner error |
+| Variant | Code | Details | When |
+|---|---|---|---|
+| `Setup` | 3xx | those of the `InstanceSetupError` | see below |
 
 ## `InstanceFromCacheError`
 
-The cache is local to each node, so whether any of these errors happens can differ between nodes,
-even for the closed ones.
+The cache is local to each node, so whether any of these errors happens can differ between nodes.
 
-| Variant | Code | Message | Kind | Same on every node |
-|---|---|---|---|---|
-| `CacheHeaderMissing` | 401 | `cached module has no instance config header` | closed | **no**: the cache is local to each node |
-| `CacheHeaderTruncated` | 402 | `cached module header is truncated` | closed | **no**: same reason |
-| `CacheHeaderCorrupted` | 403 | `cached module header is corrupted` | closed | **no**: same reason |
-| `CacheConfigMismatch` | 404 | `cached module was compiled under a different instance config` | closed | **no**: same reason |
-| `CacheDeserialize` | 405 | Wasmer's `DeserializeError` | **open** | **no**: same reason |
-| `CacheArtifactEmpty` | 406 | `cache artifact is empty` | closed: the host passed no bytes, a bug of the host. New traits only | **no**: same reason |
-| `NoExecutor` | 407 | `no executor: this context is not meant to run contracts` | closed: from `NoExecutor`, as 241 | not reached on nodes |
-| `Setup` | 3xx | `{error}` (an `InstanceSetupError`, see below) | as the inner error | **no**: same reason |
+| Variant | Code | Details | When |
+|---|---|---|---|
+| `CacheHeaderMissing` | 401 | | the cached module has no instance config header |
+| `CacheHeaderTruncated` | 402 | | the header is truncated |
+| `CacheHeaderCorrupted` | 403 | | the header is corrupted |
+| `CacheConfigMismatch` | 404 | | the module was compiled under another instance config |
+| `CacheDeserialize` | 405 | Wasmer's `DeserializeError` | deserialization failed |
+| `CacheArtifactEmpty` | 406 | | the host passed no bytes, a bug of the host. New traits only |
+| `NoExecutor` | 407 | | as 241 |
+| `Setup` | 3xx | those of the `InstanceSetupError` | see below |
 
 ## `InstanceSetupError`
 
 The steps that `new_instance` and `new_instance_from_cache` share. The config is read first, before
 anything else. The other steps run after the module is compiled or deserialized, in the order of
-the table. The legacy text is reported as is, with no prefix.
+the table.
 
-| Variant | Code | Message | Kind | Same on every node |
-|---|---|---|---|---|
-| `InstanceConfigReadLock` | 301 | `failed to acquire lock for reading instance config` | closed (the lock is poisoned) | yes |
-| `Instantiation` | 302 | Wasmer's `InstantiationError`, except the link errors of imports below | **open** | yes |
-| `UnknownImport` | 307 | Wasmer's link error: `Error while importing "{module}"."{name}": unknown import. Expected {type}` | **open**; contract text: the import's module and field | yes |
-| `IncompatibleImport` | 308 | Wasmer's link error: `Error while importing "{module}"."{name}": incompatible import type. Expected {type} but received {type}` | **open**; contract text: the import's module and field | yes |
-| `Global` | 311-314 | `{error}` (a `GlobalAccessError`), when setting the initial points limit | as the inner error | yes |
-| `NoMemory` | 303 | `no memory declared in smart contract` | closed | yes |
-| `MultipleMemories` | 304 | `more than one memory declared in smart contract` | closed | yes |
-| `MemoryTooLarge` | 305 | `memory size exceeds maximum allowed` | closed | yes |
-| `InvalidExportName` | 306 | `invalid function (invalid name): {name}`, with NUL written as `\0` | **open**; contract text: the exported name itself | yes |
+| Variant | Code | Details | When |
+|---|---|---|---|
+| `InstanceConfigReadLock` | 301 | | the lock of the instance config is poisoned |
+| `Instantiation` | 302 | Wasmer's `InstantiationError` | instantiation failed, other than for the imports below |
+| `UnknownImport` | 307 | Wasmer's link error: `Error while importing "{module}"."{name}": unknown import. Expected {type}` | an import that the import object does not have |
+| `IncompatibleImport` | 308 | Wasmer's link error: `Error while importing "{module}"."{name}": incompatible import type. Expected {type} but received {type}` | an import of the import object, with another type |
+| `Global` | 311-314 | those of the `GlobalAccessError` | setting the initial points limit |
+| `NoMemory` | 303 | | the contract has no memory |
+| `MultipleMemories` | 304 | | the contract has more than one memory |
+| `MemoryTooLarge` | 305 | | the memory is larger than allowed |
+| `InvalidExportName` | 306 | the name, with NUL written as `\0` | an exported function name that is not allowed |
 
 ## `InstanceRuntimeError`
 
-| Variant | Code | Message | Kind | Same on every node |
-|---|---|---|---|---|
-| `FunctionNotFound` | 501 | `function not found` | closed | yes |
-| `CallFailed` | 502 | Wasmer's `RuntimeError`: `RuntimeError: {message}`, then one line per wasm frame, `    at {function} ({module}[{index}]:0x{offset})` | **open**; contract text: function and module names come from the contract's name section | **not guaranteed**: running out of native stack (`call stack exhausted`) or of memory (`Wasmer VM out of memory`) depends on the node, and the frame list is rebuilt from the native backtrace |
-| `Global` | 511-514 | `{error}` (a `GlobalAccessError`): points, breakpoint value, memory | as the inner error | yes |
-| `StackCounterReset` | 521-524 | `stack counter cannot be reset: {error}` (a `GlobalAccessError`), at the start of a call | as the inner error | yes |
-| `UnknownBreakpointValue` | 503 | `unknown breakpoint` | closed | yes |
-| `MemoryGrow` | 504 | Wasmer's `MemoryError`, for example `The memory could not grow: current size {} pages, requested increase: {} pages` | **open** | **no** for the `Region` case, which includes the OS error from the allocation |
-| `Memory` | 531-534 | the Go VM's text, by `MemoryError`: `bad bounds` (531), `bad bounds (lower)` (532), `bad bounds (upper)` (533), `negative length` (534) | closed. New traits only: a hook's range outside the instance memory | yes |
-| `InstanceDropped` | 505 | `instance was dropped` | closed. New traits only: a hook reached for an instance that no longer exists | yes |
-| `EarlyExitNotSupported` | 506 | `early exit via breakpoint is only supported by the legacy Wasmer 2.2 backend` | closed. New traits only: the default of `InstanceState::handle_early_exit_legacy` | yes |
+| Variant | Code | Details | When |
+|---|---|---|---|
+| `FunctionNotFound` | 501 | | no exported function of that name |
+| `CallFailed` | 502 | Wasmer's `RuntimeError`: `RuntimeError: {message}`, then one line per wasm frame, `    at {function} ({module}[{index}]:0x{offset})` | the call trapped, or a hook failed, other than through a breakpoint |
+| `Global` | 511-514 | those of the `GlobalAccessError` | points, breakpoint value, memory |
+| `StackCounterReset` | 521-524 | those of the `GlobalAccessError` | resetting the stack counter, at the start of a call |
+| `UnknownBreakpointValue` | 503 | | the breakpoint global holds an unknown value |
+| `MemoryGrow` | 504 | Wasmer's `MemoryError`, e.g. `The memory could not grow: current size {} pages, requested increase: {} pages` | the memory could not grow |
+| `Memory` | 531-534 | | a hook's range outside the instance memory, by `MemoryError`. New traits only |
+| `InstanceDropped` | 505 | | a hook reached for an instance that no longer exists. New traits only |
+| `EarlyExitNotSupported` | 506 | | the default of `InstanceState::handle_early_exit_legacy`. New traits only |
 
 ## `InstanceResetError`
 
 After any of these errors, the instance must be dropped, and the host creates a new one.
 
-| Variant | Code | Message | Kind | Same on every node |
-|---|---|---|---|---|
-| `InstanceConfigReadLock` | 601 | `failed to acquire lock for reading instance config` | closed (the lock is poisoned) | yes |
-| `InstanceConfigChanged` | 602 | `instance config changed since the instance was created` | closed | yes |
-| `Failed` | 603 | the error of the Wasmer fork's `Instance::reset`: an OS error from a memory region, the reason a memory is invalid, a trap code's text, `unexpected memory error` or `unexpected trap` | **open** | **no** when it carries an OS error |
+| Variant | Code | Details | When |
+|---|---|---|---|
+| `InstanceConfigReadLock` | 601 | | the lock of the instance config is poisoned |
+| `InstanceConfigChanged` | 602 | | the executor's config changed since the instance was created |
+| `Failed` | 603 | the error of the Wasmer fork's `Instance::reset`: an OS error from a memory region, the reason a memory is invalid, a trap code's text, `unexpected memory error` or `unexpected trap` | the reset failed |
 
 ## `InstanceCacheError`
 
-| Variant | Code | Message | Kind | Same on every node |
-|---|---|---|---|---|
-| `Serialize` | 701 | Wasmer's `SerializeError` | **open**; cannot happen in practice | yes |
+| Variant | Code | Details | When |
+|---|---|---|---|
+| `Serialize` | 701 | Wasmer's `SerializeError` | cannot happen in practice |
 
 ## `GlobalAccessError`
 
 The executor's own middlewares create these globals, so in practice these errors cannot happen.
 
-| Variant | Code | Message | Kind |
-|---|---|---|---|
-| `Missing` | +1 | `Missing export {name}` | closed |
-| `IncompatibleType` | +2 | `Incompatible Export Type` | closed |
-| `NotI64` | +3 | `Value is not of Wasm type i64` | closed |
-| `Set` | +4 | the message of the `RuntimeError` from Wasmer's `Global::set` | **open**; the same on every node |
-
-## Messages that more than one variant can produce
-
-Each operation returns its own type, so the VM always knows which operation failed. Within a
-single operation, these variants can produce the same text:
-
-- **`OperatorNotAllowed` and `MemoryGrowLimitExceeded` versus `Compilation`**, in
-  `InstanceCreationError`. The metering and memory-grow middlewares still run during compilation,
-  as a backstop, and return the same text that the prepass uses. When `centralized_errors` is
-  off, a middleware error comes back as `Compilation` with identical text. The prepass rejects these
-  modules first, so in practice only the prepass variant is reached. When `centralized_errors` is
-  on, the middleware error becomes `CompilationFailed` instead.
-- **`Malformed` versus `UnknownSection` and `ModuleLinkingSection`.** All three start with
-  `malformed contract code: `. `Malformed` continues with wasmparser's text, which is not guaranteed
-  to differ from our own.
-- **The open variants with no prefix.** `Compilation`, `ContractNotAvailable`,
-  `CacheDeserialize`, `Instantiation`, `GlobalAccessError::Set`, `CallFailed`, `MemoryGrow`,
-  `InstanceResetError::Failed` and `InstanceCacheError::Serialize` print the foreign text alone. In practice Wasmer's texts differ
-  from each other and from ours, but nothing guarantees it.
-
-The same text also appears in two types: `InstanceConfigReadLock` is in both `InstanceSetupError`
-and `InstanceResetError`, and `Global` is in both `InstanceSetupError` and `InstanceRuntimeError`.
-These are the same failure in two different operations.
+| Variant | Code | Details |
+|---|---|---|
+| `Missing` | +1 | the name of the export |
+| `IncompatibleType` | +2 | |
+| `NotI64` | +3 | |
+| `Set` | +4 | the message of the `RuntimeError` from Wasmer's `Global::set` |
 
 ## Not yet in these types
 
-The C API (`c-api`) still writes some messages as string literals instead of using these types:
+The C API (`c-api`) still writes some errors of its own, with the code `VM_EXEC_ERROR` (2) and the
+short message `executor C API error: invalid argument`, and its own text as the last error:
 
 - the null-pointer errors (`executor ptr is null`, and others like it);
 - the errors from converting the instance config;
 - `invalid WAT input`;
-- `check_signatures`;
-- the panic message, `panic: {payload}`, which is open: the payload can come from Wasmer.
+- `check_signatures`.
+
+A panic is contained at the C API boundary: `VM_EXEC_PANIC` (3), the short message
+`executor C API error: panic`, and `panic: {payload}` as the last error.

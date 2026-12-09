@@ -31,7 +31,7 @@ pub use error::*;
 pub use executor::ExecutorLegacy;
 pub use function_names::*;
 pub use instance::InstanceLegacy;
-pub use instance_config::{COMPILATION_FAILED, InstanceConfig};
+pub use instance_config::InstanceConfig;
 pub use missing_wasm::check_missing_wasm;
 pub use new_traits::*;
 pub use opcode_version::OpcodeVersion;

@@ -3,7 +3,6 @@
 //! types are refused too. The executor rejects such modules from the raw bytes, before
 //! compilation, so the panic is never reached.
 
-use multiversx_chain_vm_executor::CodedError;
 use multiversx_chain_vm_executor::{
     CompilationOptionsLegacy, ExecutorLegacy, InstanceLegacy, VMHooksLegacyDefault,
 };
@@ -15,7 +14,7 @@ const COMPILATION_OPTIONS: CompilationOptionsLegacy = CompilationOptionsLegacy {
     opcode_trace: false,
 };
 
-const REF_NOT_ALLOWED: &str = "reference types in function signatures are not allowed";
+const REF_NOT_ALLOWED: &str = "value type not allowed (reference)";
 
 fn module_with_func_type(ty: &str) -> String {
     format!(
@@ -58,7 +57,7 @@ fn try_new_instance(
     let wasm_bytes = wat2wasm(wat.as_bytes()).unwrap();
     executor
         .new_instance(&wasm_bytes, &COMPILATION_OPTIONS)
-        .map_err(|err| err.legacy_message())
+        .map_err(|err| err.to_string())
 }
 
 fn assert_rejected(wat: &str) {
@@ -138,9 +137,6 @@ fn malformed_bytes_are_refused_by_the_prepass() {
         )
         .err()
         .expect("malformed module must fail")
-        .legacy_message();
-    assert!(
-        err.contains("malformed contract code"),
-        "unexpected error: {err:?}"
-    );
+        .to_string();
+    assert!(err.contains("malformed code"), "unexpected error: {err:?}");
 }

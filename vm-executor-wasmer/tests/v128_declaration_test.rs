@@ -31,10 +31,10 @@ fn compile(wat: &str) -> Result<(), String> {
     executor
         .new_instance(&bytes, &COMPILATION_OPTIONS)
         .map(|_| ())
-        .map_err(|err| err.legacy_message())
+        .map_err(|err| err.to_string())
 }
 
-const V128_NOT_ALLOWED: &str = "v128 (SIMD) types are not allowed";
+const V128_NOT_ALLOWED: &str = "value type not allowed (v128)";
 
 /// Every place where `v128` can be declared, as a module with that single occurrence.
 const OCCURRENCES: &[(&str, &str)] = &[
@@ -96,7 +96,7 @@ fn v128_import_of_a_global_is_refused_as_a_non_function_import() {
     // an imported global is refused by the import rule before its type matters
     let err = compile(&module(r#"(import "env" "g" (global v128))"#)).unwrap_err();
     assert!(
-        err.contains("only function imports"),
+        err.contains("non-function import not allowed"),
         "unexpected error: {err:?}"
     );
 }
@@ -109,7 +109,10 @@ fn ref_typed_globals_and_blocks_are_refused() {
         "(func (block (result externref) unreachable) unreachable)",
     ] {
         let err = compile(&module(extra)).unwrap_err();
-        assert!(err.contains("reference types"), "{extra}: {err}");
+        assert!(
+            err.contains("value type not allowed (reference)"),
+            "{extra}: {err}"
+        );
     }
 }
 
@@ -132,7 +135,10 @@ fn only_i32_and_i64_are_allowed() {
     let err = compile(
         &module("(type $t (func (result i32 i32))) (func (block (type $t) (i32.const 1) (i32.const 2)) drop drop)"))
     .unwrap_err();
-    assert_eq!(err, "value type is not allowed in smart contracts");
+    assert_eq!(
+        err,
+        "could not create wasmer instance: value type not allowed (multi-value block)"
+    );
 }
 
 #[test]

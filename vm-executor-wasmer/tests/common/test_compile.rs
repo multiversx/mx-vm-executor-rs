@@ -1,11 +1,13 @@
 use multiversx_chain_vm_executor::CodedError;
 use multiversx_chain_vm_executor::{
-    COMPILATION_FAILED, CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, OpcodeVersion,
-    VMHooksLegacyDefault,
+    CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, OpcodeVersion, VMHooksLegacyDefault,
 };
 use multiversx_chain_vm_executor_wasmer::WasmerExecutor;
 use wasmer::{Features, Module, Singlepass, Store, Universal};
 use wat::parse_bytes as wat2wasm;
+
+/// The long message of `InstanceCreationError::CompilationFailed`.
+pub const COMPILATION_FAILED: &str = "could not create wasmer instance: compilation failed";
 
 const COMPILE_OPTIONS: CompilationOptionsLegacy = CompilationOptionsLegacy {
     gas_limit: 1_000_000,
@@ -32,7 +34,7 @@ pub fn compile_under_every_opcode_version(wat: &str) -> Result<(), String> {
             executor(version)
                 .new_instance(&wasm, &COMPILE_OPTIONS)
                 .map(|_| ())
-                .map_err(|e| e.legacy_message())
+                .map_err(|e| e.to_string())
         })
         .collect();
     assert_eq!(outcomes[0], outcomes[1], "the opcode versions disagree");

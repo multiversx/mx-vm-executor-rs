@@ -342,7 +342,10 @@ mod tests {
             short_message(&error),
             "could not create wasmer instance: empty code"
         );
-        assert_eq!(get_last_error_string(), "contract code is empty");
+        assert_eq!(
+            get_last_error_string(),
+            "could not create wasmer instance: empty code"
+        );
 
         // the same for the cache: an empty cached module has no header
         let result = unsafe {

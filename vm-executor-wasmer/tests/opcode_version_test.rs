@@ -2,7 +2,6 @@
 //! The other reference-type opcodes (`RefNull`, `RefIsNull`, `TypedSelect`), the tail-call and the
 //! legacy exception handling ones are in neither whitelist: they never occurred on chain.
 
-use multiversx_chain_vm_executor::CodedError;
 use multiversx_chain_vm_executor::{
     CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, OpcodeVersion, VMHooksLegacyDefault,
 };
@@ -73,7 +72,7 @@ fn compile(executor: &WasmerExecutor, wat: &str) -> Result<(), String> {
     executor
         .new_instance(&wasm_bytes, &COMPILATION_OPTIONS)
         .map(|_| ())
-        .map_err(|err| err.legacy_message())
+        .map_err(|err| err.to_string())
 }
 
 #[test]
@@ -87,7 +86,7 @@ fn v1_1_rejects_ref_func() {
     let err = compile(&new_executor(OpcodeVersion::V1_1), &ref_func_module())
         .expect_err("RefFunc accepted by V1_1");
     assert!(
-        err.contains("Unsupported operator"),
+        err.contains("opcode not allowed"),
         "unexpected error {err:?}"
     );
 }
@@ -101,7 +100,7 @@ fn other_reference_type_opcodes_are_rejected_under_every_version() {
                 .err()
                 .unwrap_or_else(|| panic!("{opcode} accepted by {version:?}"));
             assert!(
-                err.contains("Unsupported operator"),
+                err.contains("opcode not allowed"),
                 "{opcode} under {version:?}: unexpected error {err:?}"
             );
         }
@@ -133,7 +132,7 @@ fn tail_calls_are_rejected_under_every_version() {
                 .err()
                 .unwrap_or_else(|| panic!("{opcode} accepted by {version:?}"));
             assert!(
-                err.contains("Unsupported operator"),
+                err.contains("opcode not allowed"),
                 "{opcode} under {version:?}: unexpected error {err:?}"
             );
         }
@@ -173,9 +172,9 @@ fn cache_from_before_opcode_version_change_is_rejected() {
         .new_instance_from_cache(&cache_bytes, &COMPILATION_OPTIONS)
         .err()
         .expect("an artifact compiled under V1_0 must not load under V1_1")
-        .legacy_message();
+        .to_string();
     assert!(
-        err.contains("different instance config"),
+        err.contains("cache config mismatch"),
         "unexpected error {err:?}"
     );
 }

@@ -7,7 +7,6 @@
 //!
 //! On either failure the Go host falls back to compiling the contract again.
 
-use multiversx_chain_vm_executor::CodedError;
 use multiversx_chain_vm_executor::{
     CacheArtifact, CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, InstanceLegacy,
     OpcodeVersion, StackModelVersion, VMHooksLegacyDefault,
@@ -27,8 +26,8 @@ const WAT: &str = r#"
     (drop (i32.add (i32.const 1) (i32.const 2)))))
 "#;
 
-const CONFIG_CHANGED: &str = "instance config changed";
-const CACHE_CONFIG_MISMATCH: &str = "different instance config";
+const CONFIG_CHANGED: &str = "config changed";
+const CACHE_CONFIG_MISMATCH: &str = "cache config mismatch";
 
 fn base_config() -> InstanceConfig {
     let mut config = InstanceConfig::default();
@@ -121,7 +120,7 @@ fn load_from_cache(
     let artifact = unsafe { CacheArtifact::from_bytes_unchecked(cache_bytes) };
     executor
         .new_instance_from_cache(artifact, &COMPILATION_OPTIONS)
-        .map_err(|err| err.legacy_message())
+        .map_err(|err| err.to_string())
 }
 
 fn assert_err_contains<T>(result: Result<T, String>, expected: &str, context: &str) {
@@ -157,7 +156,7 @@ fn reset_fails_after_config_change() {
 
         executor.set_instance_config(changed).unwrap();
         assert_err_contains(
-            instance.reset().map_err(|err| err.legacy_message()),
+            instance.reset().map_err(|err| err.to_string()),
             CONFIG_CHANGED,
             name,
         );
@@ -229,7 +228,7 @@ fn cached_instance_reset_fails_after_config_change() {
 
     executor.set_instance_config(changed).unwrap();
     assert_err_contains(
-        instance.reset().map_err(|err| err.legacy_message()),
+        instance.reset().map_err(|err| err.to_string()),
         CONFIG_CHANGED,
         name,
     );
@@ -243,22 +242,22 @@ fn cache_without_valid_header_rejected() {
     // no magic: also what a cache entry from before the header existed looks like
     assert_err_contains(
         load_from_cache(&executor, &cache_bytes.as_bytes()[8..]),
-        "no instance config header",
+        "cache header missing",
         "missing magic",
     );
     assert_err_contains(
         load_from_cache(&executor, &cache_bytes.as_bytes()[..10]),
-        "truncated",
+        "cache header truncated",
         "truncated length",
     );
     assert_err_contains(
         load_from_cache(&executor, &cache_bytes.as_bytes()[..20]),
-        "truncated",
+        "cache header truncated",
         "truncated config",
     );
     assert_err_contains(
         load_from_cache(&executor, &[]),
-        "no instance config header",
+        "cache header missing",
         "empty",
     );
 }

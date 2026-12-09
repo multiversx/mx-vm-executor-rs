@@ -1,7 +1,6 @@
 //! The raw-bytes check that runs before compilation (`wasmer_module_prepass.rs`): the opcode
 //! whitelist, the start function and the value types, in one pass.
 
-use multiversx_chain_vm_executor::CodedError;
 use multiversx_chain_vm_executor::{
     CompilationOptionsLegacy, ExecutorLegacy, InstanceConfig, OpcodeVersion, VMHooksLegacyDefault,
 };
@@ -13,9 +12,9 @@ const OPTIONS: CompilationOptionsLegacy = CompilationOptionsLegacy {
     opcode_trace: false,
 };
 
-const REF_TYPES: &str = "reference types in function signatures are not allowed";
-const START_FUNCTION: &str = "start function is not allowed";
-const UNSUPPORTED: &str = "Error in middleware metering_middleware: Unsupported operator";
+const REF_TYPES: &str = "value type not allowed (reference)";
+const START_FUNCTION: &str = "start function not allowed";
+const UNSUPPORTED: &str = "opcode not allowed";
 
 fn executor(opcode_version: OpcodeVersion) -> WasmerExecutor {
     let mut executor = WasmerExecutor::new(Box::new(VMHooksLegacyDefault));
@@ -32,7 +31,7 @@ fn compile_bytes(executor: &WasmerExecutor, wasm: &[u8]) -> Result<(), String> {
     executor
         .new_instance(wasm, &OPTIONS)
         .map(|_| ())
-        .map_err(|e| e.legacy_message())
+        .map_err(|e| e.to_string())
 }
 
 fn compile(executor: &WasmerExecutor, wat: &str) -> Result<(), String> {
@@ -109,10 +108,10 @@ fn malformed_bytes_are_refused_by_the_prepass() {
     // cut in the middle of the code section: refused here, not left to the compiler
     let truncated = &wasm[..wasm.len() - 6];
     let err = compile_bytes(&executor(OpcodeVersion::V1_1), truncated).unwrap_err();
-    assert!(err.contains("malformed contract code"), "{err}");
+    assert!(err.contains("malformed code"), "{err}");
     // not binary: refused before anything reads it (see binary_format_test.rs)
     let err = compile_bytes(&executor(OpcodeVersion::V1_1), b"not wasm").unwrap_err();
-    assert!(err.contains("not a binary WebAssembly module"), "{err}");
+    assert!(err.contains("not a wasm binary"), "{err}");
 }
 
 const START: &str = "(start $init)";

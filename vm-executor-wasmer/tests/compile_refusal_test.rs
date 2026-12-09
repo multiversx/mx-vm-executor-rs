@@ -1,15 +1,15 @@
 //! The error of a module that fails to compile. Singlepass compiles the functions in parallel, and
 //! when several fail, which error it returns depends on the threads: every compilation failure, a
-//! panic of the compiler included, is the one error `COMPILATION_FAILED`. The errors of the
+//! panic of the compiler included, is the one error `CompilationFailed`. The errors of the
 //! prepass, which are deterministic, come first and are kept.
 
-use multiversx_chain_vm_executor::CodedError;
 use multiversx_chain_vm_executor::{
-    COMPILATION_FAILED, CompilationOptionsLegacy, ExecutorLegacy, MAX_MEMORY_GROW_INSTRUCTIONS,
-    VMHooksLegacyDefault,
+    CompilationOptionsLegacy, ExecutorLegacy, MAX_MEMORY_GROW_INSTRUCTIONS, VMHooksLegacyDefault,
 };
 use multiversx_chain_vm_executor_wasmer::WasmerExecutor;
 use wat::parse_bytes as wat2wasm;
+
+const COMPILATION_FAILED: &str = "could not create wasmer instance: compilation failed";
 
 const OPTIONS: CompilationOptionsLegacy = CompilationOptionsLegacy {
     gas_limit: 1_000_000,
@@ -22,7 +22,7 @@ fn compile(wat: &str) -> Result<(), String> {
     executor
         .new_instance(&wasm, &OPTIONS)
         .map(|_| ())
-        .map_err(|e| e.legacy_message())
+        .map_err(|e| e.to_string())
 }
 
 /// A module with these functions.
@@ -54,7 +54,7 @@ fn the_errors_of_the_prepass_are_kept() {
     );
     let error = compile(&module(&grows)).unwrap_err();
     assert!(
-        error.contains("memory.grow limit exceeded"),
+        error.contains("too many memory grow instructions"),
         "unexpected error: {error}"
     );
 }

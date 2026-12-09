@@ -8,35 +8,27 @@ use super::{ErrorCode, ForeignMessage};
 /// These globals are created by the executor's own middlewares, so in practice these errors do
 /// not happen.
 ///
-/// Only found inside other errors: its `Display` is its legacy message, and its short reason and
-/// details are those of the error containing it.
+/// Only found inside other errors, which take their code, short reason and details from it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GlobalAccessError {
-    /// `Missing export {name}` (Wasmer's `ExportError::Missing`).
+    /// Wasmer's `ExportError::Missing`.
     ///
     /// `name` is one of the executor's global names, or, for the memory, the name under which the
     /// contract exports it (contract-controlled, but taken from the instance's own exports, so it
     /// cannot be missing).
     Missing { name: String },
 
-    /// `Incompatible Export Type` (Wasmer's `ExportError::IncompatibleType`).
+    /// Wasmer's `ExportError::IncompatibleType`.
     IncompatibleType,
 
-    /// `Value is not of Wasm type i64` (Wasmer's `TryFrom<Value> for u64`).
+    /// The value is not an `i64` (Wasmer's `TryFrom<Value> for u64`).
     NotI64,
 
-    /// OPEN: the message of the `RuntimeError` of Wasmer's `Global::set`: `cross-``Store`` values
-    /// are not supported`, `Attempted to set an immutable global`, or `Attempted to operate on a
-    /// global of type {expected} as a global of type {found}`. Deterministic.
+    /// Wasmer's `Global::set` failed. The details are the message of its `RuntimeError`.
     Set(ForeignMessage),
 }
 
 impl GlobalAccessError {
-    /// Whether the text of the error is fully defined by this crate.
-    pub fn is_closed(&self) -> bool {
-        !matches!(self, GlobalAccessError::Set(_))
-    }
-
     /// The reason of the short message of the error containing it (an access to a global or to
     /// the memory).
     pub fn reason(&self) -> &'static str {
@@ -98,40 +90,14 @@ impl GlobalAccessError {
     }
 }
 
+/// The reason, then the details, if any.
 impl Display for GlobalAccessError {
     fn fmt(&self, f: &mut Formatter) -> fmt::Result {
-        match self {
-            GlobalAccessError::Missing { name } => write!(f, "Missing export {name}"),
-            GlobalAccessError::IncompatibleType => f.write_str("Incompatible Export Type"),
-            GlobalAccessError::NotI64 => f.write_str("Value is not of Wasm type i64"),
-            GlobalAccessError::Set(message) => message.fmt(f),
+        match self.details() {
+            Some(details) => write!(f, "{}: {details}", self.reason()),
+            None => f.write_str(self.reason()),
         }
     }
 }
 
 impl std::error::Error for GlobalAccessError {}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Pins every message: see the module documentation of `error`.
-    #[test]
-    fn messages_are_the_specified_ones() {
-        use GlobalAccessError::*;
-        let cases: Vec<(GlobalAccessError, &str)> = vec![
-            (
-                Missing {
-                    name: "points_used".to_string(),
-                },
-                "Missing export points_used",
-            ),
-            (IncompatibleType, "Incompatible Export Type"),
-            (NotI64, "Value is not of Wasm type i64"),
-            (Set(ForeignMessage("g".to_string())), "g"),
-        ];
-        for (error, expected) in cases {
-            assert_eq!(error.to_string(), expected, "{error:?}");
-        }
-    }
-}

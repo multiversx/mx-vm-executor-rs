@@ -28,7 +28,7 @@ use multiversx_chain_vm_executor_wasmer::WasmerExecutor;
 use wat::parse_bytes as wat2wasm;
 
 const PAGE: u64 = 65536;
-const TOO_LARGE: &str = "memory size exceeds maximum allowed";
+const TOO_LARGE: &str = "memory too large";
 
 // ---- declaration ----
 
@@ -69,10 +69,7 @@ fn empty_memory_is_accepted() {
 
 #[test]
 fn minimum_over_maximum_is_rejected() {
-    assert_rejected(
-        &with_memory("(memory 2 1)"),
-        "memory minimum exceeds its maximum",
-    );
+    assert_rejected(&with_memory("(memory 2 1)"), "memory minimum over maximum");
 }
 
 #[test]
@@ -101,17 +98,14 @@ fn shared_memory_and_memory64_are_rejected() {
 #[test]
 fn memory_count_is_capped() {
     assert_eq!(MAX_MEMORIES, 1);
-    assert_rejected(
-        &with_memory("(memory 1) (memory 1)"),
-        "more than one memory declared in smart contract",
-    );
+    assert_rejected(&with_memory("(memory 1) (memory 1)"), "multiple memories");
 }
 
 #[test]
 fn memory_is_required() {
     assert_rejected(
         r#"(module (func $init) (export "init" (func $init)))"#,
-        "no memory declared in smart contract",
+        "no memory",
     );
 }
 
@@ -122,7 +116,7 @@ fn memory_must_be_exported_once() {
   (func $init)
   (memory 1)
   (export "init" (func $init)))"#,
-        "no memory declared in smart contract",
+        "no memory",
     );
     assert_rejected(
         r#"(module
@@ -131,7 +125,7 @@ fn memory_must_be_exported_once() {
   (export "memory" (memory 0))
   (export "memory2" (memory 0))
   (export "init" (func $init)))"#,
-        "more than one memory declared in smart contract",
+        "multiple memories",
     );
 }
 
@@ -184,7 +178,7 @@ fn try_instance(
     };
     executor
         .new_instance(&wat2wasm(wat.as_bytes()).unwrap(), &options)
-        .map_err(|e| e.legacy_message())
+        .map_err(|e| e.to_string())
 }
 
 fn pages(instance: &dyn InstanceLegacy) -> u64 {
@@ -389,7 +383,7 @@ fn memory_grow_instructions_are_capped() {
     let err = try_instance(&wat(MAX_MEMORY_GROW_INSTRUCTIONS + 1), 10, 10)
         .err()
         .unwrap();
-    assert!(err.contains("memory.grow limit exceeded"), "{err}");
+    assert!(err.contains("too many memory grow instructions"), "{err}");
 }
 
 #[test]
